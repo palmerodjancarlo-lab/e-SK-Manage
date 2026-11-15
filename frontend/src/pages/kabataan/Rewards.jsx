@@ -1,41 +1,35 @@
-// src/pages/kabataan/Rewards.jsx — points, rewards catalogue, leaderboard and history
-// Redeeming: request → points deducted and one item reserved (first come, first served)
-// → pick it up from an SK officer with the code. Cancelling a waiting request refunds it.
+// src/pages/kabataan/Rewards.jsx — the member's points for the year.
+// Points follow the SK's award matrix: they only add up (nothing is spent), and the
+// year's total — plus attending at least one KK Assembly — decides the recognition level.
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import toast from 'react-hot-toast';
-import { Star, Trophy, Gift, TrendingUp, Crown, Check, Lock, History as HistoryIcon, Package, CalendarCheck, Medal, Ticket, Clock, ShieldAlert, Hourglass } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { Star, Trophy, TrendingUp, Crown, History as HistoryIcon, CalendarCheck, CalendarX, Hourglass, ListChecks, BookOpen, Check } from 'lucide-react';
 import api from '../../lib/api';
 import HeldPointsNote from '../../components/points/HeldPointsNote';
-import { Card, CardContent, Spinner, Avatar, EmptyState, PageHeader, AnimatedNumber, Button, Modal, Badge } from '../../components/ui';
+import { CriteriaTable, LevelsTable, LevelBadge, AssemblyRule } from '../../components/points/MatrixTables';
+import { Card, CardContent, Spinner, Avatar, EmptyState, PageHeader, AnimatedNumber } from '../../components/ui';
 import { useAuth } from '../../context/auth-store';
+import { useMatrix, criterionLabel } from '../../lib/awards';
 import { cn } from '../../lib/utils';
 
-const LEVEL_SIZE = 100; // points needed per level
 const fmt = (d) => new Date(d).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
 
-const REQ_STATUS = {
-  pending: { label: 'Waiting for pickup', tone: 'warning' },
-  claimed: { label: 'Claimed', tone: 'success' },
-  cancelled: { label: 'Cancelled', tone: 'default' },
-  rejected: { label: 'Not approved', tone: 'danger' },
-};
-
 const TABS = [
-  { k: 'rewards', label: 'Rewards', icon: Gift },
+  { k: 'scorecard', label: 'My scorecard', short: 'Scorecard', icon: ListChecks },
+  { k: 'rules', label: 'How to earn', short: 'Rules', icon: BookOpen },
   { k: 'leaderboard', label: 'Leaderboard', short: 'Ranks', icon: Trophy },
-  { k: 'history', label: 'History', icon: HistoryIcon },
 ];
+const OLD_TABS = { rewards: 'rules', history: 'scorecard' }; // links from before the matrix
 
 function Center() { return <div className="flex justify-center py-12" role="status"><Spinner className="h-7 w-7 text-primary" /><span className="sr-only">Loading…</span></div>; }
 
-function HeroStat({ icon, label, value }) {
+function HeroStat({ icon, label, value, tone }) {
   const Icon = icon;
   return (
     <div className="rounded-xl border border-border bg-surface2/50 p-3">
       <p className="flex items-center gap-1.5 text-xs text-muted"><Icon aria-hidden="true" className="h-3.5 w-3.5 text-primary" />{label}</p>
-      <p className="mt-0.5 text-xl font-extrabold tabular-nums text-fg">{value}</p>
+      <p className={cn('mt-0.5 text-xl font-extrabold tabular-nums text-fg', tone)}>{value}</p>
     </div>
   );
 }
@@ -49,55 +43,37 @@ const PLACE = {
 
 export default function KabRewards() {
   const { user } = useAuth();
-  const qc = useQueryClient();
   const [params] = useSearchParams();
-  const [confirm, setConfirm] = useState(null); // reward being redeemed
-  const [tab, setTab] = useState(() => (TABS.some((t) => t.k === params.get('tab')) ? params.get('tab') : 'rewards'));
+  const [tab, setTab] = useState(() => {
+    const t = OLD_TABS[params.get('tab')] || params.get('tab');
+    return TABS.some((x) => x.k === t) ? t : 'scorecard';
+  });
 
+  const matrixQ = useMatrix();
   const points = useQuery({ queryKey: ['my-points'], queryFn: async () => (await api.get('/points/my')).data });
-  const rewardsQ = useQuery({ queryKey: ['rewards'], queryFn: async () => (await api.get('/rewards')).data.rewards });
+  const year = points.data?.year;
   const board = useQuery({ queryKey: ['leaderboard'], queryFn: async () => (await api.get('/points/leaderboard')).data.leaderboard });
   const profile = useQuery({ queryKey: ['profile'], queryFn: async () => (await api.get('/auth/profile')).data.user });
-  const requestsQ = useQuery({ queryKey: ['my-redemptions'], queryFn: async () => (await api.get('/rewards/redemptions/mine')).data.redemptions || [] });
-  const afterChange = () => ['my-points', 'rewards', 'points-history', 'my-redemptions', 'profile'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
-  const redeemM = useMutation({
-    mutationFn: (id) => api.post(`/rewards/${id}/redeem`),
-    onSuccess: (r) => { toast.success(r.data.message || 'Request sent.', { duration: 6000 }); setConfirm(null); afterChange(); },
-    onError: (e) => { toast.error(e.response?.data?.message || 'Could not send the request.'); afterChange(); },
-  });
-  const cancelM = useMutation({
-    mutationFn: (id) => api.put(`/rewards/redemptions/${id}/cancel`),
-    onSuccess: (r) => { toast.success(r.data.message || 'Request cancelled.'); afterChange(); },
-    onError: (e) => toast.error(e.response?.data?.message || 'Could not cancel.'),
-  });
   const historyQ = useQuery({
-    queryKey: ['points-history'],
-    queryFn: async () => {
-      const list = (await api.get('/points/history')).data.history || [];
-      const now = new Date();
-      const thisMonth = list
-        .filter((h) => (h.type === 'earned' || h.type === 'awarded') && (() => { const d = new Date(h.checkedInAt || h.createdAt); return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear(); })())
-        .reduce((s, h) => s + (h.pointsEarned || 0), 0);
-      return { list, thisMonth };
-    },
+    queryKey: ['points-history', year],
+    enabled: !!year,
+    queryFn: async () => (await api.get('/points/history', { params: { year } })).data.history || [],
   });
 
   const p = profile.data;
-  const balance = points.data?.balance ?? 0;
-  const rewards = (rewardsQ.data || []).filter((r) => r.isActive).sort((a, b) => a.pointsRequired - b.pointsRequired);
+  const me = points.data;
+  const total = me?.total ?? 0;
   const list = board.data || [];
-  const history = historyQ.data?.list || [];
-  const thisMonth = historyQ.data?.thisMonth ?? 0;
-  const requests = requestsQ.data || [];
-  const waitingFor = new Set(requests.filter((r) => r.status === 'pending').map((r) => String(r.reward)));
-  const shownRequests = requests.filter((r, i) => r.status === 'pending' || i < 5);
-  const verified = !!p?.idVerified;
-  const rewardsAvailable = rewards.filter((r) => r.pointsRequired <= balance && r.stock !== 0 && !waitingFor.has(r._id)).length;
+  const history = (historyQ.data || []).filter((h) => h.type !== 'redeemed');
+  const now = new Date();
+  const thisMonth = history
+    .filter((h) => h.type !== 'held' && (() => { const d = new Date(h.createdAt); return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear(); })())
+    .reduce((s, h) => s + (h.pointsEarned || 0), 0);
 
   const myRank = list.findIndex((u) => u._id === user?._id);
-  const level = Math.floor(balance / LEVEL_SIZE) + 1;
-  const levelProg = Math.round(((balance % LEVEL_SIZE) / LEVEL_SIZE) * 100);
-  const toNext = LEVEL_SIZE - (balance % LEVEL_SIZE);
+  const next = me?.next;
+  const prevMin = (matrixQ.data?.levels || []).find((l) => l.key === me?.level)?.min || 0;
+  const progress = next ? Math.max(0, Math.min(100, Math.round(((total - prevMin) / (next.min - prevMin)) * 100))) : 100;
 
   const fullName = `${user?.firstName || ''} ${user?.lastName || ''}`.trim() || 'Kabataan';
   const podium = list.length >= 3 ? [{ u: list[1], place: 2 }, { u: list[0], place: 1 }, { u: list[2], place: 3 }] : null;
@@ -106,39 +82,51 @@ export default function KabRewards() {
 
   return (
     <div className="space-y-6">
-      <PageHeader className="mb-0" title="Points & Rewards" description="Join events to earn points, then claim rewards from your SK." />
+      <PageHeader className="mb-0" title="Points & Rewards"
+        description={`Join SK activities to earn points. Your total for ${year || 'the year'} decides your recognition from the SK.`} />
 
       {/* You — level + stats */}
       <Card>
         <CardContent className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] lg:items-center">
-          <Link to="/kabataan/profile?tab=activity" className="flex items-center gap-4 rounded-xl">
+          <div className="flex items-center gap-4">
             <Avatar name={fullName} src={p?.photo} size="xl" />
             <div className="min-w-0 flex-1">
               <p className="truncate text-xl font-bold text-fg">{fullName}</p>
               <p className="mt-1 flex flex-wrap items-center gap-2 text-sm">
-                <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2 py-0.5 text-xs font-bold text-primary"><Medal aria-hidden="true" className="h-3.5 w-3.5" /> Level {level}</span>
-                <span className="text-muted">{toNext} pts to level {level + 1}</span>
+                <LevelBadge level={me?.level} label={me?.levelLabel} />
+                <span className="text-muted">{next ? `${next.need} more point${next.need === 1 ? '' : 's'} to ${next.label}` : 'Highest level reached'}</span>
               </p>
-              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-surface2" role="progressbar" aria-valuenow={levelProg} aria-valuemin={0} aria-valuemax={100} aria-label={`Progress to level ${level + 1}`}>
-                <div className="h-full rounded-full bg-primary" style={{ width: `${levelProg}%` }} />
+              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-surface2" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}
+                aria-label={next ? `Progress to ${next.label}` : 'Highest level reached'}>
+                <div className="h-full rounded-full bg-primary" style={{ width: `${progress}%` }} />
               </div>
             </div>
-          </Link>
+          </div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <HeroStat icon={Star} label="Points" value={<AnimatedNumber value={balance} />} />
+            <HeroStat icon={Star} label={`Points in ${year || '—'}`} value={<AnimatedNumber value={total} />} />
             <HeroStat icon={Trophy} label="Your rank" value={myRank >= 0 ? `#${myRank + 1}` : '—'} />
-            <HeroStat icon={Gift} label="Can claim" value={rewardsAvailable} />
+            <HeroStat icon={me?.attendedAssembly ? CalendarCheck : CalendarX} label="KK Assembly" value={me?.attendedAssembly ? 'Attended' : 'Not yet'} tone={cn('text-base', !me?.attendedAssembly && 'text-warning')} />
             <HeroStat icon={TrendingUp} label="This month" value={`+${thisMonth}`} />
           </div>
         </CardContent>
       </Card>
 
-      <HeldPointsNote held={points.data?.held} />
+      {me && !me.attendedAssembly && (
+        <p className="flex items-start gap-3 rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm">
+          <CalendarX aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+          <span className="min-w-0 flex-1">
+            <span className="font-semibold text-fg">{me.level ? `You have the points for ${me.levelLabel}, but you haven’t attended a KK Assembly yet` : 'Attend a KK Assembly to qualify for recognition'}</span>
+            <span className="block text-muted">At least one KK Assembly in {year} is required for any recognition, whatever your points. <Link to="/kabataan/events" className="font-semibold text-primary hover:underline">See upcoming events</Link></span>
+          </span>
+        </p>
+      )}
+
+      <HeldPointsNote held={me?.held} />
 
       <div className="grid grid-cols-3 gap-1 rounded-xl bg-surface2 p-1 sm:inline-flex" role="tablist" aria-label="Points and rewards">
         {TABS.map((t) => (
           <button key={t.k} type="button" role="tab" aria-selected={tab === t.k} onClick={() => setTab(t.k)}
-            className={cn('inline-flex min-h-[40px] min-w-0 items-center justify-center gap-1.5 rounded-lg px-2 text-sm sm:px-4 font-semibold transition-colors sm:flex-none',
+            className={cn('inline-flex min-h-[40px] min-w-0 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-semibold transition-colors sm:flex-none sm:px-4',
               tab === t.k ? 'bg-surface text-fg shadow-card' : 'text-muted hover:text-fg')}>
             <t.icon aria-hidden="true" className="h-4 w-4 shrink-0" />
             <span className="truncate sm:hidden">{t.short || t.label}</span>
@@ -147,78 +135,61 @@ export default function KabRewards() {
         ))}
       </div>
 
-      {/* REWARDS */}
-      {tab === 'rewards' && shownRequests.length > 0 && (
-        <Card>
-          <CardContent>
-            <h2 className="flex items-center gap-2 font-bold text-fg"><Ticket aria-hidden="true" className="h-5 w-5 text-primary" /> Your requests</h2>
-            <p className="mt-0.5 text-sm text-muted">Show the code to an SK officer when you pick up your reward.</p>
-            <ul className="mt-3 divide-y divide-border">
-              {shownRequests.map((r) => {
-                const st = REQ_STATUS[r.status] || REQ_STATUS.pending;
-                return (
-                  <li key={r._id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-fg">{r.rewardTitle}</p>
-                      <p className="text-xs text-subtle">{fmt(r.createdAt)} · {r.points} pts{r.status === 'rejected' && r.note ? ` · ${r.note}` : ''}</p>
-                    </div>
-                    {r.status === 'pending' && <span className="rounded-lg border border-dashed border-primary/50 bg-primary/5 px-2.5 py-1 font-mono text-sm font-bold tracking-wider text-primary" aria-label={`Pickup code ${r.code}`}>{r.code}</span>}
-                    <Badge variant={st.tone}>{st.label}</Badge>
-                    {r.status === 'pending' && (
-                      <Button size="sm" variant="outline" loading={cancelM.isPending && cancelM.variables === r._id} onClick={() => cancelM.mutate(r._id)}>Cancel</Button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </CardContent>
-        </Card>
+      {/* SCORECARD — every entry that makes up the total */}
+      {tab === 'scorecard' && (
+        historyQ.isLoading || points.isLoading ? <Center />
+          : history.length === 0 ? <EmptyState icon={HistoryIcon} title={`No points in ${year} yet`} description="Check in at an SK event to start earning points." />
+          : (
+            <Card className="mx-auto max-w-3xl"><CardContent className="p-2 sm:p-3">
+              <ul className="divide-y divide-border">
+                {history.map((h) => {
+                  const waiting = h.type === 'held';
+                  // "Criterion: what it was for" → the activity first, the criterion under it
+                  const label = criterionLabel(matrixQ.data, h.criterion);
+                  const text = h.reason || h.meeting?.title || h.activity?.title || 'Points';
+                  const what = label && text.startsWith(`${label}: `) ? text.slice(label.length + 2) : text;
+                  return (
+                    <li key={h._id} className="flex items-center gap-3 px-3 py-3">
+                      <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', waiting ? 'bg-warning/10 text-warning' : 'bg-success/10 text-success')}>
+                        {waiting ? <Hourglass aria-hidden="true" className="h-5 w-5" /> : <Check aria-hidden="true" className="h-5 w-5" />}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-fg">{what}</p>
+                        <p className="text-xs text-subtle">{[label, fmt(h.createdAt), waiting && 'Waiting for residency verification'].filter(Boolean).join(' · ')}</p>
+                      </div>
+                      <span className={cn('shrink-0 text-base font-bold tabular-nums', waiting ? 'text-warning' : 'text-success')}>+{h.pointsEarned}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="mt-1 flex items-center justify-between gap-3 border-t border-border px-3 py-3">
+                <div>
+                  <p className="text-sm font-bold text-fg">Total for {year}</p>
+                  <p className="text-xs text-muted">{me?.qualified ? `Qualified — ${me.levelLabel}` : me?.level ? 'KK Assembly still needed' : 'Below 30 points'}</p>
+                </div>
+                <span className="text-xl font-extrabold tabular-nums text-fg">{total}</span>
+              </div>
+            </CardContent></Card>
+          )
       )}
 
-      {tab === 'rewards' && (
-        rewardsQ.isLoading ? <Center />
-          : rewards.length === 0 ? <EmptyState icon={Gift} title="No rewards yet" description="The SK hasn't added rewards. Check back soon." />
-          : (
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              {rewards.map((r, i) => {
-                const aff = balance >= r.pointsRequired;
-                const out = r.stock === 0;
-                const pct = Math.min(100, Math.round((balance / r.pointsRequired) * 100));
-                return (
-                  <Card key={r._id} className={cn('flex animate-fade-up flex-col overflow-hidden transition-shadow hover:shadow-pop', aff && !out && 'border-success/40')} style={{ animationDelay: `${i * 50}ms` }}>
-                    <div className="relative">
-                      {r.image ? <img src={r.image} alt="" loading="lazy" className="h-36 w-full object-cover" />
-                        : <div className="flex h-32 items-center justify-center bg-surface2/70 text-primary"><Gift aria-hidden="true" className="h-10 w-10" /></div>}
-                      <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-lg bg-surface px-2.5 py-1 text-sm font-bold text-fg shadow-card ring-1 ring-border">
-                        <Star aria-hidden="true" className="h-3.5 w-3.5 fill-current text-accent" /> {r.pointsRequired} pts
-                      </span>
-                    </div>
-                    <CardContent className="flex flex-1 flex-col">
-                      <h3 className="font-bold text-fg">{r.title}</h3>
-                      {r.description && <p className="mt-1 line-clamp-2 text-sm text-muted">{r.description}</p>}
-                      {r.stock > 0 && <p className="mt-1 flex items-center gap-1 text-xs text-subtle"><Package aria-hidden="true" className="h-3.5 w-3.5" /> {r.stock} left</p>}
-                      <div className="mt-auto pt-4">
-                        <div className="h-2 w-full overflow-hidden rounded-full bg-surface2">
-                          <div className={cn('h-full rounded-full', aff ? 'bg-success' : 'bg-primary')} style={{ width: `${pct}%` }} />
-                        </div>
-                        <p className="mt-2 text-xs">
-                          {out ? <span className="inline-flex items-center gap-1 font-semibold text-subtle"><Lock aria-hidden="true" className="h-3.5 w-3.5" /> Out of stock</span>
-                            : waitingFor.has(r._id) ? <span className="inline-flex items-center gap-1 font-semibold text-warning"><Clock aria-hidden="true" className="h-3.5 w-3.5" /> Requested — waiting for pickup</span>
-                            : aff ? <span className="inline-flex items-center gap-1 font-bold text-success"><Check aria-hidden="true" className="h-3.5 w-3.5" /> You have enough points</span>
-                            : <span className="inline-flex items-center gap-1 text-muted"><Lock aria-hidden="true" className="h-3.5 w-3.5" /> {r.pointsRequired - balance} more points to go</span>}
-                        </p>
-                        {aff && !out && !waitingFor.has(r._id) && (
-                          verified
-                            ? <Button className="mt-3 w-full" onClick={() => setConfirm(r)}><Gift className="h-4 w-4" /> Redeem</Button>
-                            : <Link to="/kabataan/profile?tab=residency" className="mt-3 flex items-center gap-1.5 text-xs font-semibold text-warning hover:underline"><ShieldAlert aria-hidden="true" className="h-3.5 w-3.5" /> Get your residency verified to redeem</Link>
-                        )}
-                      </div>
-                    </CardContent>
-                  </Card>
-                );
-              })}
-            </div>
-          )
+      {/* RULES — the SK's matrix */}
+      {tab === 'rules' && (
+        matrixQ.isLoading ? <Center /> : (
+          <div className="mx-auto max-w-3xl space-y-5">
+            <section aria-labelledby="earn-h" className="space-y-2">
+              <h2 id="earn-h" className="font-bold text-fg">How you earn points</h2>
+              <p className="text-sm text-muted">Every member earns the same points for the same activity. Check in with the QR code at the venue so your attendance is recorded.</p>
+              <CriteriaTable criteria={matrixQ.data?.criteria} />
+            </section>
+            <section aria-labelledby="levels-h" className="space-y-2">
+              <h2 id="levels-h" className="font-bold text-fg">What your points get you</h2>
+              <p className="text-sm text-muted">Points add up from January to December and are never deducted. Recognition is given by the SK at its office.</p>
+              <LevelsTable levels={matrixQ.data?.levels} current={me?.level} />
+              <AssemblyRule text={matrixQ.data?.assemblyRule} />
+            </section>
+          </div>
+        )
       )}
 
       {/* LEADERBOARD */}
@@ -270,47 +241,6 @@ export default function KabRewards() {
             </div>
           )
       )}
-
-      {/* HISTORY */}
-      {tab === 'history' && (
-        historyQ.isLoading ? <Center />
-          : history.length === 0 ? <EmptyState icon={HistoryIcon} title="No points yet" description="Join an event and check in to start earning points." />
-          : (
-            <Card className="mx-auto max-w-3xl"><CardContent className="p-2 sm:p-3">
-              <ul className="divide-y divide-border">
-                {history.map((h) => {
-                  const redeemed = h.type === 'redeemed';
-                  const waiting = h.type === 'held';
-                  const pts = Math.abs(h.pointsEarned ?? h.points ?? 0);
-                  return (
-                    <li key={h._id} className="flex items-center gap-3 px-3 py-3">
-                      <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', redeemed ? 'bg-danger/10 text-danger' : waiting ? 'bg-warning/10 text-warning' : 'bg-success/10 text-success')}>
-                        {redeemed ? <Gift aria-hidden="true" className="h-5 w-5" /> : waiting ? <Hourglass aria-hidden="true" className="h-5 w-5" /> : <CalendarCheck aria-hidden="true" className="h-5 w-5" />}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold text-fg">{h.reason || h.meeting?.title || (h.type === 'earned' ? 'Event check-in' : h.type)}</p>
-                        <p className="text-xs text-subtle">{fmt(h.checkedInAt || h.createdAt)} · {redeemed ? 'Redeemed' : waiting ? 'Waiting for residency verification' : 'Earned'}</p>
-                      </div>
-                      <span className={cn('shrink-0 text-base font-bold tabular-nums', redeemed ? 'text-danger' : waiting ? 'text-warning' : 'text-success')}>
-                        {redeemed ? '−' : '+'}{pts}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </CardContent></Card>
-          )
-      )}
-
-      <Modal open={!!confirm} onClose={() => setConfirm(null)} title={`Redeem ${confirm?.title || ''}?`}
-        footer={<><Button variant="outline" onClick={() => setConfirm(null)}>Not now</Button>
-          <Button loading={redeemM.isPending} onClick={() => redeemM.mutate(confirm._id)}>Redeem for {confirm?.pointsRequired} pts</Button></>}>
-        <ul className="space-y-2 text-sm text-muted">
-          <li className="flex gap-2"><Star aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-accent" /> {confirm?.pointsRequired} points are deducted now — you'll have {balance - (confirm?.pointsRequired || 0)} left.</li>
-          <li className="flex gap-2"><Package aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-primary" /> One item is set aside for you. Requests are served first come, first served.</li>
-          <li className="flex gap-2"><Ticket aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-primary" /> Pick it up from an SK officer and show your code. Changed your mind? Cancel before pickup to get your points back.</li>
-        </ul>
-      </Modal>
     </div>
   );
 }

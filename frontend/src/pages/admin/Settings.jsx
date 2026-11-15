@@ -34,11 +34,11 @@ const TABS = [
 
 // Mirrors the permission lists in backend/routes — keep the two in step
 const ROLES_INFO = [
-  { role: 'SK Chairperson', color: 'bg-[#0038A8]', perms: ['Full oversight of the system', 'Manage accounts and verify residents', 'Record funds; approve, reject and void expenses', 'Create programs and projects', 'View the audit logs'] },
-  { role: 'SK Secretary', color: 'bg-sky-600', perms: ['Post announcements', 'Schedule meetings and take attendance (QR)', 'Manage rewards and award points', 'Add program photos and attendance', 'View finance records'] },
-  { role: 'SK Treasurer', color: 'bg-emerald-600', perms: ['Record expenses (scan or manual)', 'Prepare financial reports', 'Schedule meetings and take attendance', 'Manage rewards and award points', 'View finance records'] },
-  { role: 'SK Kagawad', color: 'bg-amber-600', perms: ['Schedule meetings and take attendance', 'Manage rewards and award points', 'Add program photos and attendance', 'View finance records'] },
-  { role: 'Kabataan member', color: 'bg-[#CE1126]', perms: ['Join events and check in with QR', 'See programs and budget usage', 'RSVP, volunteer and comment', 'Manage own profile and residency document'] },
+  { role: 'SK Chairperson', color: 'bg-[#0038A8]', perms: ['Full oversight of the system', 'Manage accounts and verify residents', 'Record funds; approve, reject and void expenses', 'Create programs and projects', 'Give points and word the recognition levels', 'View the audit logs'] },
+  { role: 'SK Secretary', color: 'bg-sky-600', perms: ['Post announcements', 'Schedule meetings and take attendance (QR)', 'Give points and view member recognition', 'Add program photos and attendance', 'View finance records'] },
+  { role: 'SK Treasurer', color: 'bg-emerald-600', perms: ['Record expenses (scan or manual)', 'Prepare financial reports', 'Schedule meetings and take attendance', 'View finance records'] },
+  { role: 'SK Kagawad', color: 'bg-amber-600', perms: ['Schedule meetings and take attendance', 'Add program photos and attendance', 'View finance records'] },
+  { role: 'Kabataan member', color: 'bg-[#CE1126]', perms: ['Join events and check in with QR', 'Earn points and a recognition level', 'See programs and budget usage', 'RSVP, volunteer and comment', 'Manage own profile and residency document'] },
 ];
 
 export default function AdminSettings() {

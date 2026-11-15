@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "arial",
+        "createdAt": "2026-11-15T08:19:59.512Z",
+        "reason": "agent: Arial is used only in the printed/Excel versions of official SK documents (letterhead reports), matching the existing ABYIP, CBYDP and Financial report printouts; PRODUCT.md says official documents follow government formats"
+      }
+    ]
+  }
+}

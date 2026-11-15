@@ -87,7 +87,7 @@ function AnnDetail({ ann, onClose }) {
 const ACTIONS = [
   { to: '/kabataan/events?scan=1', label: 'Scan to check in', hint: 'Earn points at the venue', icon: QrCode },
   { to: '/kabataan/events', label: 'Events', hint: 'RSVP and volunteer', icon: Calendar },
-  { to: '/kabataan/rewards', label: 'Rewards', hint: 'Use your points', icon: Gift },
+  { to: '/kabataan/rewards', label: 'My points', hint: 'Scorecard and levels', icon: Gift },
   { to: '/kabataan/sk', label: 'Our SK', hint: 'Meet your council', icon: Landmark },
 ];
 
@@ -115,7 +115,7 @@ function NextEvent({ m, userId }) {
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className="rounded-md bg-surface2 px-2 py-0.5 text-xs font-semibold text-muted">{m.type}</span>
-          <span className="inline-flex items-center gap-1 text-xs font-bold text-accent"><Star aria-hidden="true" className="h-3.5 w-3.5 fill-current" /> +{m.pointsReward ?? 10} pts</span>
+          <span className="inline-flex items-center gap-1 text-xs font-bold text-accent"><Star aria-hidden="true" className="h-3.5 w-3.5 fill-current" /> +{m.pointsReward ?? 15} pts</span>
           {going && <Badge variant="primary"><CalendarCheck className="h-3 w-3" /> You're going</Badge>}
         </div>
         <h3 className="mt-1.5 text-lg font-bold text-fg">{m.title}</h3>
@@ -140,7 +140,6 @@ export default function KabHome() {
 
   const profile = useQuery({ queryKey: ['profile'], queryFn: async () => (await api.get('/auth/profile')).data.user });
   const points = useQuery({ queryKey: ['my-points'], queryFn: async () => (await api.get('/points/my')).data });
-  const rewardsQ = useQuery({ queryKey: ['rewards'], queryFn: async () => (await api.get('/rewards')).data.rewards });
   const announcementsQ = useQuery({ queryKey: ['announcements'], queryFn: async () => (await api.get('/announcements')).data.announcements });
   const meetings = useQuery({
     queryKey: ['sk-meetings'],
@@ -152,12 +151,10 @@ export default function KabHome() {
   });
 
   const p = profile.data;
-  const balance = points.data?.balance ?? 0;
-  const rewards = rewardsQ.data || [];
-  const next = rewards.filter((r) => r.isActive && r.pointsRequired > balance).sort((a, b) => a.pointsRequired - b.pointsRequired)[0];
-  const affordable = rewards.filter((r) => r.isActive && r.pointsRequired <= balance && r.stock !== 0).length;
-  const toNext = next ? next.pointsRequired - balance : 0;
-  const pct = next ? Math.min(100, Math.round((balance / next.pointsRequired) * 100)) : 100;
+  // Points for the year and the next recognition level (the SK's award matrix)
+  const balance = points.data?.total ?? 0;
+  const next = points.data?.next;
+  const pct = next ? Math.min(100, Math.round((balance / next.min) * 100)) : 100;
   const events = meetings.data || [];
 
   // Keep archived (History) posts out of the kabataan feed; pinned first, latest 5.
@@ -187,22 +184,22 @@ export default function KabHome() {
           <div className="rounded-xl border border-border bg-surface2/50 p-4">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-muted">Your points</p>
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted">Your points{points.data?.year ? ` in ${points.data.year}` : ''}</p>
                 <p className="mt-0.5 flex items-center gap-1.5">
                   <Star aria-hidden="true" className="h-6 w-6 fill-current text-accent" />
                   <span className="text-3xl font-extrabold leading-none tabular-nums text-fg"><AnimatedNumber value={balance} /></span>
                 </p>
               </div>
-              <Link to="/kabataan/rewards"><Button size="sm"><Gift className="h-4 w-4" /> Rewards <ArrowRight className="h-4 w-4" /></Button></Link>
+              <Link to="/kabataan/rewards"><Button size="sm"><Gift className="h-4 w-4" /> Scorecard <ArrowRight className="h-4 w-4" /></Button></Link>
             </div>
             <div className="mt-3">
               <div className="mb-1.5 flex items-center justify-between gap-2 text-xs text-muted">
                 <span className="flex min-w-0 items-center gap-1"><Zap aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" />
-                  <span className="truncate">{next ? `${toNext} more for ${next.title}` : affordable ? `You can claim ${affordable} reward${affordable === 1 ? '' : 's'}` : 'Join events to earn more'}</span>
+                  <span className="truncate">{next ? `${points.data?.levelLabel || 'Non-Qualifying'} · ${next.need} more for ${next.label}` : points.data ? `${points.data.levelLabel} — highest level` : 'Join events to earn points'}</span>
                 </span>
-                {next && <span className="shrink-0 tabular-nums">{balance}/{next.pointsRequired}</span>}
+                {next && <span className="shrink-0 tabular-nums">{balance}/{next.min}</span>}
               </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-border" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Progress to next reward">
+              <div className="h-2 w-full overflow-hidden rounded-full bg-border" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Progress to the next recognition level">
                 <div className="h-full rounded-full bg-gold" style={{ width: `${pct}%` }} />
               </div>
             </div>
@@ -259,7 +256,7 @@ export default function KabHome() {
                               <p className="truncate font-semibold text-fg">{m.title}</p>
                               <p className="truncate text-xs text-muted">{eventTime(m)}{(m.venue || m.location) ? ` · ${m.venue || m.location}` : ''}</p>
                             </div>
-                            <span className="inline-flex shrink-0 items-center gap-1 text-xs font-bold text-accent"><Star aria-hidden="true" className="h-3.5 w-3.5 fill-current" />+{m.pointsReward ?? 10}</span>
+                            <span className="inline-flex shrink-0 items-center gap-1 text-xs font-bold text-accent"><Star aria-hidden="true" className="h-3.5 w-3.5 fill-current" />+{m.pointsReward ?? 15}</span>
                           </Link>
                         </li>
                       ))}

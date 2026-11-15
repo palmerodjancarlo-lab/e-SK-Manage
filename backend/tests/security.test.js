@@ -229,14 +229,14 @@ describe('checkIn', () => {
     expect(res._json.message).toMatch(/verifies your residency/)
   })
 
-  test('PWD members get the priority bonus on check-in', async () => {
+  test('every member earns the same points on check-in — no PWD or age bonus', async () => {
     Meeting.findOne = jest.fn().mockResolvedValue(activeMeeting())
     Meeting.findOneAndUpdate = jest.fn().mockResolvedValue({ _id: 'm1' })
     Points.create = jest.fn().mockResolvedValue({})
     User.findByIdAndUpdate = jest.fn().mockResolvedValue({})
     const res = makeRes()
     await checkIn(makeReq({ qrToken: 'tok' }, { ...kab, isPWD: true }), res)
-    expect(res._json.pointsAwarded).toBe(23) // 15 × 1.5, rounded
+    expect(res._json.pointsAwarded).toBe(15)
   })
 
   test('awards points exactly once when the atomic claim succeeds', async () => {

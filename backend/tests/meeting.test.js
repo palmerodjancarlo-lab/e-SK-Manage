@@ -144,25 +144,25 @@ describe('createMeeting', () => {
     expect(res._json.meeting.qrActive).toBe(false)
   })
 
-  test('sets correct points per meeting type', async () => {
-    const types = [
-      { type:'Meeting',    pts:10 },
-      { type:'Workshop',   pts:15 },
-      { type:'Event',      pts:20 },
-      { type:'Seminar',    pts:15 },
-      { type:'Livelihood', pts:20 },
-      { type:'Sports',     pts:15 },
+  test('points come from the award matrix criterion, not from a typed number', async () => {
+    const cases = [
+      { criterion:'kk_assembly',  pts:30 },
+      { criterion:'sk_program',   pts:15 },
+      { criterion:'volunteerism', pts:10 },
+      { criterion:'consultation', pts:10 },
+      { criterion:undefined,      pts:15, saved:'sk_program' },   // default
+      { criterion:'leadership',   pts:15, saved:'sk_program' },   // not an attendance criterion
     ]
 
-    for (const { type, pts } of types) {
-      Meeting.create = jest.fn().mockResolvedValue(fakeMeeting({ type, pointsReward:pts }))
+    for (const { criterion, pts, saved } of cases) {
+      Meeting.create = jest.fn().mockImplementation(async (d) => fakeMeeting(d))
 
-      const req = makeReq({ title:'T', type, date:new Date(), venue:'V', municipality:'Boac' }, fakeSK())
+      const req = makeReq({ title:'T', type:'Event', criterion, pointsReward:9999, date:new Date(), venue:'V' }, fakeSK())
       const res = makeRes()
 
       await createMeeting(req, res)
 
-      expect(res._json.meeting.pointsReward).toBe(pts)
+      expect(Meeting.create.mock.calls[0][0]).toEqual(expect.objectContaining({ criterion: saved || criterion, pointsReward: pts }))
     }
   })
 
@@ -304,9 +304,9 @@ describe('checkIn', () => {
     expect(Points.create).toHaveBeenCalled()
     expect(User.findByIdAndUpdate).toHaveBeenCalledWith(
       kab._id,
-      { $inc: { points: 10 } }
+      { $inc: { points: 15 } }   // SK program participation in the matrix
     )
-    expect(res._json.pointsAwarded).toBe(10)
+    expect(res._json.pointsAwarded).toBe(15)
     expect(res._json.message).toMatch(/checked in/i)
   })
 })

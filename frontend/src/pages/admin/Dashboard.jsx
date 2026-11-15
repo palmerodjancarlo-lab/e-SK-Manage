@@ -9,7 +9,7 @@ import {
 } from 'recharts';
 import {
   Users, ShieldCheck, UserCheck, Accessibility, Wallet, Activity, ArrowUpRight, Megaphone,
-  CalendarPlus, UserPlus, IdCard, Receipt, CalendarClock, ChevronRight, CheckCircle2, MapPin, Clock, Ticket,
+  CalendarPlus, UserPlus, IdCard, Receipt, CalendarClock, ChevronRight, CheckCircle2, MapPin, Clock,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import api from '../../lib/api';
@@ -141,7 +141,6 @@ export default function AdminDashboard() {
   const sysQ = useQuery({ queryKey: ['system-info'], queryFn: async () => (await api.get('/settings/system')).data, retry: false });
   const logsQ = useQuery({ queryKey: ['admin', 'logs'], queryFn: async () => (await api.get('/admin/logs')).data.logs });
   const meetQ = useQuery({ queryKey: ['meetings'], queryFn: async () => (await api.get('/meetings')).data.meetings });
-  const pickupQ = useQuery({ queryKey: ['redemptions', 'pending'], queryFn: async () => (await api.get('/rewards/redemptions', { params: { status: 'pending' } })).data.redemptions || [], retry: false });
 
   const s = statsQ.data || {};
   const fin = finQ.data || {};
@@ -154,8 +153,7 @@ export default function AdminDashboard() {
   const thisWeek = upcoming.filter((m) => new Date(m.date).getTime() - now < WEEK_MS).length;
   const pendingIds = sysQ.data?.counts?.pendingVerification ?? Math.max(0, (s.kabataanCount || 0) - (s.verifiedCount || 0));
   const pendingExp = fin.pendingExpenses?.count || 0;
-  const pickups = (pickupQ.data || []).length;
-  const allClear = !pendingIds && !pendingExp && !pickups;
+  const allClear = !pendingIds && !pendingExp;
 
   const totalSex = (s.maleCount || 0) + (s.femaleCount || 0);
   const sexData = [
@@ -180,7 +178,7 @@ export default function AdminDashboard() {
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-white/70">Head Console · Barangay Tawiran</p>
             <h1 className="mt-1 text-2xl font-bold sm:text-3xl">{greeting(today.getHours())}, {user?.firstName || 'Chairperson'}</h1>
             <p className="mt-1 text-sm text-white/80">
-              {allClear ? 'Everything is up to date.' : `You have ${listJoin([pendingIds && `${pendingIds} ID${pendingIds === 1 ? '' : 's'} to review`, pendingExp && `${pendingExp} expense${pendingExp === 1 ? '' : 's'} to approve`, pickups && `${pickups} reward${pickups === 1 ? '' : 's'} to hand out`].filter(Boolean))}.`}
+              {allClear ? 'Everything is up to date.' : `You have ${listJoin([pendingIds && `${pendingIds} ID${pendingIds === 1 ? '' : 's'} to review`, pendingExp && `${pendingExp} expense${pendingExp === 1 ? '' : 's'} to approve`].filter(Boolean))}.`}
               {upcoming.length > 0 && ` Next event: ${upcoming[0].title}, ${new Date(upcoming[0].date).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })}.`}
             </p>
           </div>
@@ -216,8 +214,6 @@ export default function AdminDashboard() {
                 detail={pendingIds ? 'Kabataan waiting to be verified' : 'No IDs waiting'} count={pendingIds} to="/admin/users?tab=pending" />
               <TaskRow icon={Receipt} tone="bg-danger/10 text-danger" title="Expenses to approve"
                 detail={pendingExp ? `${peso(fin.pendingExpenses?.total)} waiting` : 'Nothing waiting'} count={pendingExp} to="/admin/finance?tab=expenses" />
-              <TaskRow icon={Ticket} tone="bg-accent/10 text-accent" title="Reward pickups"
-                detail={pickups ? 'Members waiting to claim a reward' : 'No one waiting'} count={pickups} to="/admin/rewards" />
               <TaskRow icon={CalendarClock} tone="bg-primary/10 text-primary" title="Events this week"
                 detail={thisWeek ? 'Open QR check-in on the day' : 'Nothing scheduled this week'} count={thisWeek} to="/admin/meetings" />
             </div>

@@ -9,7 +9,8 @@ const Activity = require('../models/Activity')
 const Points = require('../models/Points')
 const User = require('../models/User')
 const AuditLog = require('../models/AuditLog')
-const { computePriorityPoints, pointsEligibility } = require('../config/pointsPolicy')
+const { pointsEligibility } = require('../config/pointsPolicy')
+const { eventCriterion, criterionOf } = require('../config/awardMatrix')
 const Announcement = require('../models/Announcement')
 const Expense = require('../models/Expense')
 
@@ -35,7 +36,7 @@ const pick = require('../utils/pick')
 const PROJECT_EDITABLE = ['title', 'description', 'status', 'startDate', 'endDate', 'adjustedEndDate',
   'coordinator', 'allocatedBudget', 'completionReport', 'notes']
 const ACTIVITY_EDITABLE = ['title', 'description', 'type', 'status', 'startDate', 'endDate', 'venue',
-  'estimatedCost', 'actualCost', 'pointsPerDay', 'notes']
+  'estimatedCost', 'actualCost', 'criterion', 'notes']
 
 // Programs the SK has published to kabataan (missing flag = published, for older records)
 const VISIBLE = { showToKabataan: { $ne: false } }
@@ -272,7 +273,7 @@ const getActivities = async (req, res) => {
 // POST /api/projects/:projectId/activities
 const createActivity = async (req, res) => {
   try {
-    const { title, description, type, startDate, endDate, venue, estimatedCost, pointsPerDay, notes } = req.body
+    const { title, description, type, startDate, endDate, venue, estimatedCost, notes } = req.body
     if (!title || !startDate || !endDate) return res.status(400).json({ message: 'Title, start date, and end date are required.' })
 
     const project = await Project.findById(req.params.projectId).populate('program')
@@ -283,7 +284,7 @@ const createActivity = async (req, res) => {
       program: project.program._id,
       title, description, type, startDate, endDate,
       venue, estimatedCost: estimatedCost || 0,
-      pointsPerDay: pointsPerDay || 0,
+      criterion: eventCriterion(req.body.criterion),
       createdBy: req.user._id, notes,
     })
 
@@ -318,7 +319,9 @@ const updateActivity = async (req, res) => {
     // findById + save so the pre-save hook recomputes totalDays / totalPoints
     const activity = await Activity.findById(req.params.id)
     if (activity) {
-      Object.assign(activity, pick(req.body, ACTIVITY_EDITABLE))
+      const changes = pick(req.body, ACTIVITY_EDITABLE)
+      if (changes.criterion !== undefined) changes.criterion = eventCriterion(changes.criterion)
+      Object.assign(activity, changes)
       await activity.save()
     }
     if (!activity) return res.status(404).json({ message: 'Activity not found' })
@@ -359,15 +362,12 @@ const recordAttendance = async (req, res) => {
     if (!elig.eligible && !unverifiedMember) return res.status(400).json({ message: elig.reason })
     const held = !elig.eligible
 
-    // Base prorated points, then the PWD / age-bracket priority bonus
-    const basePoints = activity.totalDays > 0
-      ? Math.round((daysAttended / activity.totalDays) * activity.totalPoints)
-      : 0
-    const { finalPoints, reason: bonusReason, applied } = computePriorityPoints(basePoints, member)
-
-    const reason = applied.length
-      ? `Attended: ${activity.title} (${daysAttended}/${activity.totalDays} days) — ${bonusReason}`
-      : `Attended: ${activity.title} (${daysAttended}/${activity.totalDays} days)`
+    // The SK's matrix gives points per activity: a member who attended earns the
+    // criterion's points once, the same for everyone.
+    const criterion = eventCriterion(activity.criterion)
+    const finalPoints = daysAttended > 0 ? activity.totalPoints : 0
+    const basePoints = finalPoints
+    const reason = `${criterionOf(criterion).label}: ${activity.title} (${daysAttended}/${activity.totalDays} days)`
 
     const existing = activity.attendance.find(a => a.user.toString() === userId)
     if (existing) {
@@ -388,7 +388,7 @@ const recordAttendance = async (req, res) => {
       if (finalPoints > 0) {
         await Points.findOneAndUpdate(
           { user: userId, activity: activity._id, type: { $in: ['earned', 'held'] } },
-          { pointsEarned: finalPoints, reason, type: nowCounted ? 'earned' : 'held' },
+          { pointsEarned: finalPoints, reason, criterion, type: nowCounted ? 'earned' : 'held' },
           { upsert: true, setDefaultsOnInsert: true },
         )
       } else if (row) await Points.deleteOne({ _id: row._id })
@@ -396,7 +396,6 @@ const recordAttendance = async (req, res) => {
       return res.json({
         message: 'Attendance updated.',
         pointsEarned: finalPoints, basePoints, pointsHeld: held && !wasCounted,
-        bonusApplied: applied.map(a => a.label),
         daysAttended,
       })
     }
@@ -411,20 +410,19 @@ const recordAttendance = async (req, res) => {
         user: userId,
         activity: activity._id,
         pointsEarned: finalPoints, type: held ? 'held' : 'earned',
-        reason,
+        criterion, reason,
       })
     }
 
     await AuditLog.create({
       user: req.user._id,
       action: 'RECORD_ATTENDANCE',
-      details: `Recorded attendance for activity: ${activity.title} — ${member.firstName} ${member.lastName} earned ${finalPoints} points (${daysAttended}/${activity.totalDays} days${applied.length ? ', priority bonus applied' : ''}${held && finalPoints ? ', held until residency is verified' : ''})`,
+      details: `Recorded attendance for activity: ${activity.title} — ${member.firstName} ${member.lastName} earned ${finalPoints} points (${daysAttended}/${activity.totalDays} days${held && finalPoints ? ', held until residency is verified' : ''})`,
     })
 
     res.status(201).json({
       message: 'Attendance recorded.',
       pointsEarned: finalPoints, basePoints, pointsHeld: held && finalPoints > 0,
-      bonusApplied: applied.map(a => a.label),
       daysAttended, totalDays: activity.totalDays,
     })
   } catch (error) {

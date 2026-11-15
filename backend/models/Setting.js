@@ -18,6 +18,13 @@ const SettingSchema = new mongoose.Schema({
     updatedAt: { type: Date, default: null },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   },
+  // What each recognition level receives, in the SK's words. Empty = the matrix default.
+  recognition: {
+    platinum: { type: String, default: '', trim: true, maxlength: 120 },
+    gold:     { type: String, default: '', trim: true, maxlength: 120 },
+    silver:   { type: String, default: '', trim: true, maxlength: 120 },
+    bronze:   { type: String, default: '', trim: true, maxlength: 120 },
+  },
   updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
 }, { timestamps: true })
 

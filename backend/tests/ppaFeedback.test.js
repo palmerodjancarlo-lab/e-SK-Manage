@@ -139,9 +139,9 @@ describe('event feedback', () => {
 })
 
 describe('role rules', () => {
-  test('Rewards and point awards are limited to the Chairperson and Secretary', () => {
+  test('Point awards and member standings are limited to the Chairperson and Secretary', () => {
     const fs = require('fs')
-    for (const file of ['routes/rewardRoutes.js', 'routes/pointsRoutes.js']) {
+    for (const file of ['routes/pointsRoutes.js']) {
       const src = fs.readFileSync(require.resolve(`../${file}`), 'utf8')
       expect(src).toMatch(/\['admin','sk_chairperson','sk_secretary'\]/)
       expect(src).not.toMatch(/sk_treasurer|sk_kagawad/)

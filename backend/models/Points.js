@@ -9,8 +9,12 @@ const pointsSchema = new mongoose.Schema({
   meeting:      { type:mongoose.Schema.Types.ObjectId, ref:'Meeting' },   // if from QR check-in
   activity:     { type:mongoose.Schema.Types.ObjectId, ref:'Activity' },  // if from activity attendance
   pointsEarned: { type:Number, required:true, min:1 },
+  // Which line of the SK's award matrix this entry is (config/awardMatrix.js). Empty on
+  // entries recorded before the matrix.
+  criterion:    { type:String, default:'' },
   // 'held' = earned by a member whose residency isn't verified yet. It isn't part of the
-  // balance until verification turns it into 'earned' (utils/heldPoints.js).
+  // total until verification turns it into 'earned' (utils/heldPoints.js).
+  // 'redeemed' only exists on entries from the old redeem-for-items flow; it is no longer written.
   type:         { type:String, enum:['earned','awarded','redeemed','held'], default:'earned' },
   reason:       { type:String },
   checkedInAt:  { type:Date, default:Date.now },

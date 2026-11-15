@@ -13,6 +13,7 @@ import AttendancePanel from '../../components/events/AttendancePanel';
 import { useAuth } from '../../context/auth-store';
 import { ROLES } from '../../lib/roles';
 import api from '../../lib/api';
+import CriterionSelect from '../../components/points/CriterionSelect';
 import {
   PageHeader, Card, CardContent, Spinner, Badge, Button, Input, Textarea, Select, Modal, EmptyState, Avatar, IconButton,
 } from '../../components/ui';
@@ -86,7 +87,7 @@ export default function SKMeetings() {
             </div>
             {m.description && <p className="mt-1.5 line-clamp-2 text-sm text-muted">{m.description}</p>}
             <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-subtle">
-              <span className="inline-flex items-center gap-1"><Star aria-hidden="true" className="h-3.5 w-3.5 text-accent" />{m.pointsReward ?? 10} points</span>
+              <span className="inline-flex items-center gap-1"><Star aria-hidden="true" className="h-3.5 w-3.5 text-accent" />{m.pointsReward ?? 15} points</span>
               {(m.checkedIn || []).length > 0 && <span className="inline-flex items-center gap-1"><Users aria-hidden="true" className="h-3.5 w-3.5" />{m.checkedIn.length} checked in</span>}
               {m.needsVolunteers && <span className="inline-flex items-center gap-1 font-semibold text-accent"><HandHeart aria-hidden="true" className="h-3.5 w-3.5" />{volCount}{m.volunteerSlots ? ` / ${m.volunteerSlots}` : ''} volunteers</span>}
             </div>
@@ -159,7 +160,7 @@ function MeetingForm({ modal, onClose, onDone }) {
     date: d.date ? localDateInput(d.date) : '', time: d.time || '',
     venue: d.venue || '', municipality: d.municipality || 'Santa Cruz',
     agenda: d.agenda || '', description: d.description || '',
-    pointsReward: d.pointsReward ?? 10,
+    criterion: d.criterion || 'sk_program',
     needsVolunteers: !!d.needsVolunteers, volunteerRole: d.volunteerRole || '', volunteerSlots: d.volunteerSlots ?? 0,
   });
   const on = (e) => setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
@@ -174,7 +175,7 @@ function MeetingForm({ modal, onClose, onDone }) {
     if (form.time.trim() && !parseTimeText(form.time)) return toast.error('Write the time like 9:00 AM or 14:30.');
     m.mutate({
       ...form, date: combineDateTime(form.date, form.time),
-      pointsReward: Number(form.pointsReward) || 0, volunteerSlots: Number(form.volunteerSlots) || 0,
+      volunteerSlots: Number(form.volunteerSlots) || 0,
     });
   };
   return (
@@ -184,7 +185,7 @@ function MeetingForm({ modal, onClose, onDone }) {
         <Input label="Title" name="title" value={form.title} onChange={on} />
         <div className="grid gap-4 sm:grid-cols-2">
           <Select label="Type" name="type" value={form.type} onChange={on}>{TYPES.map((t) => <option key={t}>{t}</option>)}</Select>
-          <Input label="Points reward" name="pointsReward" type="number" value={form.pointsReward} onChange={on} />
+          <CriterionSelect value={form.criterion} onChange={on} />
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <Input label="Date" name="date" type="date" value={form.date} onChange={on} />

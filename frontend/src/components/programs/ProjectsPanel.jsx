@@ -6,6 +6,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { Plus, Pencil, Trash2, CalendarRange, MapPin, Star, ClipboardCheck, ChevronDown, Wallet, FolderOpen, FileSpreadsheet, Printer } from 'lucide-react';
 import api from '../../lib/api';
+import CriterionSelect from '../points/CriterionSelect';
 import { peso, cn, localDateInput } from '../../lib/utils';
 import { STATUS_DOT, statusLabel, PROGRAM_STATUSES } from '../../lib/programs';
 import { Button, Input, Textarea, Select, Modal, IconButton, Spinner, Avatar } from '../ui';
@@ -133,7 +134,7 @@ function ProjectCard({ project: p, canManage, onEdit, onDelete, onAddActivity, o
                       <p className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-subtle">
                         <span>{range(a.startDate, a.endDate)} · {a.totalDays} day{a.totalDays === 1 ? '' : 's'}</span>
                         {a.venue && <span className="inline-flex items-center gap-1"><MapPin aria-hidden="true" className="h-3 w-3" />{a.venue}</span>}
-                        {a.totalPoints > 0 && <span className="inline-flex items-center gap-1 text-accent"><Star aria-hidden="true" className="h-3 w-3" />{a.totalPoints} pts full attendance</span>}
+                        {a.totalPoints > 0 && <span className="inline-flex items-center gap-1 text-accent"><Star aria-hidden="true" className="h-3 w-3" />{a.totalPoints} pts for attending</span>}
                         {a.estimatedCost > 0 && <span>{peso(a.estimatedCost)}</span>}
                         {(a.attendance || []).length > 0 && <span>{a.attendance.length} attended</span>}
                       </p>
@@ -196,10 +197,9 @@ function ActivityForm({ project, data: d, onClose, onDone }) {
   const [form, setForm] = useState({
     title: d.title || '', type: d.type || 'Other', status: d.status || 'planned', description: d.description || '',
     startDate: d.startDate ? localDateInput(d.startDate) : '', endDate: d.endDate ? localDateInput(d.endDate) : '',
-    venue: d.venue || '', estimatedCost: d.estimatedCost ?? '', pointsPerDay: d.pointsPerDay ?? '',
+    venue: d.venue || '', estimatedCost: d.estimatedCost ?? '', criterion: d.criterion || 'sk_program',
   });
   const on = (e) => setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
-  const days = form.startDate && form.endDate ? Math.max(1, Math.round((new Date(form.endDate) - new Date(form.startDate)) / 864e5) + 1) : 0;
   const m = useMutation({
     mutationFn: (p) => (isEdit ? api.put(`/programs/activities/${d._id}`, p) : api.post(`/programs/projects/${project._id}/activities`, p)),
     onSuccess: (r) => { toast.success(r.data.message || 'Saved.'); onDone(); },
@@ -209,7 +209,7 @@ function ActivityForm({ project, data: d, onClose, onDone }) {
     e.preventDefault();
     if (!form.title.trim() || !form.startDate || !form.endDate) return toast.error('Name, start date and end date are required.');
     if (form.endDate < form.startDate) return toast.error('The end date is before the start date.');
-    m.mutate({ ...form, title: form.title.trim(), estimatedCost: Number(form.estimatedCost) || 0, pointsPerDay: Number(form.pointsPerDay) || 0 });
+    m.mutate({ ...form, title: form.title.trim(), estimatedCost: Number(form.estimatedCost) || 0 });
   };
   return (
     <Modal open onClose={onClose} title={isEdit ? 'Edit activity' : 'Add an activity'} description={project.title} size="lg"
@@ -227,8 +227,7 @@ function ActivityForm({ project, data: d, onClose, onDone }) {
         <Input label="Venue" name="venue" value={form.venue} onChange={on} placeholder="e.g. Covered court" leftIcon={<MapPin className="h-4 w-4" />} />
         <div className="grid gap-4 sm:grid-cols-2">
           <Input label="Estimated cost (₱)" name="estimatedCost" type="number" min="0" step="0.01" value={form.estimatedCost} onChange={on} />
-          <Input label="Points per day attended" name="pointsPerDay" type="number" min="0" value={form.pointsPerDay} onChange={on}
-            hint={days ? `${days} day${days === 1 ? '' : 's'} → up to ${(Number(form.pointsPerDay) || 0) * days} pts for full attendance` : 'Members earn points for each day they attend.'} />
+          <CriterionSelect value={form.criterion} onChange={on} />
         </div>
         <Textarea label="Description" name="description" rows={2} value={form.description} onChange={on} />
       </form>
@@ -287,7 +286,7 @@ function AttendanceModal({ activity, onClose, onDone }) {
 
   return (
     <Modal open onClose={onClose} size="lg" title="Activity attendance"
-      description={`${activity.title} · ${totalDays} day${totalDays === 1 ? '' : 's'} · ${attQ.data?.totalPoints ?? activity.totalPoints} pts for full attendance`}>
+      description={`${activity.title} · ${totalDays} day${totalDays === 1 ? '' : 's'} · ${attQ.data?.totalPoints ?? activity.totalPoints} pts for attending`}>
       <div className="space-y-5">
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" loading={busy === 'xlsx'} disabled={!rows.length} onClick={() => exportSheet('xlsx')}><FileSpreadsheet className="h-4 w-4" /> Excel</Button>

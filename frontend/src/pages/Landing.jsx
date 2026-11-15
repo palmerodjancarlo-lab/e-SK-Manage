@@ -116,7 +116,7 @@ const PORTAL = [
   { icon: Wallet, title: 'See where the budget goes', desc: 'Approved SK spending by category, and the budget the SK publishes for the year.' },
   { icon: FolderKanban, title: 'Follow every program', desc: 'Status, progress updates and photos of the programs, projects and activities.' },
   { icon: QrCode, title: 'Join events, check in by QR', desc: 'RSVP or volunteer, then scan the QR code at the venue to record your attendance.' },
-  { icon: Gift, title: 'Earn points, claim rewards', desc: 'Every activity you attend earns points you can redeem for rewards from the SK.' },
+  { icon: Gift, title: 'Earn points, earn recognition', desc: 'Every activity you attend earns points. Your total for the year decides your recognition from the SK.' },
 ];
 
 function SectionHeading({ title, desc }) {

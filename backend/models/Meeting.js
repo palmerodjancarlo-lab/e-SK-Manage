@@ -2,6 +2,7 @@
 // Includes: QR check-in, attendance, RSVP, comments (open forum), volunteer sign-up
 
 const mongoose = require('mongoose')
+const { EVENT_KEYS, DEFAULT_EVENT_CRITERION } = require('../config/awardMatrix')
 
 const CommentSchema = new mongoose.Schema({
   user:      { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
@@ -35,6 +36,10 @@ const MeetingSchema = new mongoose.Schema({
     ref:      'User',
     required: true,
   },
+
+  // Which line of the SK's award matrix attending this event counts as. The points
+  // follow from it (config/awardMatrix.js); pointsReward is kept in step for display.
+  criterion: { type: String, enum: EVENT_KEYS, default: DEFAULT_EVENT_CRITERION },
 
   // Points awarded for checking in to this event
   pointsReward: {

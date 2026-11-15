@@ -3,6 +3,7 @@
 // This is where kabataan earn points (prorated by attendance)
 
 const mongoose = require('mongoose')
+const { EVENT_KEYS, DEFAULT_EVENT_CRITERION, pointsFor, eventCriterion } = require('../config/awardMatrix')
 
 const activitySchema = new mongoose.Schema({
   project:     { type:mongoose.Schema.Types.ObjectId, ref:'Project', required:true },
@@ -22,16 +23,18 @@ const activitySchema = new mongoose.Schema({
   estimatedCost: { type:Number, default:0 },
   actualCost:    { type:Number, default:0 },
 
-  // Points — defined per activity by SK
-  pointsPerDay:  { type:Number, default:0 },  // points per day attended
-  totalPoints:   { type:Number, default:0 },  // pointsPerDay * totalDays (full attendance)
+  // Points — from the SK's award matrix: a member who attended earns the criterion's
+  // points once for the activity (config/awardMatrix.js). pointsPerDay is no longer used.
+  criterion:     { type:String, enum:EVENT_KEYS, default:DEFAULT_EVENT_CRITERION },
+  pointsPerDay:  { type:Number, default:0 },
+  totalPoints:   { type:Number, default:0 },  // points for attending = the criterion's value
 
   // Attendance tracking
   // Each entry: { user, daysAttended, pointsEarned }
   attendance: [{
     user:          { type:mongoose.Schema.Types.ObjectId, ref:'User' },
     daysAttended:  { type:Number, default:0 },
-    pointsEarned:  { type:Number, default:0 },   // prorated: (daysAttended/totalDays) * totalPoints
+    pointsEarned:  { type:Number, default:0 },   // the criterion's points if they attended, else 0
     recordedAt:    { type:Date, default:Date.now },
     recordedBy:    { type:mongoose.Schema.Types.ObjectId, ref:'User' },
   }],
@@ -56,7 +59,7 @@ activitySchema.pre('save', function() {
     const diff = (this.endDate - this.startDate) / (1000 * 60 * 60 * 24)
     this.totalDays = Math.max(1, Math.round(diff) + 1)
   }
-  this.totalPoints = (this.pointsPerDay || 0) * this.totalDays
+  this.totalPoints = pointsFor(eventCriterion(this.criterion))
 })
 
 module.exports = mongoose.model('Activity', activitySchema)

@@ -45,7 +45,7 @@ export default function KabProfile() {
     const chips = (
         <>
             <span className="inline-flex items-center gap-1.5 rounded-md bg-surface2 px-2.5 py-1 text-xs font-semibold text-fg">
-                <Star aria-hidden="true" className="h-3.5 w-3.5 fill-current text-accent" /> <AnimatedNumber value={points.data?.balance ?? 0} /> points
+                <Star aria-hidden="true" className="h-3.5 w-3.5 fill-current text-accent" /> <AnimatedNumber value={points.data?.total ?? 0} /> points
             </span>
             <span className={cn('inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold', p.idVerified ? 'bg-success/10 text-success' : 'bg-warning/10 text-warning')}>
                 {p.idVerified ? <><ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" /> Verified resident</> : <><ShieldAlert aria-hidden="true" className="h-3.5 w-3.5" /> {submitted ? 'Verification pending' : 'Not yet verified'}</>}
@@ -63,7 +63,7 @@ export default function KabProfile() {
             render={(tab) => ({
                 profile: <ProfileForm key={p._id} me={p} />,
                 residency: <ResidencyCard p={p} onSaved={(u) => setUser?.(u)} />,
-                activity: <PointsHistory balance={points.data?.balance ?? 0} />,
+                activity: <PointsHistory standing={points.data} />,
                 security: <><ChangeEmailCard /><PasswordCard /></>,
                 appearance: <AppearanceCard />,
                 account: <AccountCard me={p} roleLabel="Kabataan member" allowDelete />,
@@ -73,22 +73,23 @@ export default function KabProfile() {
 }
 
 /* Points earned and redeemed, newest first */
-function PointsHistory({ balance }) {
-    const history = useQuery({ queryKey: ['points-history'], queryFn: async () => (await api.get('/points/history')).data.history });
-    const rows = history.data || [];
-    const earned = rows.filter((h) => h.type === 'earned' || h.type === 'awarded').reduce((s, h) => s + (h.pointsEarned || 0), 0);
+function PointsHistory({ standing }) {
+    const history = useQuery({ queryKey: ['points-history', 'all'], queryFn: async () => (await api.get('/points/history')).data.history });
+    const rows = (history.data || []).filter((h) => h.type !== 'redeemed'); // old redeem-for-items entries are no longer part of the points
     const waiting = rows.filter((h) => h.type === 'held').reduce((s, h) => s + (h.pointsEarned || 0), 0);
-    const redeemed = rows.filter((h) => h.type === 'redeemed').reduce((s, h) => s + (h.pointsEarned || 0), 0);
+    const year = standing?.year || new Date().getFullYear();
 
     return (
-        <SettingsCard icon={History} title="Points & activity" description="Points from events you attended and rewards you redeemed.">
+        <SettingsCard icon={History} title="Points & activity" description="Points from the SK activities you joined. They add up each year and decide your recognition level.">
             <dl className="grid grid-cols-3 gap-3">
-                {[['Balance', balance, Star, 'text-accent'], ['Earned', earned, TrendingUp, 'text-success'], ['Redeemed', redeemed, Gift, 'text-danger']].map(([label, value, icon, tone]) => {
+                {[[`Points in ${year}`, <AnimatedNumber key="p" value={standing?.total ?? 0} />, Star, 'text-accent'],
+                  ['Level', standing?.levelLabel?.replace(' KK Member', '') || '—', TrendingUp, 'text-success'],
+                  ['KK Assembly', standing?.attendedAssembly ? 'Attended' : 'Not yet', Gift, standing?.attendedAssembly ? 'text-success' : 'text-warning']].map(([label, value, icon, tone]) => {
                     const Icon = icon;
                     return (
                     <div key={label} className="rounded-lg bg-surface2/70 p-3">
                         <dt className="flex items-center gap-1.5 text-xs text-muted"><Icon aria-hidden="true" className={cn('h-3.5 w-3.5', tone)} />{label}</dt>
-                        <dd className="mt-1 text-xl font-bold tabular-nums text-fg"><AnimatedNumber value={value} /></dd>
+                        <dd className="mt-1 text-lg font-bold tabular-nums text-fg">{value}</dd>
                     </div>
                     );
                 })}

@@ -13,12 +13,8 @@ const Activity     = require('../models/Activity')
 const User         = require('../models/User')
 const AuditLog     = require('../models/AuditLog')
 const crypto       = require('crypto')
-const { computePriorityPoints, pointsEligibility } = require('../config/pointsPolicy')
-
-const TYPE_POINTS = {
-  Meeting: 10, Workshop: 15, Event: 20,
-  Seminar: 15, Livelihood: 20, Sports: 15,
-}
+const { pointsEligibility } = require('../config/pointsPolicy')
+const { pointsFor, eventCriterion, criterionOf } = require('../config/awardMatrix')
 
 // @GET /api/meetings
 const getMeetings = async (req, res) => {
@@ -66,7 +62,7 @@ const getMeeting = async (req, res) => {
 
 const pick = require('../utils/pick')
 const MEETING_EDITABLE = ['title', 'type', 'date', 'time', 'venue', 'municipality', 'agenda', 'description',
-  'pointsReward', 'needsVolunteers', 'volunteerRole', 'volunteerSlots']
+  'criterion', 'needsVolunteers', 'volunteerRole', 'volunteerSlots']
 
 // Structured details shown on the meeting's auto-announcement
 const meetingMeta = (meeting, pts) => ({
@@ -84,15 +80,15 @@ const meetingMeta = (meeting, pts) => ({
 // Auto-generates QR token (inactive until SK activates) + auto-creates a linked announcement
 const createMeeting = async (req, res) => {
   try {
-    // SK decides the points. Use their value first; fall back to type default only if not given.
-    const pts     = (req.body.pointsReward !== undefined && req.body.pointsReward !== '' && req.body.pointsReward !== null)
-                    ? Number(req.body.pointsReward)
-                    : (TYPE_POINTS[req.body.type] || 10)
+    // Points come from the SK's award matrix: the officer picks what the event counts as
+    const criterion = eventCriterion(req.body.criterion)
+    const pts       = pointsFor(criterion)
     const qrToken = crypto.randomBytes(32).toString('hex')
 
     const meeting = await Meeting.create({
       ...pick(req.body, MEETING_EDITABLE),
       organizer:    req.user._id,
+      criterion,
       pointsReward: pts,
       qrToken,
       qrActive:     false,
@@ -130,7 +126,12 @@ const createMeeting = async (req, res) => {
 // @PUT /api/meetings/:id
 const updateMeeting = async (req, res) => {
   try {
-    const meeting = await Meeting.findByIdAndUpdate(req.params.id, pick(req.body, MEETING_EDITABLE), { new: true, runValidators: true })
+    const changes = pick(req.body, MEETING_EDITABLE)
+    if (changes.criterion !== undefined) {
+      changes.criterion = eventCriterion(changes.criterion)
+      changes.pointsReward = pointsFor(changes.criterion)
+    }
+    const meeting = await Meeting.findByIdAndUpdate(req.params.id, changes, { new: true, runValidators: true })
     if (!meeting) return res.status(404).json({ message: 'Meeting not found' })
 
     // Keep the linked announcement in sync — title and the date/time/venue members read there
@@ -344,9 +345,9 @@ const recordCheckIn = async (meeting, member, { method = 'qr', markedBy = null }
   if (!elig.eligible && !unverifiedMember) return { status: 'ineligible', reason: elig.reason }
   const held = !elig.eligible
 
-  // Event points + the PWD / age-bracket priority bonus (config/pointsPolicy.js)
-  const basePoints = meeting.pointsReward || TYPE_POINTS[meeting.type] || 10
-  const { finalPoints: points, applied, reason: bonusReason } = computePriorityPoints(basePoints, member)
+  // Every member earns the same: the matrix value of what this event counts as
+  const criterion = eventCriterion(meeting.criterion)
+  const points = pointsFor(criterion)
 
   if (meeting.checkedIn.some(c => c.user.toString() === member._id.toString())) return { status: 'already', points }
 
@@ -366,8 +367,9 @@ const recordCheckIn = async (meeting, member, { method = 'qr', markedBy = null }
     user:         member._id,
     meeting:      meeting._id,
     pointsEarned: points,
+    criterion,
     type:         held ? 'held' : 'earned',
-    reason:       `Attended: ${meeting.title} (${meeting.type})${applied.length ? ` — ${bonusReason}` : ''}`,
+    reason:       `${criterionOf(criterion).label}: ${meeting.title}`,
     checkedInAt:  new Date(),
   })
   if (!held) await User.findByIdAndUpdate(member._id, { $inc: { points } })

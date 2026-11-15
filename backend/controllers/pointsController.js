@@ -1,155 +1,232 @@
 // pointsController.js
+// Points follow the SK's award matrix (config/awardMatrix.js): fixed points per criterion,
+// totals per calendar year, and a recognition level from the total. Points are never spent.
+const mongoose = require('mongoose')
 const Points = require('../models/Points')
 const serverError = require('../utils/serverError')
 const User   = require('../models/User')
+const Setting = require('../models/Setting')
 const AuditLog = require('../models/AuditLog')
-const { computePriorityPoints, pointsEligibility } = require('../config/pointsPolicy')
+const { pointsEligibility } = require('../config/pointsPolicy')
+const {
+  CRITERIA, LEVELS, KEYS, ASSEMBLY, criterionOf, pointsFor, classify, currentYear, periodOf, parseYear,
+} = require('../config/awardMatrix')
 
-// @GET /api/points/my — sum from Points collection (source of truth)
-// Also syncs User.points so the balance is always accurate
+const COUNTED = ['earned', 'awarded']
+const inPeriod = (year) => { const p = periodOf(year); return { $gte: p.start, $lte: p.end } }
+
+// Per-member totals for a year: { [userId]: { total, attendedAssembly } }
+const totalsFor = async (year, userId = null) => {
+  const match = { type: { $in: COUNTED }, createdAt: inPeriod(year) }
+  if (userId) match.user = new mongoose.Types.ObjectId(String(userId))
+  const rows = await Points.aggregate([
+    { $match: match },
+    { $group: {
+      _id: '$user',
+      total: { $sum: '$pointsEarned' },
+      assemblies: { $sum: { $cond: [{ $eq: ['$criterion', ASSEMBLY] }, 1, 0] } },
+    } },
+  ])
+  const out = {}
+  rows.forEach((r) => { out[String(r._id)] = { total: r.total, attendedAssembly: r.assemblies > 0 } })
+  return out
+}
+
+const levelsWithRecognition = async () => {
+  const s = await Setting.findOne({ key: 'site' }).select('recognition').lean()
+  return LEVELS.map((l) => ({ ...l, recognition: (s?.recognition?.[l.key] || '').trim() || l.recognition }))
+}
+
+// @GET /api/points/matrix — the rules everyone can read
+const getMatrix = async (req, res) => {
+  try {
+    res.json({
+      year: currentYear(),
+      criteria: CRITERIA,
+      levels: await levelsWithRecognition(),
+      assemblyRule: 'A KK member must attend at least one official KK Assembly during the year to qualify for any recognition, regardless of points.',
+    })
+  } catch (error) { serverError(res, error) }
+}
+
+// @PUT /api/points/matrix/recognition — SK rewords what each level receives
+// Body: { platinum?, gold?, silver?, bronze? }
+const updateRecognition = async (req, res) => {
+  try {
+    const set = {}
+    for (const l of LEVELS) {
+      const v = req.body?.[l.key]
+      if (v === undefined) continue
+      if (typeof v !== 'string' || v.trim().length > 120) return res.status(400).json({ message: 'Each recognition must be text of up to 120 characters.' })
+      set[`recognition.${l.key}`] = v.trim()
+    }
+    if (!Object.keys(set).length) return res.status(400).json({ message: 'Nothing to update.' })
+    await Setting.findOneAndUpdate({ key: 'site' }, { $set: { ...set, updatedBy: req.user._id } }, { upsert: true, setDefaultsOnInsert: true })
+    await AuditLog.create({
+      user: req.user._id, action: 'UPDATE_RECOGNITION',
+      details: `${req.user.firstName} ${req.user.lastName} updated the recognition for: ${Object.keys(set).map((k) => k.split('.')[1]).join(', ')}`,
+    }).catch(() => {})
+    res.json({ message: 'Recognition updated.', levels: await levelsWithRecognition() })
+  } catch (error) { serverError(res, error) }
+}
+
+// @GET /api/points/my?year= — the member's scorecard for the year
 const getMyPoints = async (req, res) => {
   try {
-    const earned = await Points.aggregate([
-      { $match: { user: req.user._id, type: { $in: ['earned', 'awarded'] } } },
-      { $group: { _id: null, total: { $sum: '$pointsEarned' } } },
+    const year = parseYear(req.query.year)
+    const [totals, heldRows, byCriterion] = await Promise.all([
+      totalsFor(year, req.user._id),
+      Points.aggregate([
+        { $match: { user: req.user._id, type: 'held', createdAt: inPeriod(year) } },
+        { $group: { _id: null, total: { $sum: '$pointsEarned' } } },
+      ]),
+      Points.aggregate([
+        { $match: { user: req.user._id, type: { $in: COUNTED }, createdAt: inPeriod(year) } },
+        { $group: { _id: '$criterion', total: { $sum: '$pointsEarned' }, count: { $sum: 1 } } },
+      ]),
     ])
-    const redeemed = await Points.aggregate([
-      { $match: { user: req.user._id, type: 'redeemed' } },
-      { $group: { _id: null, total: { $sum: '$pointsEarned' } } },
-    ])
-    const balance = (earned[0]?.total || 0) - (redeemed[0]?.total || 0)
-    // Points waiting for residency verification (not part of the balance yet)
-    const heldRows = await Points.aggregate([
-      { $match: { user: req.user._id, type: 'held' } },
-      { $group: { _id: null, total: { $sum: '$pointsEarned' } } },
-    ])
-
-    await User.findByIdAndUpdate(req.user._id, { points: balance })
-
-    res.json({ balance, held: heldRows[0]?.total || 0 })
+    const mine = totals[String(req.user._id)] || { total: 0, attendedAssembly: false }
+    const standing = classify(mine.total, mine.attendedAssembly)
+    res.json({
+      year,
+      ...standing,
+      balance: mine.total, // older screens read "balance"
+      held: heldRows[0]?.total || 0,
+      byCriterion: byCriterion.map((r) => ({
+        criterion: r._id || '', label: criterionOf(r._id)?.label || 'Other points', total: r.total, count: r.count,
+      })).sort((a, b) => b.total - a.total),
+    })
   } catch (error) {
     serverError(res, error)
   }
 }
 
-// @GET /api/points/history — earning records from Points collection
+// @GET /api/points/history?year= — the member's own entries (the scorecard lines)
 const getHistory = async (req, res) => {
   try {
+    const q = { user: req.user._id }
+    if (req.query.year) q.createdAt = inPeriod(parseYear(req.query.year))
     const history = await Points
-      .find({ user: req.user._id })
+      .find(q)
       .populate('meeting', 'title type date')
       .populate('activity', 'title type')
       .sort({ createdAt: -1 })
-      .limit(50)
+      .limit(100)
     res.json({ history })
   } catch (error) {
     serverError(res, error)
   }
 }
 
+// Verified, active kabataan with their standing for the year, highest first
+const standingsFor = async (year) => {
+  const [members, totals] = await Promise.all([
+    User.find({ role: 'kabataan', isActive: true }).select('firstName lastName purok sex birthDate idVerified').lean(),
+    totalsFor(year),
+  ])
+  return members.map((m) => {
+    const t = totals[String(m._id)] || { total: 0, attendedAssembly: false }
+    return { _id: m._id, firstName: m.firstName, lastName: m.lastName, purok: m.purok || '', idVerified: !!m.idVerified, ...classify(t.total, t.attendedAssembly), points: t.total }
+  }).sort((a, b) => b.total - a.total || a.lastName.localeCompare(b.lastName))
+}
+
 const MIN_LEADERBOARD_POINTS = 5  // Only show kabataan with at least this many points
 
-// @GET /api/points/leaderboard — top kabataan by points
+// @GET /api/points/leaderboard?year= — top kabataan by points this year
 const getLeaderboard = async (req, res) => {
   try {
-    const leaderboard = await User
-      .find({ role: 'kabataan', isActive: true, idVerified: true, points: { $gte: MIN_LEADERBOARD_POINTS } })
-      .select('firstName lastName points municipality barangay')
-      .sort({ points: -1 })
-      .limit(20)
-    res.json({ leaderboard })
+    const year = parseYear(req.query.year)
+    const all = await standingsFor(year)
+    const leaderboard = all
+      .filter((m) => m.idVerified && m.total >= MIN_LEADERBOARD_POINTS)
+      .slice(0, 20)
+      .map((m) => ({ _id: m._id, firstName: m.firstName, lastName: m.lastName, points: m.total, level: m.level, levelLabel: m.levelLabel }))
+    res.json({ year, leaderboard })
   } catch (error) {
     serverError(res, error)
   }
 }
 
-// @POST /api/points/award — SK Officer manually awards points
-// Body: { userId, points, reason, applyPriority = true }
-// applyPriority=false gives the exact flat amount (no bonus).
+// @GET /api/points/standings?year= — officers: every member with total, assembly and level
+const getStandings = async (req, res) => {
+  try {
+    const year = parseYear(req.query.year)
+    const standings = await standingsFor(year)
+    const summary = { members: standings.length, qualified: standings.filter((s) => s.qualified).length }
+    LEVELS.forEach((l) => { summary[l.key] = standings.filter((s) => s.qualified && s.level === l.key).length })
+    summary.noAssembly = standings.filter((s) => s.level && !s.attendedAssembly).length
+    await AuditLog.create({
+      user: req.user._id, action: 'VIEW_STANDINGS',
+      details: `${req.user.firstName} ${req.user.lastName} viewed the KK member standings for ${year}`,
+    }).catch(() => {})
+    res.json({ year, standings, summary, levels: await levelsWithRecognition() })
+  } catch (error) { serverError(res, error) }
+}
+
+// One award = one criterion at its matrix value, with a written reason (the documentation).
+const giveAward = async (kab, criterion, reason, extra = {}) => {
+  const points = pointsFor(criterion)
+  await User.findByIdAndUpdate(kab._id, { $inc: { points } })
+  await Points.create({
+    user: kab._id, pointsEarned: points, type: 'awarded', criterion,
+    reason: `${criterionOf(criterion).label}: ${reason}`, checkedInAt: new Date(), ...extra,
+  })
+  return points
+}
+
+const readAward = (body) => {
+  const criterion = typeof body.criterion === 'string' ? body.criterion : ''
+  const reason = typeof body.reason === 'string' ? body.reason.trim() : ''
+  if (!KEYS.includes(criterion)) return { error: 'Choose what the points are for.' }
+  if (reason.length < 3) return { error: 'Write the reason — it is the record of why the points were given.' }
+  if (reason.length > 200) return { error: 'Keep the reason within 200 characters.' }
+  return { criterion, reason }
+}
+
+// @POST /api/points/award — Body: { userId, criterion, reason }
 const awardPoints = async (req, res) => {
   try {
-    const { userId, reason, applyPriority = true } = req.body
-    const points = Number(req.body.points)
-    if (!userId || !req.body.points) return res.status(400).json({ message: 'userId and points required.' })
-    // Awards only add points — a negative or fractional amount would quietly take them away
-    if (!Number.isInteger(points) || points <= 0 || points > 10000) return res.status(400).json({ message: 'Points must be a whole number from 1 to 10,000.' })
+    const userId = typeof req.body.userId === 'string' ? req.body.userId : ''
+    if (!mongoose.isValidObjectId(userId)) return res.status(400).json({ message: 'Choose a member.' })
+    const a = readAward(req.body)
+    if (a.error) return res.status(400).json({ message: a.error })
 
     const kab = await User.findById(userId)
     if (!kab) return res.status(404).json({ message: 'User not found.' })
     const elig = pointsEligibility(kab)
     if (!elig.eligible) return res.status(400).json({ message: elig.reason })
 
-    let award = Number(points)
-    let note = reason || 'Points awarded by SK Officer'
-
-    if (applyPriority) {
-      const r = computePriorityPoints(points, kab)
-      award = r.finalPoints
-      if (r.applied.length) note = `${note} — ${r.reason}`
-    }
-
-    await User.findByIdAndUpdate(userId, { $inc: { points: award } })
-    await Points.create({
-      user:         userId,
-      pointsEarned: award,
-      type:         'awarded',
-      reason:       note,
-      checkedInAt:  new Date(),
-    })
+    const points = await giveAward(kab, a.criterion, a.reason)
     await AuditLog.create({
       user: req.user._id, action: 'AWARD_POINTS',
-      details: `${req.user.firstName} ${req.user.lastName} awarded ${award} pts to ${kab.firstName} ${kab.lastName} — ${note}`,
+      details: `${req.user.firstName} ${req.user.lastName} awarded ${points} pts to ${kab.firstName} ${kab.lastName} — ${criterionOf(a.criterion).label}: ${a.reason}`,
     }).catch(() => {})
-    res.json({ message: `Awarded ${award} points.`, points: award })
+    res.json({ message: `Awarded ${points} points to ${kab.firstName} ${kab.lastName}.`, points })
   } catch (error) {
     serverError(res, error)
   }
 }
 
-// POST /api/points/bulk-award
-// Award points to multiple kabataan at once (attendance-based).
-// Body: { userIds: [...], points, reason, applyPriority = true, meeting?, activity? }
+// @POST /api/points/bulk-award — Body: { userIds: [...], criterion, reason }
 const bulkAward = async (req, res) => {
   try {
-    const { userIds, points, reason, applyPriority = true, meeting, activity } = req.body
-    if (!Array.isArray(userIds) || userIds.length === 0) return res.status(400).json({ message:'Select at least one kabataan.' })
-    if (!Number.isInteger(Number(points)) || points <= 0 || points > 10000) return res.status(400).json({ message:'Points must be a whole number from 1 to 10,000.' })
-    if (!reason) return res.status(400).json({ message:'A reason is required.' })
+    const userIds = Array.isArray(req.body.userIds) ? req.body.userIds.filter((id) => mongoose.isValidObjectId(id)) : []
+    if (!userIds.length) return res.status(400).json({ message: 'Select at least one kabataan.' })
+    if (userIds.length > 300) return res.status(400).json({ message: 'Select up to 300 members at a time.' })
+    const a = readAward(req.body)
+    if (a.error) return res.status(400).json({ message: a.error })
 
     // Only eligible kabataan (active, residency verified)
-    const kabs = (await User.find({ _id:{ $in:userIds }, role:'kabataan' })).filter((k) => pointsEligibility(k).eligible)
-    let awarded = 0
+    const kabs = (await User.find({ _id: { $in: userIds }, role: 'kabataan' })).filter((k) => pointsEligibility(k).eligible)
     let totalPts = 0
-
-    for (const k of kabs) {
-      let award = Number(points)
-      let note = reason
-
-      if (applyPriority) {
-        const r = computePriorityPoints(points, k)
-        award = r.finalPoints
-        if (r.applied.length) note = `${reason} — ${r.reason}`
-      }
-
-      await User.findByIdAndUpdate(k._id, { $inc:{ points: award } })
-      await Points.create({
-        user:         k._id,
-        pointsEarned: award,
-        type:         'awarded',
-        reason:       note,
-        meeting:      meeting  || undefined,
-        activity:     activity || undefined,
-      })
-      awarded++
-      totalPts += award
-    }
+    for (const k of kabs) totalPts += await giveAward(k, a.criterion, a.reason)
 
     await AuditLog.create({
       user: req.user._id, action: 'BULK_AWARD_POINTS',
-      details: `${req.user.firstName} ${req.user.lastName} awarded points to ${awarded} kabataan (base ${points}, priority ${applyPriority ? 'on' : 'off'}, total ${totalPts} pts) — Reason: ${reason}`,
-    })
-    res.json({ message:`Awarded points to ${awarded} kabataan.`, count:awarded, totalPoints: totalPts })
+      details: `${req.user.firstName} ${req.user.lastName} awarded ${pointsFor(a.criterion)} pts each to ${kabs.length} kabataan (total ${totalPts} pts) — ${criterionOf(a.criterion).label}: ${a.reason}`,
+    }).catch(() => {})
+    res.json({ message: `Awarded points to ${kabs.length} kabataan.`, count: kabs.length, totalPoints: totalPts })
   } catch (e) { serverError(res, e) }
 }
 
-module.exports = { getMyPoints, getHistory, getLeaderboard, awardPoints, bulkAward }
+module.exports = { getMatrix, updateRecognition, getMyPoints, getHistory, getLeaderboard, getStandings, awardPoints, bulkAward }

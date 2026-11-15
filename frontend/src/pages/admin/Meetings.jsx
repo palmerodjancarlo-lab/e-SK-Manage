@@ -8,6 +8,7 @@ import MinutesModal from '../../components/events/MinutesModal';
 import AttendancePanel from '../../components/events/AttendancePanel';
 import FeedbackModal from '../../components/events/FeedbackModal';
 import api from '../../lib/api';
+import CriterionSelect from '../../components/points/CriterionSelect';
 import {
   PageHeader, Card, CardContent, Spinner, Badge, Button, Input, Textarea, Select,
   Modal, EmptyState, Avatar, IconButton, StatCard,
@@ -76,7 +77,7 @@ export default function Meetings() {
               {venue && <span className="inline-flex min-w-0 items-center gap-1.5"><MapPin aria-hidden="true" className="h-4 w-4 shrink-0 text-subtle" /><span className="truncate">{venue}</span></span>}
             </div>
             <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-subtle">
-              <span className="inline-flex items-center gap-1"><Star aria-hidden="true" className="h-3.5 w-3.5 text-accent" />{m.pointsReward ?? 10} points</span>
+              <span className="inline-flex items-center gap-1"><Star aria-hidden="true" className="h-3.5 w-3.5 text-accent" />{m.pointsReward ?? 15} points</span>
               {(m.checkedIn || []).length > 0 && <span className="inline-flex items-center gap-1"><Users aria-hidden="true" className="h-3.5 w-3.5" />{m.checkedIn.length} checked in</span>}
               {m.needsVolunteers && <span className="inline-flex items-center gap-1 font-semibold text-accent"><HandHeart aria-hidden="true" className="h-3.5 w-3.5" />{(m.volunteers || []).length}{m.volunteerSlots ? ` / ${m.volunteerSlots}` : ''} volunteers</span>}
             </div>
@@ -169,7 +170,7 @@ function MeetingForm({ modal, onClose, onDone }) {
   const [form, setForm] = useState({
     title: d.title || '', type: d.type || 'Meeting',
     date: d.date ? localDateTimeInput(d.date) : '',
-    venue: d.venue || d.location || '', description: d.description || '', pointsReward: d.pointsReward ?? 10,
+    venue: d.venue || d.location || '', description: d.description || '', criterion: d.criterion || 'sk_program',
     needsVolunteers: !!d.needsVolunteers, volunteerRole: d.volunteerRole || '', volunteerSlots: d.volunteerSlots ?? 0,
   });
   const on = (e) => setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
@@ -182,7 +183,7 @@ function MeetingForm({ modal, onClose, onDone }) {
     e.preventDefault();
     if (!form.title || !form.date) return toast.error('Title and date are required.');
     // send a real timestamp — the server runs in UTC and would misread a bare "2026-10-15T14:00"
-    m.mutate({ ...form, date: new Date(form.date).toISOString(), pointsReward: Number(form.pointsReward), volunteerSlots: Number(form.volunteerSlots) || 0 });
+    m.mutate({ ...form, date: new Date(form.date).toISOString(), volunteerSlots: Number(form.volunteerSlots) || 0 });
   };
   return (
     <Modal open onClose={onClose} title={isEdit ? 'Edit meeting or event' : 'New meeting or event'} size="lg"
@@ -191,7 +192,7 @@ function MeetingForm({ modal, onClose, onDone }) {
         <Input label="Title" name="title" value={form.title} onChange={on} />
         <div className="grid gap-4 sm:grid-cols-2">
           <Select label="Type" name="type" value={form.type} onChange={on}>{TYPES.map((t) => <option key={t}>{t}</option>)}</Select>
-          <Input label="Points on check-in" name="pointsReward" type="number" value={form.pointsReward} onChange={on} />
+          <CriterionSelect value={form.criterion} onChange={on} />
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <Input label="Date & time" name="date" type="datetime-local" value={form.date} onChange={on} />

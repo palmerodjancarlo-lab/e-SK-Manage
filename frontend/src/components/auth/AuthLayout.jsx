@@ -9,7 +9,7 @@ const YEAR = new Date().getFullYear();
 
 const PERKS = [
   { icon: CalendarCheck, text: 'Join SK events and check in with your QR code' },
-  { icon: Award, text: 'Earn participation points and redeem rewards' },
+  { icon: Award, text: 'Earn participation points and recognition from the SK' },
   { icon: Wallet, text: 'See how the SK budget is planned and spent' },
 ];
 
