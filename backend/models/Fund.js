@@ -67,4 +67,7 @@ const fundSchema = new mongoose.Schema({
 
 }, { timestamps:true })
 
+// Who created / last changed each record (stamped from the signed-in user)
+fundSchema.plugin(require('../utils/auditFields').auditFields)
+
 module.exports = mongoose.model('Fund', fundSchema)

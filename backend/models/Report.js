@@ -26,4 +26,7 @@ const reportSchema = new mongoose.Schema({
   notes: { type: String, default: '' },
 }, { timestamps: true })
 
+// Who created / last changed each record (stamped from the signed-in user)
+reportSchema.plugin(require('../utils/auditFields').auditFields)
+
 module.exports = mongoose.model('Report', reportSchema)

@@ -71,12 +71,12 @@ function SexToggle({ value, onChange, error }) {
   return (
     <fieldset className="w-full">
       <legend className="label">Sex</legend>
-      <div className="grid grid-cols-2 gap-2" role="radiogroup">
-        {['Male', 'Female'].map((opt) => (
+      <div className="grid grid-cols-3 gap-2" role="radiogroup">
+        {['Male', 'Female', 'Prefer not to say'].map((opt) => (
           <label
             key={opt}
             className={cn(
-              'flex h-[42px] cursor-pointer items-center justify-center rounded-xl border text-sm font-medium transition',
+              'flex min-h-[42px] cursor-pointer items-center justify-center rounded-xl border px-2 text-center text-sm font-medium leading-tight transition',
               'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary/40',
               value === opt ? 'border-primary bg-primary/10 text-primary' : 'border-border bg-surface text-fg hover:bg-surface2',
               error && value !== opt && 'border-danger',
@@ -125,7 +125,7 @@ export default function Register() {
       }
     }
     if (s === 3) {
-      if (!form.purok.trim()) er.purok = 'Enter your Purok';
+      if (!form.purok.trim()) er.purok = 'Enter your sitio';
       if (!form.address.trim()) er.address = 'Enter your address';
       if (!form.consent) er.consent = 'Please agree to continue';
     }
@@ -254,8 +254,8 @@ export default function Register() {
         {/* STEP 3 — Address */}
         {step === 3 && (
           <div className="space-y-5">
-            <Input label="Purok" name="purok" value={form.purok} onChange={onChange} error={errors.purok} placeholder="e.g. Purok 1" leftIcon={<MapPin className="h-4 w-4" />} />
-            <Input label="Complete address" name="address" value={form.address} onChange={onChange} error={errors.address} placeholder="House no., street, sitio" autoComplete="street-address" />
+            <Input label="Sitio" name="purok" value={form.purok} onChange={onChange} error={errors.purok} placeholder="Your sitio in Tawiran" leftIcon={<MapPin className="h-4 w-4" />} />
+            <Input label="Complete address" name="address" value={form.address} onChange={onChange} error={errors.address} placeholder="House no., street" autoComplete="street-address" />
 
             <div className="flex gap-3 rounded-xl bg-surface2 px-4 py-3.5 text-sm text-muted">
               <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />

@@ -38,4 +38,7 @@ projectSchema.virtual('remainingBudget').get(function() {
   return this.allocatedBudget - this.totalActivityCost
 })
 
+// Who created / last changed each record (stamped from the signed-in user)
+projectSchema.plugin(require('../utils/auditFields').auditFields)
+
 module.exports = mongoose.model('Project', projectSchema)

@@ -8,6 +8,7 @@ import { FileSpreadsheet, Printer, ClipboardList, UserPlus, X, QrCode, UserCheck
 import api from '../../lib/api';
 import { Button, Select, Avatar, Badge, Spinner, EmptyState } from '../ui';
 import { downloadEventAttendanceXlsx, printEventAttendance, printSignInSheet } from '../../lib/attendance';
+import { roleLabel, SK_ROLES as OFFICIAL } from '../../lib/roles';
 
 const time = (d) => (d ? new Date(d).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' }) : '');
 
@@ -24,11 +25,19 @@ export default function AttendancePanel({ meetingId }) {
     queryKey: ['kabataan-roster'],
     queryFn: async () => (await api.get('/auth/members', { params: { role: 'kabataan' } })).data.users || [],
   });
+  const councilQ = useQuery({
+    queryKey: ['members-roster-all'],
+    queryFn: async () => (await api.get('/auth/members')).data.users || [],
+  });
   const rows = useMemo(() => [...(listQ.data || [])].sort((a, b) => new Date(a.checkedInAt) - new Date(b.checkedInAt)), [listQ.data]);
+  // SK officials and kabataan are listed (and numbered) separately
+  const isOff = (c) => !!(c.official || OFFICIAL.includes(c.user?.role));
+  const kabRows = rows.filter((c) => !isOff(c));
+  const offRows = rows.filter(isOff);
   const present = new Set(rows.map((c) => String(c.user?._id || c.user)));
-  const notYet = (rosterQ.data || [])
-    .filter((u) => u.isActive !== false && !present.has(String(u._id)))
-    .sort((a, b) => `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`));
+  const byName = (a, b) => `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`);
+  const notYet = (rosterQ.data || []).filter((u) => u.isActive !== false && !present.has(String(u._id))).sort(byName);
+  const officialsNotYet = (councilQ.data || []).filter((u) => OFFICIAL.includes(u.role) && u.isActive !== false && !present.has(String(u._id))).sort(byName);
 
   const refresh = () => ['meeting-checkins', 'meeting', 'meetings'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
   const markM = useMutation({
@@ -70,8 +79,17 @@ export default function AttendancePanel({ meetingId }) {
       <form className="grid gap-2 rounded-xl border border-border p-3 sm:grid-cols-[1fr_auto] sm:items-end"
         onSubmit={(e) => { e.preventDefault(); if (userId && !markM.isPending) markM.mutate(); }}>
         <Select label="Mark someone present (no phone or couldn’t scan)" value={userId} onChange={(e) => setUserId(e.target.value)}>
-          <option value="">{rosterQ.isLoading ? 'Loading members…' : notYet.length ? 'Choose a member…' : 'Everyone is already on the list'}</option>
-          {notYet.map((u) => <option key={u._id} value={u._id}>{u.lastName}, {u.firstName}{u.purok ? ` — ${u.purok}` : ''}{u.idVerified ? '' : ' (not yet verified)'}</option>)}
+          <option value="">{rosterQ.isLoading ? 'Loading members…' : notYet.length || officialsNotYet.length ? 'Choose who…' : 'Everyone is already on the list'}</option>
+          {notYet.length > 0 && (
+            <optgroup label="Kabataan">
+              {notYet.map((u) => <option key={u._id} value={u._id}>{u.lastName}, {u.firstName}{u.purok ? ` — ${u.purok}` : ''}{u.idVerified ? '' : ' (not yet verified)'}</option>)}
+            </optgroup>
+          )}
+          {officialsNotYet.length > 0 && (
+            <optgroup label="SK officials">
+              {officialsNotYet.map((u) => <option key={u._id} value={u._id}>{u.lastName}, {u.firstName} — {roleLabel(u.role)}</option>)}
+            </optgroup>
+          )}
         </Select>
         <Button type="submit" loading={markM.isPending} disabled={!userId}><UserPlus className="h-4 w-4" /> Mark present</Button>
       </form>
@@ -79,37 +97,52 @@ export default function AttendancePanel({ meetingId }) {
       {listQ.isLoading ? <div className="flex justify-center py-6" role="status"><Spinner className="h-6 w-6 text-primary" /><span className="sr-only">Loading…</span></div>
         : rows.length === 0 ? <EmptyState icon={Users} title="No one yet" description="Members who scan the QR — or that you mark present — appear here." />
         : (
-          <>
-            <p className="text-sm font-semibold text-fg">{rows.length} present</p>
-            <ol className="max-h-[45vh] divide-y divide-border overflow-y-auto rounded-xl border border-border">
-              {rows.map((c, i) => {
-                const u = c.user || {};
-                const name = `${u.firstName || ''} ${u.lastName || ''}`.trim() || 'Deleted member';
-                const manual = c.method === 'manual';
-                return (
-                  <li key={c._id || i} className="flex items-center gap-3 px-3 py-2">
-                    <span className="w-6 text-right text-xs tabular-nums text-subtle">{i + 1}</span>
-                    <Avatar name={name} src={u.photo} size="sm" />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-fg">{name}</p>
-                      <p className="flex flex-wrap items-center gap-x-2 text-xs text-subtle">
-                        <span>{[u.purok, time(c.checkedInAt)].filter(Boolean).join(' · ')}</span>
-                        <span className="inline-flex items-center gap-1">{manual ? <UserCheck aria-hidden="true" className="h-3 w-3" /> : <QrCode aria-hidden="true" className="h-3 w-3" />}{manual ? `Marked${c.markedBy?.firstName ? ` by ${c.markedBy.firstName}` : ''}` : 'QR'}</span>
-                      </p>
-                    </div>
-                    {u.idVerified === false && <Badge variant="warning"><Hourglass className="h-3 w-3" /> <span className="sm:hidden">Held</span><span className="hidden sm:inline">Points held</span></Badge>}
-                    <button type="button" aria-label={`Remove ${name} from the attendance`}
-                      onClick={() => { if (window.confirm(`Remove ${name} from the attendance? Their points for this event are taken back.`)) removeM.mutate(u._id); }}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-danger/10 hover:text-danger">
-                      <X aria-hidden="true" className="h-4 w-4" />
-                    </button>
-                  </li>
-                );
-              })}
-            </ol>
-          </>
+          <div className="space-y-4">
+            <AttendeeList title="Kabataan" rows={kabRows} empty="No kabataan yet." onRemove={(u, name) => { if (window.confirm(`Remove ${name} from the attendance? Their points for this event are taken back.`)) removeM.mutate(u._id); }} />
+            <AttendeeList title="SK officials" rows={offRows} official empty="No SK official has checked in yet." onRemove={(u, name) => { if (window.confirm(`Remove ${name} from the attendance?`)) removeM.mutate(u._id); }} />
+          </div>
         )}
       <p className="text-xs text-subtle">Attendance sheets contain members’ personal details — every download is recorded in the Audit Logs.</p>
     </div>
+  );
+}
+
+/* One attendance list (kabataan or SK officials), numbered on its own */
+function AttendeeList({ title, rows, official = false, empty, onRemove }) {
+  return (
+    <section aria-label={title}>
+      <h3 className="mb-2 flex items-baseline justify-between text-sm font-semibold text-fg">
+        {title} <span className="text-xs font-normal text-subtle">{rows.length} present</span>
+      </h3>
+      {rows.length === 0 ? <p className="rounded-xl border border-dashed border-border px-3 py-3 text-center text-xs text-subtle">{empty}</p> : (
+        <ol className="max-h-[40vh] divide-y divide-border overflow-y-auto rounded-xl border border-border">
+          {rows.map((c, i) => {
+            const u = c.user || {};
+            const name = `${u.firstName || ''} ${u.lastName || ''}`.trim() || 'Deleted member';
+            const manual = c.method === 'manual';
+            return (
+              <li key={c._id || i} className="flex items-center gap-3 px-3 py-2">
+                <span className="w-6 text-right text-xs tabular-nums text-subtle">{i + 1}</span>
+                <Avatar name={name} src={u.photo} size="sm" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-fg">{name}</p>
+                  <p className="flex flex-wrap items-center gap-x-2 text-xs text-subtle">
+                    <span>{[official ? '' : u.purok, time(c.checkedInAt)].filter(Boolean).join(' · ')}</span>
+                    <span className="inline-flex items-center gap-1">{manual ? <UserCheck aria-hidden="true" className="h-3 w-3" /> : <QrCode aria-hidden="true" className="h-3 w-3" />}{manual ? `Marked${c.markedBy?.firstName ? ` by ${c.markedBy.firstName}` : ''}` : 'QR'}</span>
+                  </p>
+                </div>
+                {official
+                  ? <Badge variant="primary">{roleLabel(u.role)}</Badge>
+                  : u.idVerified === false && <Badge variant="warning"><Hourglass className="h-3 w-3" /> <span className="sm:hidden">Held</span><span className="hidden sm:inline">Points held</span></Badge>}
+                <button type="button" aria-label={`Remove ${name} from the attendance`} onClick={() => onRemove(u, name)}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-danger/10 hover:text-danger">
+                  <X aria-hidden="true" className="h-4 w-4" />
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
   );
 }

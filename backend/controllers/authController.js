@@ -76,7 +76,7 @@ const register = async (req, res) => {
       return res.status(400).json({ message: 'Please fill all required fields.' })
     }
     if (!address || !purok) {
-      return res.status(400).json({ message: 'Please provide your purok and complete address in Barangay Tawiran.' })
+      return res.status(400).json({ message: 'Please provide your sitio and complete address in Barangay Tawiran.' })
     }
     if (!sex || !birthDate) {
       return res.status(400).json({ message: 'Please provide your sex and birthdate.' })

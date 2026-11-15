@@ -60,7 +60,7 @@ const TABS = [
   { key: 'sk_chairperson', label: 'Chairperson' },
   { key: 'sk_secretary', label: 'Secretary' },
   { key: 'sk_treasurer', label: 'Treasurer' },
-  { key: 'sk_kagawad', label: 'Kagawad' },
+  { key: 'sk_kagawad', label: 'SK Member' },
 ];
 
 /* ------------------------------ one row ------------------------------ */
@@ -179,7 +179,7 @@ function MemberDetail({ member, now, onClose }) {
           <Row icon={<Cake className="h-4 w-4" />} label="Age" value={age != null ? `${age} yrs` : '—'} />
           <Row icon={<VenetianMask className="h-4 w-4" />} label="Sex" value={member.sex} />
           {kab && <Row icon={<Heart className="h-4 w-4" />} label="Civil status" value={member.civilStatus} />}
-          <Row icon={<MapPin className="h-4 w-4" />} label="Purok" value={member.purok} />
+          <Row icon={<MapPin className="h-4 w-4" />} label="Sitio" value={member.purok} />
           <Row icon={<MapPin className="h-4 w-4" />} label="Barangay" value={member.barangay || 'Tawiran'} />
           <Row icon={<Calendar className="h-4 w-4" />} label="Member since" value={fmtDate(member.createdAt)} />
           <Row

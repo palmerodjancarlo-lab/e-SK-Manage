@@ -21,7 +21,7 @@ const getUsers = async (req, res) => {
   try {
     const { role } = req.query
     const filter = role ? { role } : {}
-    const users = await User.find(filter).sort({ createdAt:-1 }).select('-password')
+    const users = await User.find(filter).sort({ createdAt:-1 }).select('-password').populate('createdBy updatedBy', 'firstName lastName')
     res.json({ users })
   } catch (error) {
     serverError(res, error)
@@ -257,7 +257,7 @@ const deleteUser = async (req, res) => {
 // GET /api/admin/stats
 const getStats = async (req, res) => {
   try {
-    const [total, active, kabataan, skOfficials, male, female, pwd, verified] = await Promise.all([
+    const [total, active, kabataan, skOfficials, male, female, pwd, verified, sexUndisclosed] = await Promise.all([
       User.countDocuments(),
       User.countDocuments({ isActive:true }),
       User.countDocuments({ role:'kabataan' }),
@@ -266,10 +266,11 @@ const getStats = async (req, res) => {
       User.countDocuments({ role:'kabataan', sex:'Female' }),
       User.countDocuments({ role:'kabataan', isPWD:true }),
       User.countDocuments({ role:'kabataan', idVerified:true }),
+      User.countDocuments({ role:'kabataan', sex:{ $nin: ['Male', 'Female'] } }),
     ])
     res.json({ stats: {
       totalUsers:total, activeUsers:active, kabataanCount:kabataan, skOfficialCount:skOfficials,
-      maleCount:male, femaleCount:female, pwdCount:pwd, verifiedCount:verified,
+      maleCount:male, femaleCount:female, sexUndisclosedCount:sexUndisclosed, pwdCount:pwd, verifiedCount:verified,
     } })
   } catch (error) {
     serverError(res, error)

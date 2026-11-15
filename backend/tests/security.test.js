@@ -206,13 +206,22 @@ describe('checkIn', () => {
     expect(Meeting.findOne).not.toHaveBeenCalled()
   })
 
-  test('SK officers do not check in for points', async () => {
+  test('SK officials check in with the same QR: attendance is recorded, no points', async () => {
     Meeting.findOne = jest.fn().mockResolvedValue(activeMeeting())
-    Meeting.findOneAndUpdate = jest.fn()
+    Meeting.findOneAndUpdate = jest.fn().mockResolvedValue({ _id: 'm1' })
+    Points.create = jest.fn()
+    User.findByIdAndUpdate = jest.fn()
     const res = makeRes()
     await checkIn(makeReq({ qrToken: 'tok' }, { _id: 's1', role: 'sk_secretary', firstName: 'Mia', lastName: 'R' }), res)
-    expect(res._status).toBe(403)
-    expect(Meeting.findOneAndUpdate).not.toHaveBeenCalled()
+    expect(res._status).toBeUndefined()
+    expect(res._json).toMatchObject({ official: true, pointsAwarded: 0 })
+    expect(res._json.message).toMatch(/SK Secretary/)
+    expect(Meeting.findOneAndUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ 'checkedIn.user': { $ne: 's1' } }),
+      { $push: { checkedIn: expect.objectContaining({ user: 's1', official: true }) } },
+      expect.anything())
+    expect(Points.create).not.toHaveBeenCalled()
+    expect(User.findByIdAndUpdate).not.toHaveBeenCalled()
   })
 
   test('an unverified member can check in; the points are held, not added to the balance', async () => {

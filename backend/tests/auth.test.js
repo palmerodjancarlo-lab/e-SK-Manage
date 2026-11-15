@@ -75,11 +75,11 @@ describe('register', () => {
     expect(res._json.message).toMatch(/required/i)
   })
 
-  test('requires purok and complete address in Tawiran', async () => {
+  test('requires sitio and complete address in Tawiran', async () => {
     const res = makeRes()
     await register(makeReq(valid({ purok:'' })), res)
     expect(res.status).toHaveBeenCalledWith(400)
-    expect(res._json.message).toMatch(/purok/i)
+    expect(res._json.message).toMatch(/sitio/i)
   })
 
   test('only accepts ages 15 to 30', async () => {

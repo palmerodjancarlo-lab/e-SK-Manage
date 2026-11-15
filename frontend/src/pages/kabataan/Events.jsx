@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Html5Qrcode } from 'html5-qrcode';
 import toast from 'react-hot-toast';
 import { useSearchParams } from 'react-router-dom';
 import { QrCode, Check, MapPin, Star, CalendarDays, CalendarCheck, MessageSquareText, HandHeart, Clock, Users } from 'lucide-react';
@@ -12,42 +11,7 @@ import { useAuth } from '../../context/auth-store';
 import { cn } from '../../lib/utils';
 import { eventTime, isPastEvent } from '../../lib/events';
 import FeedbackModal from '../../components/events/FeedbackModal';
-
-function QRScanner({ onDecode }) {
-    const cbRef = useRef(onDecode);
-    useEffect(() => { cbRef.current = onDecode; }, [onDecode]);
-
-    useEffect(() => {
-        let cancelled = false;
-        let scanner;
-        try {
-            scanner = new Html5Qrcode('kab-qr-reader');
-        } catch {
-            toast.error('Scanner failed to load.');
-            return undefined;
-        }
-
-        const stop = () => {
-            try {
-                if (scanner.getState && scanner.getState() === 2) { // 2 = SCANNING
-                    return scanner.stop().then(() => { try { scanner.clear(); } catch { /* ignore */ } }).catch(() => { });
-                }
-                try { scanner.clear(); } catch { /* ignore */ }
-            } catch { /* ignore */ }
-            return Promise.resolve();
-        };
-
-        scanner
-            .start({ facingMode: 'environment' }, { fps: 10, qrbox: 240 },
-                (text) => { if (!cancelled) { cancelled = true; cbRef.current(text); } }, () => { })
-            .then(() => { if (cancelled) stop(); })      // cleaned up mid-start → kill the stale camera
-            .catch(() => { if (!cancelled) toast.error('Cannot open the camera. Allow access, or try on your phone.'); });
-
-        return () => { cancelled = true; stop(); };
-    }, []);
-
-    return <div id="kab-qr-reader" className="mx-auto w-full max-w-xs overflow-hidden rounded-xl" />;
-}
+import QRScanner from '../../components/events/QRScanner';
 
 export default function KabEvents() {
     const { user } = useAuth();

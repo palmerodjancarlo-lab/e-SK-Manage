@@ -54,7 +54,8 @@ describe('getUsers', () => {
     const users = [fakeUser(), fakeUser({ email:'angel@eskmanage.com' })]
     User.find = jest.fn().mockReturnValue({
       sort:   jest.fn().mockReturnThis(),
-      select: jest.fn().mockResolvedValue(users),
+      select: jest.fn().mockReturnThis(),
+      populate: jest.fn().mockResolvedValue(users),
     })
     const res = makeRes()
     await getUsers(makeReq(), res)
@@ -64,7 +65,8 @@ describe('getUsers', () => {
   test('returns empty array when no users', async () => {
     User.find = jest.fn().mockReturnValue({
       sort:   jest.fn().mockReturnThis(),
-      select: jest.fn().mockResolvedValue([]),
+      select: jest.fn().mockReturnThis(),
+      populate: jest.fn().mockResolvedValue([]),
     })
     const res = makeRes()
     await getUsers(makeReq(), res)

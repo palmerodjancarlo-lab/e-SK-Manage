@@ -1,5 +1,5 @@
 // src/pages/sk/Dashboard.jsx — role-aware SK officer dashboard
-// Chairperson → overview · Secretary → records · Treasurer → finances · Kagawad → programs & attendance
+// Chairperson → overview · Secretary → records · Treasurer → finances · SK Member → programs & attendance
 // cspell:words kabataan kagawad Tawiran Barangay
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -33,7 +33,7 @@ const ROLE_META = {
   sk_chairperson: { title: 'SK Chairperson', sub: 'Council Overview' },
   sk_secretary:   { title: 'SK Secretary', sub: 'Records & Documentation' },
   sk_treasurer:   { title: 'SK Treasurer', sub: 'Financial Custodian' },
-  sk_kagawad:     { title: 'SK Kagawad', sub: 'Programs & Committees' },
+  sk_kagawad:     { title: 'SK Member', sub: 'Programs & Committees' },
 };
 
 /* ─────────────── shared presentational pieces ─────────────── */

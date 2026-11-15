@@ -82,7 +82,7 @@ export default function ProfileForm({ me }) {
           <Input label="First name" name="firstName" value={form.firstName} onChange={on} error={errors.firstName} autoComplete="given-name" />
           <Input label="Last name" name="lastName" value={form.lastName} onChange={on} error={errors.lastName} autoComplete="family-name" />
           <Select label="Sex" name="sex" value={form.sex} onChange={on}>
-            <option value="">Prefer not to say</option><option value="Male">Male</option><option value="Female">Female</option>
+            <option value="">Not set</option><option value="Male">Male</option><option value="Female">Female</option><option value="Prefer not to say">Prefer not to say</option>
           </Select>
           <Select label="Civil status" name="civilStatus" value={form.civilStatus} onChange={on}>
             <option value="">Prefer not to say</option><option value="Single">Single</option><option value="Married">Married</option>
@@ -90,9 +90,9 @@ export default function ProfileForm({ me }) {
           </Select>
           <Input label="Mobile number" name="contactNumber" type="tel" inputMode="tel" autoComplete="tel" value={form.contactNumber} onChange={on}
             error={errors.contactNumber} placeholder="0917 123 4567" leftIcon={<Phone className="h-4 w-4" />} />
-          <Input label="Purok" name="purok" value={form.purok} onChange={on} placeholder="e.g. Purok 1" leftIcon={<MapPin className="h-4 w-4" />} />
+          <Input label="Sitio" name="purok" value={form.purok} onChange={on} placeholder="Your sitio in Tawiran" leftIcon={<MapPin className="h-4 w-4" />} />
           <div className="sm:col-span-2">
-            <Input label="Complete address" name="address" value={form.address} onChange={on} placeholder="House no., street, sitio — Barangay Tawiran" autoComplete="street-address" />
+            <Input label="Complete address" name="address" value={form.address} onChange={on} placeholder="House no., street — Barangay Tawiran" autoComplete="street-address" />
           </div>
         </div>
         {official && (

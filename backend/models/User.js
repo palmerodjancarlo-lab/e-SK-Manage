@@ -93,7 +93,7 @@ const UserSchema = new mongoose.Schema({
   purok:         { type:String, trim:true, default:'' },   // residency within Tawiran
 
   // ── Demographics (kabataan) ──
-  sex:         { type:String, enum:['Male','Female',''], default:'' },
+  sex:         { type:String, enum:['Male','Female','Prefer not to say',''], default:'' },
   isPWD:       { type:Boolean, default:false },
   birthDate:   { type:Date },
   civilStatus: { type:String, enum:['Single','Married','Widowed','Separated',''], default:'' },
@@ -176,5 +176,8 @@ UserSchema.statics.ROLES            = ROLES
 UserSchema.statics.ROLE_PERMISSIONS = ROLE_PERMISSIONS
 UserSchema.statics.MUNICIPALITY     = MUNICIPALITY
 UserSchema.statics.BARANGAY         = BARANGAY
+
+// Who created / last changed each record (stamped from the signed-in user)
+UserSchema.plugin(require('../utils/auditFields').auditFields)
 
 module.exports = mongoose.model('User', UserSchema)

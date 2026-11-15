@@ -15,6 +15,15 @@ const AuditLog     = require('../models/AuditLog')
 const crypto       = require('crypto')
 const { pointsEligibility } = require('../config/pointsPolicy')
 const { pointsFor, eventCriterion, criterionOf } = require('../config/awardMatrix')
+const { notifyEventPosted, notifyEventChanged, notifyEventCancelled } = require('../utils/notify')
+
+// SK officials check in with the same event QR; their attendance is recorded without points
+// (the SK's award matrix is for KK members).
+const OFFICIAL_ROLES = ['admin', 'sk_chairperson', 'sk_secretary', 'sk_treasurer', 'sk_kagawad']
+const POSITION = { admin: 'SK Chairperson', sk_chairperson: 'SK Chairperson', sk_secretary: 'SK Secretary', sk_treasurer: 'SK Treasurer', sk_kagawad: 'SK Member' }
+const isOfficial = (u) => OFFICIAL_ROLES.includes(u?.role)
+// An event still to come (today counts), in Philippine time
+const isUpcoming = (m) => m.date && new Date(m.date).getTime() >= new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' }) + 'T00:00:00+08:00').getTime()
 
 // @GET /api/meetings
 const getMeetings = async (req, res) => {
@@ -22,6 +31,7 @@ const getMeetings = async (req, res) => {
     const meetings = await Meeting
       .find()
       .populate('organizer', 'firstName lastName')
+      .populate('createdBy updatedBy', 'firstName lastName') // who created / last changed it
       .populate('minutes.recordedBy', 'firstName lastName role')
       .populate('comments.user', 'firstName lastName role photo')
       .sort({ date: 1 })
@@ -116,6 +126,7 @@ const createMeeting = async (req, res) => {
       action:  'CREATE_MEETING',
       details: `Created ${meeting.type}: ${meeting.title}`,
     })
+    if (isUpcoming(meeting)) await notifyEventPosted(meeting)
 
     res.status(201).json({ message: 'Meeting created', meeting })
   } catch (error) {
@@ -131,8 +142,18 @@ const updateMeeting = async (req, res) => {
       changes.criterion = eventCriterion(changes.criterion)
       changes.pointsReward = pointsFor(changes.criterion)
     }
+    const before = await Meeting.findById(req.params.id).select('date time venue municipality').lean()
+    if (!before) return res.status(404).json({ message: 'Meeting not found' })
     const meeting = await Meeting.findByIdAndUpdate(req.params.id, changes, { new: true, runValidators: true })
     if (!meeting) return res.status(404).json({ message: 'Meeting not found' })
+
+    // Members are told when the date, time or venue of an upcoming event changes
+    const changed = [
+      String(before.date ? new Date(before.date).getTime() : '') !== String(meeting.date ? new Date(meeting.date).getTime() : '') && 'date',
+      (before.time || '') !== (meeting.time || '') && 'time',
+      ((before.venue || '') !== (meeting.venue || '') || (before.municipality || '') !== (meeting.municipality || '')) && 'venue',
+    ].filter(Boolean)
+    if (changed.length && isUpcoming(meeting)) await notifyEventChanged(meeting, changed)
 
     // Keep the linked announcement in sync — title and the date/time/venue members read there
     try {
@@ -154,12 +175,14 @@ const updateMeeting = async (req, res) => {
 // Deleting a meeting also removes its linked announcement(s).
 const deleteMeeting = async (req, res) => {
   try {
-    await Meeting.findByIdAndDelete(req.params.id)
+    const meeting = await Meeting.findByIdAndDelete(req.params.id)
+    if (!meeting) return res.status(404).json({ message: 'Meeting not found' })
     await Announcement.deleteMany({ sourceType: 'meeting', sourceId: req.params.id }).catch(() => {})
     await AuditLog.create({
       user: req.user._id, action: 'DELETE_MEETING',
-      details: `Deleted meeting ID: ${req.params.id}`,
+      details: `Deleted ${meeting.type}: ${meeting.title}`,
     })
+    if (isUpcoming(meeting)) await notifyEventCancelled(meeting)
     res.json({ message: 'Meeting deleted' })
   } catch (error) {
     serverError(res, error)
@@ -340,6 +363,17 @@ const deactivateQR = async (req, res) => {
 // counted as present; their points are held until their residency is verified.
 // Returns { status: 'ok' | 'already' | 'ineligible', points, held, reason }
 const recordCheckIn = async (meeting, member, { method = 'qr', markedBy = null } = {}) => {
+  if (isOfficial(member)) {
+    if (member.isActive === false) return { status: 'ineligible', reason: 'This account is deactivated.' }
+    const entry = { user: member._id, checkedInAt: new Date(), official: true }
+    if (method !== 'qr') Object.assign(entry, { method, markedBy })
+    const claimed = await Meeting.findOneAndUpdate(
+      { _id: meeting._id, 'checkedIn.user': { $ne: member._id } },
+      { $push: { checkedIn: entry } },
+      { new: true }
+    )
+    return claimed ? { status: 'ok', points: 0, official: true } : { status: 'already', points: 0, official: true }
+  }
   const elig = pointsEligibility(member)
   const unverifiedMember = member.role === 'kabataan' && member.isActive !== false && !member.idVerified
   if (!elig.eligible && !unverifiedMember) return { status: 'ineligible', reason: elig.reason }
@@ -398,6 +432,19 @@ const checkIn = async (req, res) => {
       return res.status(400).json({ message: 'You already checked in to this event.', alreadyCheckedIn: true, pointsAwarded: r.points })
     }
 
+    if (r.official) {
+      const position = POSITION[req.user.role] || 'SK official'
+      await AuditLog.create({
+        user: req.user._id, action: 'QR_CHECKIN',
+        details: `${req.user.firstName} ${req.user.lastName} (${position}) checked in to: ${meeting.title}`,
+      })
+      return res.json({
+        message: `Checked in as ${position}. Your attendance is recorded (officials don't earn points).`,
+        pointsAwarded: 0, official: true,
+        meeting: { title: meeting.title, type: meeting.type },
+      })
+    }
+
     await AuditLog.create({
       user: req.user._id, action: 'QR_CHECKIN',
       details: `${req.user.firstName} ${req.user.lastName} checked in to: ${meeting.title} (+${r.points} pts${r.held ? ', held until residency is verified' : ''})`,
@@ -432,8 +479,11 @@ const markPresent = async (req, res) => {
 
     await AuditLog.create({
       user: req.user._id, action: 'MANUAL_CHECKIN',
-      details: `${req.user.firstName} ${req.user.lastName} marked ${member.firstName} ${member.lastName} present at: ${meeting.title} (+${r.points} pts${r.held ? ', held until residency is verified' : ''})`,
+      details: `${req.user.firstName} ${req.user.lastName} marked ${member.firstName} ${member.lastName} present at: ${meeting.title}${r.official ? ` (${POSITION[member.role] || 'SK official'})` : ` (+${r.points} pts${r.held ? ', held until residency is verified' : ''})`}`,
     })
+    if (r.official) {
+      return res.status(201).json({ message: `${member.firstName} ${member.lastName} (${POSITION[member.role] || 'SK official'}) marked present.`, pointsAwarded: 0, official: true })
+    }
     res.status(201).json({
       message: `${member.firstName} ${member.lastName} marked present — ${r.points} pts${r.held ? ' (held until their residency is verified)' : ''}.`,
       pointsAwarded: r.points, pointsHeld: r.held,
@@ -476,11 +526,15 @@ const ageAt = (birthDate, when) => {
   if (d.getMonth() < b.getMonth() || (d.getMonth() === b.getMonth() && d.getDate() < b.getDate())) age--
   return Number.isFinite(age) ? age : null
 }
-const PERSON = 'firstName lastName purok sex birthDate idVerified'
+const PERSON = 'firstName lastName purok sex birthDate idVerified role'
+// Officials in council order: Chairperson, Secretary, Treasurer, then SK Members by name
+const RANK = ['SK Chairperson', 'SK Secretary', 'SK Treasurer', 'SK Member']
+const byPosition = (a, b) => RANK.indexOf(a.position) - RANK.indexOf(b.position) || a.name.localeCompare(b.name)
 const phDate = (d) => new Date(d).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric' })
 const personRow = (u, when) => ({
   _id: u?._id, name: u ? `${u.lastName}, ${u.firstName}` : 'Deleted member',
   purok: u?.purok || '', sex: u?.sex || '', age: ageAt(u?.birthDate, when), verified: !!u?.idVerified,
+  official: isOfficial(u), position: isOfficial(u) ? POSITION[u.role] : '',
 })
 
 // @GET /api/meetings/:id/attendance-sheet?kind=attendance|signin  (SK officers)
@@ -495,13 +549,19 @@ const getAttendanceSheet = async (req, res) => {
       .populate('rsvp.user', PERSON)
     if (!meeting) return res.status(404).json({ message: 'Meeting not found' })
 
-    const attendees = meeting.checkedIn
-      .map((c) => ({ ...personRow(c.user, meeting.date), checkedInAt: c.checkedInAt, method: c.method || 'qr' }))
+    // SK officials and kabataan are kept apart on every sheet
+    const present = meeting.checkedIn
+      .map((c) => ({ ...personRow(c.user, meeting.date), checkedInAt: c.checkedInAt, method: c.method || 'qr', official: c.official || isOfficial(c.user) }))
       .sort((a, b) => a.name.localeCompare(b.name))
+    const attendees = present.filter((a) => !a.official)
+    const officials = present.filter((a) => a.official).sort(byPosition)
     const rsvps = meeting.rsvp
-      .filter((r) => r.user)
+      .filter((r) => r.user && !isOfficial(r.user))
       .map((r) => personRow(r.user, meeting.date))
       .sort((a, b) => a.name.localeCompare(b.name))
+    // The council, for the officials' part of the blank sign-in sheet
+    const council = (await User.find({ role: { $in: OFFICIAL_ROLES }, isActive: true }).select(PERSON).lean())
+      .map((u) => personRow(u, meeting.date)).sort(byPosition)
 
     await AuditLog.create({
       user: req.user._id, action: 'EXPORT_ATTENDANCE',
@@ -510,7 +570,7 @@ const getAttendanceSheet = async (req, res) => {
 
     res.json({
       meeting: { _id: meeting._id, title: meeting.title, type: meeting.type, date: meeting.date, time: meeting.time || '', venue: meeting.venue || '', municipality: meeting.municipality || '' },
-      attendees, rsvps,
+      attendees, officials, rsvps, council,
     })
   } catch (error) {
     serverError(res, error)
@@ -533,22 +593,28 @@ const getAttendanceSummary = async (req, res) => {
       Activity.find({ startDate: { $gte: from, $lte: to } }).sort({ startDate: 1 }).populate('attendance.user', PERSON),
     ])
 
+    // Kabataan (members) and SK officials are counted and listed separately
     const events = []
     const members = new Map()
-    const mark = (u, eventId, when) => {
+    const officials = new Map()
+    const mark = (u, eventId, when, official) => {
       if (!u) return
+      const list = official ? officials : members
       const id = String(u._id)
-      if (!members.has(id)) members.set(id, { ...personRow(u, when), attended: [] })
-      members.get(id).attended.push(eventId)
+      if (!list.has(id)) list.set(id, { ...personRow(u, when), attended: [] })
+      list.get(id).attended.push(eventId)
     }
     for (const m of meetings) {
-      events.push({ _id: String(m._id), kind: 'event', title: m.title, type: m.type, date: m.date, count: m.checkedIn.length })
-      m.checkedIn.forEach((c) => mark(c.user, String(m._id), m.date))
+      const isOff = (c) => !!(c.official || isOfficial(c.user))
+      events.push({ _id: String(m._id), kind: 'event', title: m.title, type: m.type, date: m.date,
+        count: m.checkedIn.filter((c) => !isOff(c)).length, officials: m.checkedIn.filter(isOff).length })
+      m.checkedIn.forEach((c) => mark(c.user, String(m._id), m.date, isOff(c)))
     }
     for (const a of activities) {
       const present = a.attendance.filter((x) => x.daysAttended > 0)
-      events.push({ _id: String(a._id), kind: 'activity', title: a.title, type: a.type, date: a.startDate, count: present.length })
-      present.forEach((x) => mark(x.user, String(a._id), a.startDate))
+      events.push({ _id: String(a._id), kind: 'activity', title: a.title, type: a.type, date: a.startDate,
+        count: present.filter((x) => !isOfficial(x.user)).length, officials: present.filter((x) => isOfficial(x.user)).length })
+      present.forEach((x) => mark(x.user, String(a._id), a.startDate, isOfficial(x.user)))
     }
     events.sort((x, y) => new Date(x.date) - new Date(y.date))
 
@@ -563,6 +629,7 @@ const getAttendanceSummary = async (req, res) => {
       from, to,
       events,
       members: [...members.values()].sort((a, b) => b.attended.length - a.attended.length || a.name.localeCompare(b.name)),
+      officials: [...officials.values()].sort(byPosition),
     })
   } catch (error) {
     serverError(res, error)
@@ -573,7 +640,7 @@ const getAttendanceSummary = async (req, res) => {
 const getCheckIns = async (req, res) => {
   try {
     const meeting = await Meeting.findById(req.params.id)
-      .populate('checkedIn.user', 'firstName lastName email barangay municipality purok photo idVerified')
+      .populate('checkedIn.user', 'firstName lastName email barangay municipality purok photo idVerified role')
       .populate('checkedIn.markedBy', 'firstName lastName')
     if (!meeting) return res.status(404).json({ message: 'Not found' })
     res.json({ checkedIn: meeting.checkedIn, total: meeting.checkedIn.length })

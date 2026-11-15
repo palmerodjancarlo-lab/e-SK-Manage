@@ -62,4 +62,7 @@ activitySchema.pre('save', function() {
   this.totalPoints = pointsFor(eventCriterion(this.criterion))
 })
 
+// Who created / last changed each record (stamped from the signed-in user)
+activitySchema.plugin(require('../utils/auditFields').auditFields)
+
 module.exports = mongoose.model('Activity', activitySchema)

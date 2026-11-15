@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import MinutesModal from '../../components/events/MinutesModal';
 import AttendancePanel from '../../components/events/AttendancePanel';
+import OfficialCheckIn from '../../components/events/OfficialCheckIn';
 import { useAuth } from '../../context/auth-store';
 import { ROLES } from '../../lib/roles';
 import api from '../../lib/api';
@@ -111,7 +112,7 @@ export default function SKMeetings() {
   return (
     <>
       <PageHeader title="Meetings & Events" description="Schedule council meetings and youth activities, run QR check-in, keep attendance, and read the kabataan’s feedback."
-        actions={<Button onClick={openNew}><Plus className="h-4 w-4" /> New event</Button>} />
+        actions={<><OfficialCheckIn /><Button onClick={openNew}><Plus className="h-4 w-4" /> New event</Button></>} />
 
       <div className="mb-5 inline-flex flex-wrap gap-1 rounded-xl bg-surface2 p-1" role="group" aria-label="Show">
         {[{ k: 'upcoming', label: 'Upcoming', n: upcoming.length }, { k: 'past', label: 'Past', n: past.length }, { k: 'calendar', label: 'Calendar' }].map((t) => (

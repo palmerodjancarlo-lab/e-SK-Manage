@@ -1,5 +1,6 @@
 const jwt  = require('jsonwebtoken')
 const User = require('../models/User')
+const { runAs } = require('../utils/auditFields')
 
 const protect = async (req, res, next) => {
   let token
@@ -27,7 +28,8 @@ const protect = async (req, res, next) => {
       return res.status(401).json({ message: 'Account has been deactivated' })
     }
 
-    next()
+    // The rest of the request runs as this user, so records are stamped with who changed them
+    return runAs(req.user._id, next)
   } catch (error) {
     return res.status(401).json({ message: 'Not authorized — token invalid' })
   }

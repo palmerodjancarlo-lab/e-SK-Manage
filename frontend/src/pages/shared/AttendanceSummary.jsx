@@ -31,6 +31,7 @@ export default function AttendanceSummary() {
   });
   const events = useMemo(() => data?.events || [], [data]);
   const members = useMemo(() => data?.members || [], [data]);
+  const officials = useMemo(() => data?.officials || [], [data]); // listed apart from the kabataan
   const totalPresent = events.reduce((n, e) => n + e.count, 0);
   const term = q.trim().toLowerCase();
   const shown = term ? members.filter((m) => `${m.name} ${m.purok}`.toLowerCase().includes(term)) : members;
@@ -86,8 +87,8 @@ export default function AttendanceSummary() {
           <>
             <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
               <StatCard label="Events & activities" value={events.length} icon={CalendarDays} tone="primary" />
-              <StatCard label="Members who attended" value={members.length} icon={Users} tone="success" />
-              <StatCard label="Total attendance" value={totalPresent} icon={ClipboardCheck} tone="info" />
+              <StatCard label="Kabataan who attended" value={members.length} icon={Users} tone="success" />
+              <StatCard label="Kabataan attendance" value={totalPresent} icon={ClipboardCheck} tone="info" hint={`SK officials: ${events.reduce((n, e) => n + (e.officials || 0), 0)}`} />
               <StatCard label="Average per event" value={Math.round(totalPresent / events.length)} icon={TrendingUp} tone="accent" />
             </div>
 
@@ -95,7 +96,7 @@ export default function AttendanceSummary() {
               <section className="xl:col-span-2" aria-labelledby="att-events">
                 <h2 id="att-events" className="mb-3 flex min-h-[44px] items-center text-xs font-bold uppercase tracking-[0.12em] text-subtle">Events and activities</h2>
                 <Table label="Events and activities" stack>
-                  <THead><TR><TH>Date</TH><TH>Event</TH><TH className="text-right">Present</TH></TR></THead>
+                  <THead><TR><TH>Date</TH><TH>Event</TH><TH className="text-right">Kabataan</TH><TH className="text-right">Officials</TH></TR></THead>
                   <TBody>
                     {events.map((e) => (
                       <TR key={e._id}>
@@ -104,7 +105,8 @@ export default function AttendanceSummary() {
                           <span className="font-semibold text-fg">{e.title}</span>
                           <span className="block text-xs text-subtle">{e.kind === 'activity' ? `Activity · ${e.type || ''}` : e.type || 'Event'}</span>
                         </TD>
-                        <TD label="Present" className="text-right font-bold tabular-nums text-fg">{e.count}</TD>
+                        <TD label="Kabataan" className="text-right font-bold tabular-nums text-fg">{e.count}</TD>
+                        <TD label="Officials" className="text-right tabular-nums text-muted">{e.officials || 0}</TD>
                       </TR>
                     ))}
                   </TBody>
@@ -113,9 +115,9 @@ export default function AttendanceSummary() {
 
               <section className="xl:col-span-3" aria-labelledby="att-members">
                 <div className="mb-3 flex min-h-[44px] flex-wrap items-center justify-between gap-3">
-                  <h2 id="att-members" className="text-xs font-bold uppercase tracking-[0.12em] text-subtle">Members ({members.length})</h2>
+                  <h2 id="att-members" className="text-xs font-bold uppercase tracking-[0.12em] text-subtle">Kabataan ({members.length})</h2>
                   <div className="w-full sm:w-64">
-                    <Input aria-label="Search members" placeholder="Search name or purok…" value={q} onChange={(e) => setQ(e.target.value)} leftIcon={<Search className="h-4 w-4" />} />
+                    <Input aria-label="Search members" placeholder="Search name or sitio…" value={q} onChange={(e) => setQ(e.target.value)} leftIcon={<Search className="h-4 w-4" />} />
                   </div>
                 </div>
                 <Table label="Members who attended" stack>
@@ -137,6 +139,22 @@ export default function AttendanceSummary() {
                   </TBody>
                 </Table>
                 {shown.length === 0 && <p className="py-6 text-center text-sm text-muted">No member matches that search.</p>}
+
+                <h2 className="mb-3 mt-8 text-xs font-bold uppercase tracking-[0.12em] text-subtle">SK officials ({officials.length})</h2>
+                {officials.length === 0 ? <p className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-sm text-muted">No SK official checked in during this period.</p> : (
+                  <Table label="SK officials who attended" stack>
+                    <THead><TR><TH>Official</TH><TH>Attended</TH><TH className="text-right">Total</TH></TR></THead>
+                    <TBody>
+                      {officials.map((m) => (
+                        <TR key={m._id}>
+                          <TD label="Official"><span className="font-semibold text-fg">{m.name}</span><span className="block text-xs text-subtle">{m.position}</span></TD>
+                          <TD label="Attended" className="text-sm text-muted">{m.attended.map((id) => byId[id]?.title).filter(Boolean).join(', ')}</TD>
+                          <TD label="Total" className="text-right font-bold tabular-nums text-fg">{m.attended.length}</TD>
+                        </TR>
+                      ))}
+                    </TBody>
+                  </Table>
+                )}
               </section>
             </div>
           </>

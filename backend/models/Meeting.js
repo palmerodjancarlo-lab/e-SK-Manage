@@ -58,6 +58,7 @@ const MeetingSchema = new mongoose.Schema({
     checkedInAt: { type: Date, default: Date.now },
     method:      { type: String, enum: ['qr', 'manual'], default: 'qr' }, // manual = marked present by an officer
     markedBy:    { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    official:    { type: Boolean, default: false }, // an SK official — attendance only, no points
   }],
 
   // Manual attendance tracking by SK Officer
@@ -95,5 +96,8 @@ const MeetingSchema = new mongoose.Schema({
   }],
 
 }, { timestamps: true })
+
+// Who created / last changed each record (stamped from the signed-in user)
+MeetingSchema.plugin(require('../utils/auditFields').auditFields)
 
 module.exports = mongoose.model('Meeting', MeetingSchema)

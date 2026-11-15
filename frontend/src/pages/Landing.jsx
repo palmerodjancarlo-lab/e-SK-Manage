@@ -41,7 +41,7 @@ const FACTS = [
 ];
 
 const STEPS = [
-  { title: 'Create an account', desc: 'Enter your details and Purok. Open to residents aged 15–30.' },
+  { title: 'Create an account', desc: 'Enter your details and sitio. Open to residents aged 15–30.' },
   { title: 'Confirm your email', desc: 'Type in the code we send to your email address.' },
   { title: 'Submit proof of residency', desc: 'Upload a valid ID or residency document.' },
   { title: 'Get approved', desc: 'The SK Chairperson reviews and activates your account.' },

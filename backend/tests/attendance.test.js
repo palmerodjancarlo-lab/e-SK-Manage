@@ -114,15 +114,22 @@ describe('attendance sheets', () => {
       checkedIn: [
         { user: { _id: 'k2', firstName: 'Paolo', lastName: 'Ramos', purok: 'Purok 2', sex: 'Male', birthDate: '2006-10-16', idVerified: true }, checkedInAt: new Date(), method: 'qr' },
         { user: { _id: 'k1', firstName: 'Ana', lastName: 'Cruz', purok: 'Purok 1', sex: 'Female', birthDate: '2004-01-01', idVerified: false }, checkedInAt: new Date(), method: 'manual' },
+        { user: { _id: 's1', firstName: 'Angel', lastName: 'Dela Torre', role: 'sk_secretary', sex: 'Female' }, checkedInAt: new Date(), method: 'qr', official: true },
       ],
       rsvp: [],
     }
     Meeting.findById = jest.fn(() => populated(m))
+    const council = [{ _id: 's1', firstName: 'Angel', lastName: 'Dela Torre', role: 'sk_secretary' }, { _id: 'c1', firstName: 'Carlo', lastName: 'Palmero', role: 'sk_chairperson' }]
+    User.find = jest.fn(() => ({ select: () => ({ lean: () => Promise.resolve(council) }) }))
     const res = makeRes()
     await getAttendanceSheet(makeReq({}, { id: 'm1' }), res)
+    expect(res._json.attendees).toHaveLength(2) // kabataan only
     const [a, b] = res._json.attendees
     expect(a).toEqual(expect.objectContaining({ name: 'Cruz, Ana', age: 22, verified: false, method: 'manual' }))
     expect(b).toEqual(expect.objectContaining({ name: 'Ramos, Paolo', age: 19 })) // turns 20 the day after
+    // SK officials are listed separately; the sign-in sheet gets the whole council in order
+    expect(res._json.officials).toEqual([expect.objectContaining({ name: 'Dela Torre, Angel', position: 'SK Secretary' })])
+    expect(res._json.council.map((c) => c.position)).toEqual(['SK Chairperson', 'SK Secretary'])
     expect(AuditLog.create).toHaveBeenCalledWith(expect.objectContaining({ action: 'EXPORT_ATTENDANCE' }))
   })
 

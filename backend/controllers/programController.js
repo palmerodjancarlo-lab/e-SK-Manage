@@ -63,6 +63,7 @@ const getPrograms = async (req, res) => {
       .populate('organizer', 'firstName lastName position')
       .populate('progressUpdates.postedBy', 'firstName lastName role')
       .populate('documents.uploadedBy', 'firstName lastName role')
+      .populate('createdBy updatedBy', 'firstName lastName') // who created / last changed it
       .sort({ createdAt: -1 })
       .lean()
     programs.forEach((p) => { p.status = normalizeStage(p.status) })

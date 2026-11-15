@@ -23,7 +23,7 @@ const peso = (n) =>
   `₱${Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const num = (n) => Number(n || 0).toLocaleString('en-PH');
 // Colour follows the category, never its position in the data
-const SEX_COLOR = { Male: 'rgb(var(--chart-1))', Female: 'rgb(var(--chart-2))' };
+const SEX_COLOR = { Male: 'rgb(var(--chart-1))', Female: 'rgb(var(--chart-2))', 'Not stated': 'rgb(var(--subtle))' };
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
 const WEEK_MS = 7 * 864e5;
 
@@ -155,11 +155,10 @@ export default function AdminDashboard() {
   const pendingExp = fin.pendingExpenses?.count || 0;
   const allClear = !pendingIds && !pendingExp;
 
-  const totalSex = (s.maleCount || 0) + (s.femaleCount || 0);
-  const sexData = [
-    { name: 'Male', value: s.maleCount || 0 },
-    { name: 'Female', value: s.femaleCount || 0 },
-  ].filter((d) => d.value > 0);
+  // Members who chose "Prefer not to say" (or haven't set it) are shown as their own group
+  const sexCount = { Male: s.maleCount || 0, Female: s.femaleCount || 0, 'Not stated': s.sexUndisclosedCount || 0 };
+  const totalSex = sexCount.Male + sexCount.Female + sexCount['Not stated'];
+  const sexData = Object.entries(sexCount).map(([name, value]) => ({ name, value })).filter((d) => d.value > 0);
 
   const catData = (fin.expensesByCategory || []).map((c) => ({ name: cap(c.name || c._id || c.category || 'Other'), total: c.total ?? c.amount ?? 0 }));
   const funds = fin.totalFunds ?? 0;
@@ -200,7 +199,7 @@ export default function AdminDashboard() {
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <Kpi icon={Users} label="Total members" value={num(s.totalUsers)} sub={`${num(s.activeUsers)} active accounts`} tone="primary" to="/admin/users" />
         <Kpi icon={UserCheck} label="Kabataan" value={num(s.kabataanCount)} sub={`${num(s.verifiedCount)} verified residents`} tone="success" to="/admin/users?tab=kabataan" />
-        <Kpi icon={ShieldCheck} label="SK officials" value={num(s.skOfficialCount)} sub="Council & kagawad" tone="info" to="/admin/users?tab=sk" />
+        <Kpi icon={ShieldCheck} label="SK officials" value={num(s.skOfficialCount)} sub="Chairperson, officers & members" tone="info" to="/admin/users?tab=sk" />
         <Kpi icon={Accessibility} label="PWD members" value={num(s.pwdCount)} sub="Priority for programs" tone="accent" />
       </div>
 
@@ -348,12 +347,12 @@ export default function AdminDashboard() {
                     </div>
                   </div>
                   <dl className="flex-1 space-y-2">
-                    {['Male', 'Female'].map((k) => (
+                    {['Male', 'Female', ...(sexCount['Not stated'] ? ['Not stated'] : [])].map((k) => (
                       <div key={k} className="rounded-lg bg-surface2/60 px-3 py-2">
                         <dt className="inline-flex items-center gap-1.5 text-xs text-muted"><span className="h-2.5 w-2.5 rounded-full" style={{ background: SEX_COLOR[k] }} aria-hidden="true" /> {k}</dt>
                         <dd className="text-lg font-extrabold tabular-nums text-fg">
-                          {num(k === 'Male' ? s.maleCount : s.femaleCount)}
-                          <span className="ml-1.5 text-xs font-semibold text-subtle">{totalSex ? Math.round(((k === 'Male' ? s.maleCount : s.femaleCount) / totalSex) * 100) : 0}%</span>
+                          {num(sexCount[k])}
+                          <span className="ml-1.5 text-xs font-semibold text-subtle">{totalSex ? Math.round((sexCount[k] / totalSex) * 100) : 0}%</span>
                         </dd>
                       </div>
                     ))}

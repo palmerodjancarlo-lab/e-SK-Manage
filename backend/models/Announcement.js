@@ -49,4 +49,7 @@ const AnnouncementSchema = new mongoose.Schema(
   { timestamps: true }   // adds createdAt / updatedAt
 )
 
+// Who created / last changed each record (stamped from the signed-in user)
+AnnouncementSchema.plugin(require('../utils/auditFields').auditFields)
+
 module.exports = mongoose.model('Announcement', AnnouncementSchema)

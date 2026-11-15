@@ -182,7 +182,7 @@ function ProjectForm({ program, projects = [], data: d, onClose, onDone }) {
     <Modal open onClose={onClose} title={isEdit ? 'Edit project' : 'Add a project'} description={program.title} size="lg"
       footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button loading={m.isPending} onClick={submit}>Save project</Button></>}>
       <form onSubmit={submit} className="space-y-4" noValidate>
-        <Input label="Project name" name="title" value={form.title} onChange={on} placeholder="e.g. Inter-purok Basketball League" />
+        <Input label="Project name" name="title" value={form.title} onChange={on} placeholder="e.g. Inter-sitio Basketball League" />
         <Textarea label="Description" name="description" rows={2} value={form.description} onChange={on} />
         <div className="grid gap-4 sm:grid-cols-3">
           <Select label="Status" name="status" value={form.status} onChange={on}>{PROGRAM_STATUSES.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}</Select>

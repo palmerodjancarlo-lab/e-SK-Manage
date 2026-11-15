@@ -1,96 +1,100 @@
+// Our SK Council — the council as an organizational chart: the SK Chairperson at the top, the
+// Secretary and Treasurer under them, then the SK Members, each with the committee they head.
+// Committees come from the list the SK Chairperson keeps (Programs & Projects → Committees).
 import { useQuery } from '@tanstack/react-query';
-import { Landmark, Crown, Mail, Phone } from 'lucide-react';
+import { Landmark, Crown, Mail, Phone, UsersRound } from 'lucide-react';
 import api from '../../lib/api';
-import { Card, CardContent, Spinner, Badge, Avatar, EmptyState } from '../../components/ui';
-import { roleLabel, SK_ROLES, HEAD_ROLES } from '../../lib/roles';
+import { Spinner, Avatar, EmptyState } from '../../components/ui';
+import { roleLabel, SK_ROLES, HEAD_ROLES, ROLES } from '../../lib/roles';
+import { cn } from '../../lib/utils';
 
-const ORDER = ['sk_chairperson', 'admin', 'sk_secretary', 'sk_treasurer', 'sk_kagawad'];
+function Person({ o, committees, featured = false }) {
+  const name = `${o.firstName} ${o.lastName}`;
+  return (
+    <div className={cn('relative flex w-full flex-col items-center rounded-xl border border-border bg-surface p-5 text-center shadow-card',
+      featured ? 'max-w-sm' : 'sm:w-60')}>
+      {featured && <span aria-hidden="true" className="absolute inset-x-0 top-0 flex h-1 overflow-hidden rounded-t-xl"><span className="flex-1 bg-[#0038A8]" /><span className="flex-1 bg-[#CE1126]" /><span className="flex-1 bg-[#FCD116]" /></span>}
+      <Avatar name={name} src={o.photo} size="xl" className={cn('ring-4', featured ? 'h-24 w-24 ring-primary/15' : 'h-16 w-16 ring-surface2')} />
+      <span className={cn('mt-3 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold',
+        featured ? 'bg-accent/10 text-accent' : 'bg-primary/10 text-primary')}>
+        {featured && <Crown aria-hidden="true" className="h-3.5 w-3.5" />}{roleLabel(o.role)}
+      </span>
+      <p className={cn('mt-2 font-extrabold text-fg', featured ? 'text-xl' : 'text-base')}>{name}</p>
+      {committees.length > 0 && (
+        <ul className="mt-2 space-y-1">
+          {committees.map((c) => (
+            <li key={c} className="inline-flex items-center gap-1 rounded-md bg-surface2 px-2 py-0.5 text-xs font-semibold text-muted">
+              <UsersRound aria-hidden="true" className="h-3 w-3 shrink-0" /> {c}
+            </li>
+          ))}
+        </ul>
+      )}
+      {(o.email || o.contactNumber) && (
+        <div className="mt-3 flex w-full flex-col items-center gap-1 border-t border-border pt-3 text-xs text-subtle">
+          {o.email && <a href={`mailto:${o.email}`} className="inline-flex max-w-full items-center gap-1 hover:text-primary"><Mail aria-hidden="true" className="h-3 w-3 shrink-0" /><span className="truncate">{o.email}</span></a>}
+          {o.contactNumber && <a href={`tel:${o.contactNumber}`} className="inline-flex items-center gap-1 hover:text-primary"><Phone aria-hidden="true" className="h-3 w-3 shrink-0" /> {o.contactNumber}</a>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// A level of the chart, joined to the level above by a line
+function Level({ label, children, first = false }) {
+  return (
+    <section aria-label={label} className="flex flex-col items-center">
+      {!first && <span aria-hidden="true" className="h-8 w-px bg-border" />}
+      <h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-subtle">{label}</h2>
+      <div className="flex w-full flex-wrap justify-center gap-4">{children}</div>
+    </section>
+  );
+}
 
 export default function KabSKBoard() {
-  const { data: roster = [], isLoading } = useQuery({
+  const roster = useQuery({
     queryKey: ['members-roster'],
     queryFn: async () => (await api.get('/auth/members')).data.users,
   });
+  const committeesQ = useQuery({
+    queryKey: ['committees'],
+    queryFn: async () => (await api.get('/committees')).data.committees || [],
+    staleTime: 5 * 60 * 1000,
+  });
 
-  const officials = roster
-    .filter((u) => SK_ROLES.includes(u.role) && u.isActive !== false)
-    .sort((a, b) => ORDER.indexOf(a.role) - ORDER.indexOf(b.role));
+  const officials = (roster.data || []).filter((u) => SK_ROLES.includes(u.role) && u.isActive !== false);
+  const committeesOf = (o) => (committeesQ.data || []).filter((c) => c.head && String(c.head._id || c.head) === String(o._id)).map((c) => c.name);
+  const byName = (a, b) => `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`);
 
   const head = officials.find((o) => HEAD_ROLES.includes(o.role));
-  const others = officials.filter((o) => !HEAD_ROLES.includes(o.role));
+  const middle = [ROLES.SECRETARY, ROLES.TREASURER].map((r) => officials.find((o) => o.role === r)).filter(Boolean);
+  const members = officials.filter((o) => o.role === ROLES.KAGAWAD).sort(byName);
+  const unheaded = (committeesQ.data || []).filter((c) => !c.head).map((c) => c.name);
 
   return (
-    <div className="space-y-10">
-      {/* Intro */}
+    <div className="space-y-8">
       <div className="text-center">
         <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-xs font-bold uppercase tracking-wider text-primary">
           <Landmark className="h-3.5 w-3.5" /> Sangguniang Kabataan
         </span>
         <h1 className="mt-3 text-3xl font-extrabold text-fg">Our SK Council</h1>
         <p className="mx-auto mt-2 max-w-xl text-sm text-muted">
-          Meet the youth leaders serving Barangay Tawiran, Santa Cruz, Marinduque.
+          The youth leaders serving Barangay Tawiran, Santa Cruz, Marinduque, and the committee each one heads.
         </p>
       </div>
 
-      {isLoading ? (
-        <div className="flex justify-center py-16"><Spinner className="h-7 w-7 text-primary" /></div>
+      {roster.isLoading ? (
+        <div className="flex justify-center py-16" role="status"><Spinner className="h-7 w-7 text-primary" /><span className="sr-only">Loading…</span></div>
       ) : officials.length === 0 ? (
         <EmptyState icon={Landmark} title="No officials listed yet" description="SK officials appear here once their accounts are set up." />
       ) : (
-        <div className="space-y-10">
-          {/* Chairperson — featured */}
-          {head && (
-            <div className="relative mx-auto max-w-md overflow-hidden rounded-xl border border-border bg-surface p-8 text-center shadow-card">
-              {/* SK colours along the top — the portal stays clean & light */}
-              <span aria-hidden="true" className="absolute inset-x-0 top-0 flex h-1"><span className="flex-1 bg-[#0038A8]" /><span className="flex-1 bg-[#CE1126]" /><span className="flex-1 bg-[#FCD116]" /></span>
-              <div className="relative flex flex-col items-center">
-                <Avatar name={`${head.firstName} ${head.lastName}`} src={head.photo} size="xl" className="h-24 w-24 ring-4 ring-primary/15" />
-                <span className="mt-4 inline-flex items-center gap-1 rounded-full bg-accent/10 px-3 py-1 text-xs font-bold text-accent">
-                  <Crown aria-hidden="true" className="h-3.5 w-3.5" /> {roleLabel(head.role)}
-                </span>
-                <p className="mt-2 text-2xl font-extrabold text-fg">{head.firstName} {head.lastName}</p>
-                {head.position && <p className="text-sm text-muted">{head.position}</p>}
-                {(head.email || head.contactNumber) && (
-                  <div className="mt-4 flex flex-wrap justify-center gap-2 text-xs text-muted">
-                    {head.email && <a href={`mailto:${head.email}`} className="inline-flex items-center gap-1 rounded-full bg-surface2 px-3 py-1.5 hover:text-primary"><Mail aria-hidden="true" className="h-3 w-3" /> {head.email}</a>}
-                    {head.contactNumber && <a href={`tel:${head.contactNumber}`} className="inline-flex items-center gap-1 rounded-full bg-surface2 px-3 py-1.5 hover:text-primary"><Phone aria-hidden="true" className="h-3 w-3" /> {head.contactNumber}</a>}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Officers */}
-          {others.length > 0 && (
-            <div>
-              <div className="mb-5 flex items-center gap-3">
-                <span className="h-px flex-1 bg-border" />
-                <h2 className="text-xs font-bold uppercase tracking-wider text-subtle">Council Officers</h2>
-                <span className="h-px flex-1 bg-border" />
-              </div>
-
-              <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                {others.map((o) => (
-                  <Card key={o._id} className="group transition hover:-translate-y-0.5 hover:shadow-lg">
-                    <CardContent className="flex flex-col items-center p-6 text-center">
-                      <div className="relative">
-                        <span className="absolute inset-0 -z-10 scale-110 rounded-full bg-primary/15 opacity-0 blur-md transition group-hover:opacity-100" />
-                        <Avatar name={`${o.firstName} ${o.lastName}`} src={o.photo} size="xl" className="h-20 w-20 ring-4 ring-surface2" />
-                      </div>
-                      <p className="mt-4 font-bold text-fg">{o.firstName} {o.lastName}</p>
-                      <Badge variant="primary" className="mt-1.5">{roleLabel(o.role)}</Badge>
-                      {o.position && <p className="mt-2 text-xs text-muted">{o.position}</p>}
-                      {(o.email || o.contactNumber) && (
-                        <div className="mt-4 w-full space-y-1.5 border-t border-border pt-4 text-xs text-subtle">
-                          {o.email && <p className="flex items-center justify-center gap-1.5"><Mail className="h-3.5 w-3.5 shrink-0" /> <span className="truncate">{o.email}</span></p>}
-                          {o.contactNumber && <p className="flex items-center justify-center gap-1.5"><Phone className="h-3.5 w-3.5 shrink-0" /> {o.contactNumber}</p>}
-                        </div>
-                      )}
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
-            </div>
+        <div className="flex flex-col items-center">
+          {head && <Level label="SK Chairperson" first><Person o={head} committees={committeesOf(head)} featured /></Level>}
+          {middle.length > 0 && <Level label="Secretary and Treasurer">{middle.map((o) => <Person key={o._id} o={o} committees={committeesOf(o)} />)}</Level>}
+          {members.length > 0 && <Level label="SK Members">{members.map((o) => <Person key={o._id} o={o} committees={committeesOf(o)} />)}</Level>}
+          {unheaded.length > 0 && (
+            <p className="mt-8 max-w-xl text-center text-xs text-subtle">
+              Committees without a head yet: {unheaded.join(', ')}.
+            </p>
           )}
         </div>
       )}

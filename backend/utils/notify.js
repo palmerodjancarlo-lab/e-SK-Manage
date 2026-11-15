@@ -30,4 +30,58 @@ const notifyResidencyChange = (user, verified, released = 0) => {
   return Promise.all([inApp, email])
 }
 
-module.exports = { notifyResidencyChange }
+// ── Events ─────────────────────────────────────────────────────────────────
+// Kabataan get an in-app notification when an event is posted, when its date, time or venue
+// changes, and (if they said they're going or volunteered) when it is cancelled.
+// In-app only: emailing every member for every event would run into Gmail's daily limit.
+const User = require('../models/User')
+const EVENTS_LINK = '/kabataan/events'
+const phWhen = (m) => {
+  const day = m.date ? new Date(m.date).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : ''
+  return [day, m.time].filter(Boolean).join(', ')
+}
+const placeOf = (m) => [m.venue, m.municipality].filter(Boolean).join(', ')
+const detailsOf = (m) => [phWhen(m), placeOf(m)].filter(Boolean).join(' · ')
+
+const sendTo = (userIds, doc) => {
+  const ids = [...new Set(userIds.map(String))]
+  if (!ids.length) return Promise.resolve()
+  return Notification.insertMany(ids.map((user) => ({ user, ...doc })), { ordered: false }).catch(log('event notification'))
+}
+const activeKabataan = async () => (await User.find({ role: 'kabataan', isActive: true }).select('_id').lean()).map((u) => u._id)
+
+const notifyEventPosted = async (meeting) => {
+  try {
+    await sendTo(await activeKabataan(), {
+      type: 'EVENT_POSTED', link: EVENTS_LINK,
+      title: `New ${String(meeting.type || 'event').toLowerCase()}: ${meeting.title}`,
+      message: detailsOf(meeting) || 'See Events for the details.',
+    })
+  } catch (e) { log('event notification')(e) }
+}
+
+// `changed` = which of date / time / venue changed (from the controller)
+const notifyEventChanged = async (meeting, changed) => {
+  try {
+    await sendTo(await activeKabataan(), {
+      type: 'EVENT_CHANGED', link: EVENTS_LINK,
+      title: `Changed: ${meeting.title}`,
+      message: `The ${changed.join(' and ')} changed. It is now ${detailsOf(meeting) || 'shown in Events'}.`,
+    })
+  } catch (e) { log('event notification')(e) }
+}
+
+// Only members who were coming (RSVP going / maybe) or volunteered are told it's cancelled
+const notifyEventCancelled = (meeting) => {
+  const ids = [
+    ...(meeting.rsvp || []).filter((r) => r.user && r.status !== 'notgoing').map((r) => r.user),
+    ...(meeting.volunteers || []).filter((v) => v.user).map((v) => v.user),
+  ]
+  return sendTo(ids, {
+    type: 'EVENT_CANCELLED', link: EVENTS_LINK,
+    title: `Cancelled: ${meeting.title}`,
+    message: `The SK cancelled this ${String(meeting.type || 'event').toLowerCase()}${phWhen(meeting) ? ` (${phWhen(meeting)})` : ''}.`,
+  })
+}
+
+module.exports = { notifyResidencyChange, notifyEventPosted, notifyEventChanged, notifyEventCancelled }

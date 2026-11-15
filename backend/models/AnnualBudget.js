@@ -27,4 +27,7 @@ annualBudgetSchema.virtual('totalAvailable').get(function () {
   return Math.round(((this.beginningBalance || 0) + (this.tenPercentShare || 0) + (this.otherReceipts || 0)) * 100) / 100
 })
 
+// Who created / last changed each record (stamped from the signed-in user)
+annualBudgetSchema.plugin(require('../utils/auditFields').auditFields)
+
 module.exports = mongoose.model('AnnualBudget', annualBudgetSchema)

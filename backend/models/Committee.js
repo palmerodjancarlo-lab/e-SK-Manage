@@ -11,4 +11,7 @@ const committeeSchema = new mongoose.Schema({
   updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
 }, { timestamps: true })
 
+// Who created / last changed each record (stamped from the signed-in user)
+committeeSchema.plugin(require('../utils/auditFields').auditFields)
+
 module.exports = mongoose.model('Committee', committeeSchema)

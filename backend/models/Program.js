@@ -104,4 +104,7 @@ programSchema.virtual('abyipTotal').get(function() {
   return sum || this.totalBudget || 0
 })
 
+// Who created / last changed each record (stamped from the signed-in user)
+programSchema.plugin(require('../utils/auditFields').auditFields)
+
 module.exports = mongoose.model('Program', programSchema)

@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import { Plus, Pencil, Trash2, QrCode, Users, Calendar, Power, HandHeart, MapPin, Clock, Star, CalendarClock, CheckCircle2, Radio, FileText, MessageSquare } from 'lucide-react';
 import MinutesModal from '../../components/events/MinutesModal';
 import AttendancePanel from '../../components/events/AttendancePanel';
+import OfficialCheckIn from '../../components/events/OfficialCheckIn';
 import FeedbackModal from '../../components/events/FeedbackModal';
 import api from '../../lib/api';
 import CriterionSelect from '../../components/points/CriterionSelect';
@@ -103,7 +104,7 @@ export default function Meetings() {
   return (
     <>
       <PageHeader title="Meetings & Events" description="Schedule council meetings and youth activities, then run QR check-in so kabataan earn points."
-        actions={<Button onClick={openNew}><Plus className="h-4 w-4" /> New event</Button>} />
+        actions={<><OfficialCheckIn /><Button onClick={openNew}><Plus className="h-4 w-4" /> New event</Button></>} />
 
       {isLoading ? <div className="flex justify-center py-16" role="status"><Spinner className="h-7 w-7 text-primary" /><span className="sr-only">Loading…</span></div>
         : meetings.length === 0 ? <EmptyState icon={Calendar} title="No meetings or events yet" description="Schedule a council meeting or a youth activity to get started." action={<Button onClick={openNew}><Plus className="h-4 w-4" /> New event</Button>} />

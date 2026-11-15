@@ -28,4 +28,7 @@ const SettingSchema = new mongoose.Schema({
   updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
 }, { timestamps: true })
 
+// Who created / last changed each record (stamped from the signed-in user)
+SettingSchema.plugin(require('../utils/auditFields').auditFields)
+
 module.exports = mongoose.model('Setting', SettingSchema)

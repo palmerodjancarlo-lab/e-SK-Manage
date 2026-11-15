@@ -17,7 +17,7 @@ const ROLES = [
   { value: 'sk_chairperson', label: 'SK Chairperson', note: 'Head of the council', single: true },
   { value: 'sk_secretary', label: 'SK Secretary', note: 'Records & minutes', single: true },
   { value: 'sk_treasurer', label: 'SK Treasurer', note: 'Handles finances', single: true },
-  { value: 'sk_kagawad', label: 'SK Kagawad', note: 'Council member', single: false },
+  { value: 'sk_kagawad', label: 'SK Member', note: 'Council member', single: false },
 ];
 const ROLE_LABEL = Object.fromEntries(ROLES.map((r) => [r.value, r.label]));
 
@@ -88,7 +88,7 @@ async function parsePdf(file) {
 }
 function downloadTemplate() {
   const headers = ['First Name', 'Last Name', 'Email', 'Position', 'Contact Number', 'Address'];
-  const example = ['Juan', 'Dela Cruz', 'juan@email.com', 'SK Kagawad', '09171234567', 'Purok 1, Tawiran'];
+  const example = ['Juan', 'Dela Cruz', 'juan@email.com', 'SK Member', '09171234567', 'Barangay Tawiran'];
   const csv = [headers.join(','), example.join(',')].join('\n');
   const blob = new Blob([csv], { type: 'text/csv' });
   const url = URL.createObjectURL(blob);
@@ -373,7 +373,7 @@ function SingleCreate() {
             </div>
           </div>
 
-          <div><label className={labelCls}>Address <span className="font-normal text-subtle">(optional)</span></label><input className={inputCls} value={form.address} onChange={set('address')} placeholder="Purok / Sitio, Barangay Tawiran" /></div>
+          <div><label className={labelCls}>Address <span className="font-normal text-subtle">(optional)</span></label><input className={inputCls} value={form.address} onChange={set('address')} placeholder="Sitio, Barangay Tawiran" /></div>
 
           <div className="flex items-start gap-2 rounded-xl bg-info/8 p-3 text-xs text-muted">
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-info" />

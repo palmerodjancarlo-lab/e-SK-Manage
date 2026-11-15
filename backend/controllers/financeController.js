@@ -75,6 +75,7 @@ const getBalance = async () => {
 const getFunds = async (req, res) => {
   try {
     const funds = await Fund.find()
+      .populate('createdBy updatedBy', 'firstName lastName') // who created / last changed it
       .populate('recordedBy', 'firstName lastName role')
       .populate('voidedBy', 'firstName lastName role')
       .populate('program', 'title')
@@ -228,6 +229,7 @@ const getExpenses = async (req, res) => {
     if (program) filter.program = program
 
     const expenses = await Expense.find(filter)
+      .populate('createdBy updatedBy', 'firstName lastName') // who created / last changed it
       .populate('recordedBy', 'firstName lastName role')
       .populate('approvedBy', 'firstName lastName role')
       .populate('rejectedBy', 'firstName lastName role')

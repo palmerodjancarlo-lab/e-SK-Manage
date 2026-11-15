@@ -23,7 +23,7 @@ const LABELS = {
   sk_chairperson: 'SK Chairperson',
   sk_secretary: 'SK Secretary',
   sk_treasurer: 'SK Treasurer',
-  sk_kagawad: 'SK Kagawad',
+  sk_kagawad: 'SK Member', // called SK Kagawad before; the SK uses "SK Member"
   kabataan: 'Kabataan',
 };
 

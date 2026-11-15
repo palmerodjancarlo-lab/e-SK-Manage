@@ -40,7 +40,7 @@ const standingsHtml = ({ year, standings, levels }) => {
   return `<div style="font-family:Arial,sans-serif;font-size:11px;color:#111;">
     ${letterhead(`KK MEMBER RECOGNITION — ${year}`)}
     <p style="text-align:center;margin:-4px 0 10px;">Aktibong Kabataan: KK Member Incentive and Reward Program · January 1 – December 31, ${year}</p>
-    <table style="border-collapse:collapse;width:100%;"><thead><tr>${th('No.', 'center')}${th('Name')}${th('Purok')}${th('Points', 'right')}${th('KK Assembly', 'center')}${th('Classification')}${th('Signature')}</tr></thead>
+    <table style="border-collapse:collapse;width:100%;"><thead><tr>${th('No.', 'center')}${th('Name')}${th('Sitio')}${th('Points', 'right')}${th('KK Assembly', 'center')}${th('Classification')}${th('Signature')}</tr></thead>
     <tbody>${rows || `<tr><td colspan="7" style="${B}">No members.</td></tr>`}</tbody></table>
     <p style="margin:10px 0 4px;">A KK member must attend at least one official KK Assembly during the year to qualify for any recognition.</p>
     <table style="border-collapse:collapse;margin-bottom:6px;"><thead><tr>${th('Classification')}${th('Points', 'center')}${th('Recognition')}</tr></thead><tbody>${key}</tbody></table>

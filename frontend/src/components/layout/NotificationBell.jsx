@@ -5,13 +5,16 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { Bell, BellOff, ShieldCheck, ShieldAlert, Info, CheckCheck } from 'lucide-react';
+import { Bell, BellOff, ShieldCheck, ShieldAlert, Info, CheckCheck, CalendarPlus, CalendarClock, CalendarX } from 'lucide-react';
 import api from '../../lib/api';
 import { cn, timeAgo } from '../../lib/utils';
 
 const TYPE_ICON = {
   RESIDENCY_VERIFIED: { icon: ShieldCheck, tone: 'bg-success/10 text-success' },
   RESIDENCY_UNVERIFIED: { icon: ShieldAlert, tone: 'bg-warning/10 text-warning' },
+  EVENT_POSTED: { icon: CalendarPlus, tone: 'bg-primary/10 text-primary' },
+  EVENT_CHANGED: { icon: CalendarClock, tone: 'bg-warning/10 text-warning' },
+  EVENT_CANCELLED: { icon: CalendarX, tone: 'bg-danger/10 text-danger' },
 };
 
 export default function NotificationBell() {

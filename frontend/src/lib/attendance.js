@@ -53,33 +53,55 @@ const eventInfo = (m) => [
 ].filter(Boolean);
 const pointsNote = (a) => (a.verified ? 'Credited' : 'Held — not yet verified');
 
-export function downloadEventAttendanceXlsx({ meeting, attendees }) {
+// SK officials and kabataan are listed separately, each numbered on its own
+const presentLine = (attendees, officials = []) => `Kabataan present: ${attendees.length} · SK officials present: ${officials.length}`;
+
+export function downloadEventAttendanceXlsx({ meeting, attendees, officials = [] }) {
   writeSheet(`Attendance_${safe(meeting.title)}_${fmtShort(meeting.date).replace(/[ ,]+/g, '-')}.xlsx`, {
     title: 'ATTENDANCE SHEET',
-    info: [...eventInfo(meeting), `Total present: ${attendees.length}`],
-    head: ['No.', 'Name', 'Purok', 'Sex', 'Age', 'Time in', 'Recorded by', 'Points'],
-    rows: attendees.map((a, i) => [i + 1, a.name, a.purok, sexShort(a.sex), a.age ?? '', fmtTime(a.checkedInAt), a.method === 'manual' ? 'Marked by officer' : 'QR scan', pointsNote(a)]),
+    info: [...eventInfo(meeting), presentLine(attendees, officials)],
+    head: ['No.', 'Name', 'Sitio', 'Sex', 'Age', 'Time in', 'Recorded by', 'Points'],
+    rows: [
+      ['KABATAAN'],
+      ...attendees.map((a, i) => [i + 1, a.name, a.purok, sexShort(a.sex), a.age ?? '', fmtTime(a.checkedInAt), a.method === 'manual' ? 'Marked by officer' : 'QR scan', pointsNote(a)]),
+      [],
+      ['SK OFFICIALS'],
+      ['No.', 'Name', 'Position', 'Sex', 'Age', 'Time in', 'Recorded by'],
+      ...officials.map((a, i) => [i + 1, a.name, a.position, sexShort(a.sex), a.age ?? '', fmtTime(a.checkedInAt), a.method === 'manual' ? 'Marked by officer' : 'QR scan']),
+    ],
     foot: [['Prepared by: ______________________  (SK Secretary)'], ['Noted by: ______________________  (SK Chairperson)']],
     widths: [5, 30, 12, 6, 6, 10, 18, 22],
   });
 }
 
-export function printEventAttendance({ meeting, attendees }) {
-  const rows = attendees.map((a, i) => [i + 1, a.name, a.purok, sexShort(a.sex), a.age ?? '', fmtTime(a.checkedInAt), '']);
-  return printHtml(`Attendance – ${meeting.title}`, sheetHtml('ATTENDANCE SHEET', [...eventInfo(meeting), `Total present: ${attendees.length}`],
-    table(['No.', 'Name', 'Purok', 'Sex', 'Age', 'Time in', 'Signature'], rows, ['5%', '33%', '13%', '6%', '6%', '11%', '26%']) + signatures()), { portrait: true });
+const section = (title) => `<h3 style="font-size:12px;margin:16px 0 0;">${escHtml(title)}</h3>`;
+
+export function printEventAttendance({ meeting, attendees, officials = [] }) {
+  const kab = attendees.map((a, i) => [i + 1, a.name, a.purok, sexShort(a.sex), a.age ?? '', fmtTime(a.checkedInAt), '']);
+  const off = officials.map((a, i) => [i + 1, a.name, a.position, sexShort(a.sex), a.age ?? '', fmtTime(a.checkedInAt), '']);
+  return printHtml(`Attendance – ${meeting.title}`, sheetHtml('ATTENDANCE SHEET', [...eventInfo(meeting), presentLine(attendees, officials)],
+    section(`Kabataan (${attendees.length})`)
+    + table(['No.', 'Name', 'Sitio', 'Sex', 'Age', 'Time in', 'Signature'], kab, ['5%', '33%', '13%', '6%', '6%', '11%', '26%'])
+    + section(`SK Officials (${officials.length})`)
+    + table(['No.', 'Name', 'Position', 'Sex', 'Age', 'Time in', 'Signature'], off, ['5%', '33%', '13%', '6%', '6%', '11%', '26%'])
+    + signatures()), { portrait: true });
 }
 
 /* ───────── Blank sign-in sheet (before the event) ───────── */
-export function printSignInSheet({ meeting, rsvps }) {
+export function printSignInSheet({ meeting, rsvps, council = [] }) {
   const blanks = Math.max(10, 25 - rsvps.length);
   const rows = [
-    ...rsvps.map((r, i) => [i + 1, r.name, r.purok, r.age ?? '', '']),
-    ...Array.from({ length: blanks }, (_, i) => [rsvps.length + i + 1, '', '', '', '']),
+    ...rsvps.map((r, i) => [i + 1, r.name, r.purok, sexShort(r.sex), r.age ?? '', '']),
+    ...Array.from({ length: blanks }, (_, i) => [rsvps.length + i + 1, '', '', '', '', '']),
   ];
+  // The council's own part: every official listed, to sign when present
+  const officialRows = council.map((o, i) => [i + 1, o.name, o.position, sexShort(o.sex), o.age ?? '', '']);
   return printHtml(`Sign-in sheet – ${meeting.title}`, sheetHtml('ATTENDANCE / SIGN-IN SHEET', eventInfo(meeting),
-    `<p style="margin:8px 0 0;font-size:11px;color:#444;">Members who said they're going are listed first. Walk-ins: write your name, purok and age, then sign.</p>`
-    + table(['No.', 'Name', 'Purok', 'Age', 'Signature'], rows, ['6%', '40%', '16%', '8%', '30%']) + signatures()), { portrait: true });
+    section('Kabataan')
+    + `<p style="margin:4px 0 0;font-size:11px;color:#444;">Members who said they're going are listed first. Walk-ins: write your name, sitio, sex (M/F) and age, then sign.</p>`
+    + table(['No.', 'Name', 'Sitio', 'Sex', 'Age', 'Signature'], rows, ['6%', '37%', '15%', '7%', '7%', '28%'])
+    + (officialRows.length ? section('SK Officials') + table(['No.', 'Name', 'Position', 'Sex', 'Age', 'Signature'], officialRows, ['6%', '37%', '15%', '7%', '7%', '28%']) : '')
+    + signatures()), { portrait: true });
 }
 
 /* ───────── Activity attendance (days attended) ───────── */
@@ -106,7 +128,7 @@ export function downloadActivityAttendanceXlsx({ activity, attendance, totalDays
   writeSheet(`Attendance_${safe(activity.title)}.xlsx`, {
     title: 'ACTIVITY ATTENDANCE',
     info: [...activityInfo(activity, totalDays), `Total attendees: ${rows.length}`],
-    head: ['No.', 'Name', 'Purok', 'Sex', 'Age', 'Days attended', 'Points', 'Points status'],
+    head: ['No.', 'Name', 'Sitio', 'Sex', 'Age', 'Days attended', 'Points', 'Points status'],
     rows: rows.map((r, i) => [i + 1, r.name, r.purok, sexShort(r.sex), r.age, `${r.days}/${totalDays}`, r.points, pointsNote(r)]),
     foot: [['Prepared by: ______________________  (SK Secretary)'], ['Noted by: ______________________  (SK Chairperson)']],
     widths: [5, 30, 12, 6, 6, 14, 8, 22],
@@ -116,7 +138,7 @@ export function downloadActivityAttendanceXlsx({ activity, attendance, totalDays
 export function printActivityAttendance({ activity, attendance, totalDays }) {
   const rows = activityRows(attendance, activity.startDate).map((r, i) => [i + 1, r.name, r.purok, sexShort(r.sex), r.age, `${r.days}/${totalDays}`, '']);
   return printHtml(`Attendance – ${activity.title}`, sheetHtml('ACTIVITY ATTENDANCE', [...activityInfo(activity, totalDays), `Total attendees: ${rows.length}`],
-    table(['No.', 'Name', 'Purok', 'Sex', 'Age', 'Days', 'Signature'], rows, ['5%', '33%', '13%', '6%', '6%', '9%', '28%']) + signatures()), { portrait: true });
+    table(['No.', 'Name', 'Sitio', 'Sex', 'Age', 'Days', 'Signature'], rows, ['5%', '33%', '13%', '6%', '6%', '9%', '28%']) + signatures()), { portrait: true });
 }
 
 /* ───────── Attendance summary (period) ───────── */
@@ -124,29 +146,36 @@ const countLine = (events, members) => `${events.length} event${events.length ==
 const periodLine = (from, to) => `Period: ${fmtShort(from)} – ${fmtShort(to)}`;
 const eventLabel = (e) => `${fmtShort(e.date)} · ${e.title}`;
 
-export function downloadSummaryXlsx({ from, to, events, members }) {
-  const head = ['No.', 'Name', 'Purok', 'Sex', 'Age', 'Verified', ...events.map(eventLabel), 'Total'];
+export function downloadSummaryXlsx({ from, to, events, members, officials = [] }) {
+  const head = ['No.', 'Name', 'Sitio', 'Sex', 'Age', 'Verified', ...events.map(eventLabel), 'Total'];
   const rows = members.map((m, i) => [
     i + 1, m.name, m.purok, sexShort(m.sex), m.age ?? '', m.verified ? 'Yes' : 'No',
     ...events.map((e) => (m.attended.includes(e._id) ? '✓' : '')), m.attended.length,
   ]);
-  const totals = ['', 'Total present', '', '', '', '', ...events.map((e) => e.count), ''];
+  const totals = ['', 'Kabataan present', '', '', '', '', ...events.map((e) => e.count), ''];
+  const offRows = officials.map((m, i) => [i + 1, m.name, m.position, sexShort(m.sex), m.age ?? '', '', ...events.map((e) => (m.attended.includes(e._id) ? '✓' : '')), m.attended.length]);
+  const offTotals = ['', 'SK officials present', '', '', '', '', ...events.map((e) => e.officials || 0), ''];
   writeSheet(`Attendance_summary_${fmtShort(from).replace(/[ ,]+/g, '-')}_to_${fmtShort(to).replace(/[ ,]+/g, '-')}.xlsx`, {
     title: 'ATTENDANCE SUMMARY',
     info: [periodLine(from, to), countLine(events, members)],
-    head, rows: [...rows, totals],
+    head, rows: [['KABATAAN'], ...rows, totals, [], ['SK OFFICIALS'], ...offRows, offTotals],
     foot: [['Prepared by: ______________________  (SK Secretary)'], ['Noted by: ______________________  (SK Chairperson)']],
     widths: [5, 28, 10, 5, 5, 8, ...events.map(() => 14), 7],
   });
 }
 
-export function printSummary({ from, to, events, members }) {
-  const eventsTable = table(['Date', 'Event / activity', 'Kind', 'Present'],
-    events.map((e) => [fmtShort(e.date), e.title, e.kind === 'activity' ? 'Activity' : (e.type || 'Event'), e.count]), ['16%', '54%', '18%', '12%']);
+export function printSummary({ from, to, events, members, officials = [] }) {
+  const eventsTable = table(['Date', 'Event / activity', 'Kind', 'Kabataan', 'SK officials'],
+    events.map((e) => [fmtShort(e.date), e.title, e.kind === 'activity' ? 'Activity' : (e.type || 'Event'), e.count, e.officials || 0]), ['15%', '45%', '16%', '12%', '12%']);
   const byId = Object.fromEntries(events.map((e) => [e._id, e]));
-  const membersTable = table(['No.', 'Name', 'Purok', 'Attended', 'Events attended'],
+  const membersTable = table(['No.', 'Name', 'Sitio', 'Attended', 'Events attended'],
     members.map((m, i) => [i + 1, m.name, m.purok, m.attended.length, m.attended.map((id) => byId[id]?.title).filter(Boolean).join('; ')]),
     ['5%', '27%', '11%', '9%', '48%']);
   return printHtml('Attendance summary', sheetHtml('ATTENDANCE SUMMARY', [periodLine(from, to), countLine(events, members)],
-    `<h3 style="font-size:12px;margin:16px 0 0;">Events and activities</h3>${eventsTable}<h3 style="font-size:12px;margin:16px 0 0;">Members</h3>${membersTable}${signatures()}`), { portrait: true });
+    `<h3 style="font-size:12px;margin:16px 0 0;">Events and activities</h3>${eventsTable}<h3 style="font-size:12px;margin:16px 0 0;">Kabataan (${members.length})</h3>${membersTable}`
+    + `<h3 style="font-size:12px;margin:16px 0 0;">SK Officials (${officials.length})</h3>`
+    + table(['No.', 'Name', 'Position', 'Attended', 'Events attended'],
+      officials.map((m, i) => [i + 1, m.name, m.position, m.attended.length, m.attended.map((id) => byId[id]?.title).filter(Boolean).join('; ')]),
+      ['5%', '27%', '14%', '9%', '45%'])
+    + signatures()), { portrait: true });
 }

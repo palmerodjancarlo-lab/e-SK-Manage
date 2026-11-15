@@ -15,6 +15,7 @@ import useTableData from '../../lib/useTableData';
 import { roleLabel, HEAD_ROLES, ROLES } from '../../lib/roles';
 import { hasSubmittedId } from '../../lib/residency';
 import IdDocumentViewer from '../../components/account/IdDocumentViewer';
+import RecordStamp from '../../components/ui/RecordStamp';
 
 const TABS = [
   { key: 'all', label: 'All', test: () => true },
@@ -226,11 +227,12 @@ export default function Members() {
               <Detail label="Sex" value={selected.sex || '—'} />
               <Detail label="Age" value={ageOf(selected) ?? '—'} />
               <Detail label="Civil status" value={selected.civilStatus || '—'} />
-              <Detail label="Purok" value={selected.purok || '—'} />
+              <Detail label="Sitio" value={selected.purok || '—'} />
               <Detail label="Contact" value={selected.contactNumber || '—'} />
               <Detail label="PWD" value={selected.isPWD ? 'Yes' : 'No'} />
               <Detail label="Address" value={selected.address || '—'} className="col-span-2 sm:col-span-3" />
             </div>
+            <RecordStamp record={selected} className="-mt-3" />
 
             {/* Residency verification (kabataan only) */}
             {selected.role === 'kabataan' && (

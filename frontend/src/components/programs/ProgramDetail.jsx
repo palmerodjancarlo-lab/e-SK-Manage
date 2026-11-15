@@ -12,6 +12,7 @@ import { cn } from '../../lib/utils';
 import { STATUS_DOT, statusLabel, stageOf, STAGE_FLOW } from '../../lib/programs';
 import { useBudgetRef } from '../../lib/budget';
 import StageTrack from './StageTrack';
+import RecordStamp from '../ui/RecordStamp';
 import { Modal, Button, Textarea, Input, Select, IconButton, Badge } from '../ui';
 import ProjectsPanel from './ProjectsPanel';
 import PhotosPanel from './PhotosPanel';
@@ -37,6 +38,7 @@ export default function ProgramDetail({ program: p, canManage, canContribute = c
           {p.showToKabataan === false && <Badge variant="default"><EyeOff className="h-3 w-3" /> Hidden from kabataan</Badge>}
         </div>
         <StageTrack status={p.status} />
+        <RecordStamp record={p} />
 
         <div className="flex items-start gap-3 rounded-xl bg-surface2/60 p-3">
           <Users aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-primary" />

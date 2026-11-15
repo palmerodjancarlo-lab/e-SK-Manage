@@ -20,4 +20,7 @@ const pointsSchema = new mongoose.Schema({
   checkedInAt:  { type:Date, default:Date.now },
 }, { timestamps:true })
 
+// Who created / last changed each record (stamped from the signed-in user)
+pointsSchema.plugin(require('../utils/auditFields').auditFields)
+
 module.exports = mongoose.model('Points', pointsSchema)

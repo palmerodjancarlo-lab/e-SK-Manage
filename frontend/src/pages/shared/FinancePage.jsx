@@ -29,6 +29,7 @@ import { uploadProof } from '../../lib/scanDocument';
 import DocumentScanner from '../../components/finance/DocumentScanner';
 import PpaPicker from '../../components/finance/PpaPicker';
 import { EMPTY_PPA } from '../../lib/finance';
+import RecordStamp from '../../components/ui/RecordStamp';
 import { AnnualBudgetSummary } from '../../components/finance/AnnualBudgetPanel';
 import ObjectSelect from '../../components/finance/ObjectSelect';
 import { useBudgetRef, accountOf, accountLabel, CLASS_SHORT } from '../../lib/budget';
@@ -143,7 +144,11 @@ export default function FinancePage() {
                       </div>
                     </TD>
                     <TD label="Amount" className="text-right font-bold tabular-nums text-success">{peso(f.amount)}</TD>
-                    <TD label="Recorded by" className="text-sm">{f.recordedBy?.firstName} {f.recordedBy?.lastName}</TD>
+                    <TD label="Recorded by" className="text-sm">{f.recordedBy?.firstName} {f.recordedBy?.lastName}
+                      {f.updatedBy?.firstName && f.updatedAt && new Date(f.updatedAt) - new Date(f.createdAt) > 1000 && (
+                        <span className="block text-xs text-subtle">Last changed by {f.updatedBy.firstName} {f.updatedBy.lastName}</span>
+                      )}
+                    </TD>
                     {canRecordFund && (
                       <TD className="text-right">
                         {!f.isVoided && (
@@ -339,6 +344,7 @@ function ExpenseDetail({ expense: e, onClose }) {
           <div className="col-span-2"><dt className="text-xs text-subtle">PPA</dt><dd className="font-medium text-fg">{e.program?.title ? [e.program.title, e.project?.title, e.activity?.title].filter(Boolean).join(' › ') : <span className="text-warning">Not charged to a PPA</span>}</dd></div>
           <ObjectRow code={e.objectCode} />
         </dl>
+        <RecordStamp record={e} />
         {e.items?.length > 0 ? (
           <div>
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-subtle">Breakdown</p>
