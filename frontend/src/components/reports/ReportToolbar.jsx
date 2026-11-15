@@ -1,4 +1,4 @@
-// Header + actions shared by the ABYIP, CBYDP and Financial report pages.
+// Header + actions shared by the Annual Budget, ABYIP and CBYDP pages.
 // Guards unsaved edits: refreshing from records or switching the period asks first.
 import { useState } from 'react';
 import { Link } from 'react-router-dom';

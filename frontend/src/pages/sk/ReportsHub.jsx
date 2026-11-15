@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { FileSpreadsheet, FileText, BarChart3, Trash2, ScrollText, ChevronRight, FolderOpen } from 'lucide-react';
+import { FileSpreadsheet, FileText, Trash2, ScrollText, ChevronRight, FolderOpen, Landmark } from 'lucide-react';
 import api from '../../lib/api';
 import {
   PageHeader, Spinner, Badge, Button, EmptyState, Modal, IconButton,
@@ -15,12 +15,15 @@ import { isHead } from '../../lib/roles';
 import { REPORT_STATUS_LABEL, REPORT_STATUS_TONE, REPORT_TYPE_LABEL, reportTitle } from '../../lib/reports';
 
 const fmt = (d) => (d ? new Date(d).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }) : '—');
-const routeFor = (type) => (type === 'cbydp' ? 'cbydp' : type === 'accomplishment' ? 'financial' : 'abyip');
+const routeFor = (type) => ({ cbydp: 'cbydp', annual_budget: 'annual-budget' }[type] || 'abyip');
+// Financial reports (stored type 'accomplishment') were replaced by the Annual Budget document.
+// Ones saved before stay listed for the record and can be deleted, but no longer open.
+const RETIRED = ['accomplishment'];
 
 const KINDS = [
+  { to: 'annual-budget', title: 'Annual Budget', icon: Landmark, text: 'The SK Annual Budget in its official four-part form (portrait), from the year’s Annual Budget and PPAs.' },
   { to: 'abyip', title: 'ABYIP', icon: FileSpreadsheet, text: 'Annual Barangay Youth Investment Program — the yearly plan built from your PPAs and funds.' },
   { to: 'cbydp', title: 'CBYDP', icon: FileText, text: '3-year Comprehensive Barangay Youth Development Plan, grouped by Center of Participation.' },
-  { to: 'financial', title: 'Financial report', icon: BarChart3, text: 'Receipts, disbursements and balance for the year, with spending per PPA — from the money records.' },
 ];
 
 export default function ReportsHub() {
@@ -43,7 +46,7 @@ export default function ReportsHub() {
 
   return (
     <>
-      <PageHeader title="Plans & Reports" description="Prepare the SK’s official documents — ABYIP, CBYDP and financial reports — then print or export them." />
+      <PageHeader title="Plans & Reports" description="Prepare the SK’s official documents — Annual Budget, ABYIP and CBYDP — then print or export them." />
 
       <div className="grid gap-4 md:grid-cols-3">
         {KINDS.map((k) => {
@@ -76,18 +79,22 @@ export default function ReportsHub() {
                 {reports.map((r) => (
                   <TR key={r._id}>
                     <TD label="Report">
-                      <Link to={`${base}/reports/${routeFor(r.type)}?id=${r._id}`} className="font-semibold text-fg hover:text-primary hover:underline">{reportTitle(r)}</Link>
-                      <span className="block text-xs text-subtle">{REPORT_TYPE_LABEL[r.type] || r.type}</span>
+                      {RETIRED.includes(r.type)
+                        ? <span className="font-semibold text-fg">{reportTitle(r)}</span>
+                        : <Link to={`${base}/reports/${routeFor(r.type)}?id=${r._id}`} className="font-semibold text-fg hover:text-primary hover:underline">{reportTitle(r)}</Link>}
+                      <span className="block text-xs text-subtle">{REPORT_TYPE_LABEL[r.type] || r.type}{RETIRED.includes(r.type) && ' · no longer used, replaced by the Annual Budget'}</span>
                     </TD>
                     <TD label="Status"><Badge variant={REPORT_STATUS_TONE[r.status] || 'default'}>{REPORT_STATUS_LABEL[r.status] || r.status}</Badge></TD>
                     <TD label="Prepared by" className="text-muted">{r.generatedBy ? `${r.generatedBy.firstName} ${r.generatedBy.lastName}` : '—'}</TD>
                     <TD label="Last updated" className="whitespace-nowrap text-muted">{fmt(r.updatedAt || r.createdAt)}</TD>
                     <TD className="text-right">
                       <div className="flex justify-end gap-1">
-                        <Link to={`${base}/reports/${routeFor(r.type)}?id=${r._id}`}
-                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-primary hover:bg-primary/5">
-                          <FolderOpen aria-hidden="true" className="h-4 w-4" /> Open
-                        </Link>
+                        {!RETIRED.includes(r.type) && (
+                          <Link to={`${base}/reports/${routeFor(r.type)}?id=${r._id}`}
+                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold text-primary hover:bg-primary/5">
+                            <FolderOpen aria-hidden="true" className="h-4 w-4" /> Open
+                          </Link>
+                        )}
                         {canDelete && <IconButton icon={Trash2} tone="danger" label={`Delete “${reportTitle(r)}”`} onClick={() => setDel(r)} />}
                       </div>
                     </TD>

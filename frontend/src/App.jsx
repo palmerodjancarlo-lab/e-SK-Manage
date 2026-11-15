@@ -34,8 +34,8 @@ import SKRewards from './pages/sk/Rewards';
 import SKAnnouncements from './pages/sk/Announcements';
 import SKMeetings from './pages/sk/Meetings';
 import AbyipReport from './pages/sk/AbyipReport';
+import AnnualBudgetReport from './pages/sk/AnnualBudgetReport';
 import CbydpReport from './pages/sk/CbydpReport';
-import FinancialReport from './pages/sk/FinancialReport';
 import ReportsHub from './pages/sk/ReportsHub';
 import AttendanceSummary from './pages/shared/AttendanceSummary';
 import SKSettings from './pages/sk/Settings';
@@ -85,9 +85,11 @@ export default function App() {
         <Route path="budget" element={<BudgetBreakdown />} />
         <Route path="reports" element={<ReportsHub />} />
         <Route path="reports/abyip" element={<AbyipReport />} />
+        <Route path="reports/annual-budget" element={<AnnualBudgetReport />} />
         <Route path="reports/cbydp" element={<CbydpReport />} />
-        <Route path="reports/financial" element={<FinancialReport />} />
-        <Route path="reports/accomplishment" element={<FinancialReport />} /> {/* old address — renamed to Financial report */}
+        {/* The Financial report was replaced by the Annual Budget document */}
+        <Route path="reports/financial" element={<Navigate to="/admin/reports/annual-budget" replace />} />
+        <Route path="reports/accomplishment" element={<Navigate to="/admin/reports/annual-budget" replace />} />
       </Route>
 
       {/* SK Officers */}
@@ -104,9 +106,11 @@ export default function App() {
         <Route path="members" element={<SKMembers />} />
         <Route path="reports" element={<ReportsHub />} />
         <Route path="reports/abyip" element={<AbyipReport />} />
+        <Route path="reports/annual-budget" element={<AnnualBudgetReport />} />
         <Route path="reports/cbydp" element={<CbydpReport />} />
-        <Route path="reports/financial" element={<FinancialReport />} />
-        <Route path="reports/accomplishment" element={<FinancialReport />} /> {/* old address — renamed to Financial report */}
+        {/* The Financial report was replaced by the Annual Budget document */}
+        <Route path="reports/financial" element={<Navigate to="/sk/reports/annual-budget" replace />} />
+        <Route path="reports/accomplishment" element={<Navigate to="/sk/reports/annual-budget" replace />} />
         <Route path="settings" element={<SKSettings />} />
       </Route>
 

@@ -4,7 +4,8 @@
 // cspell:words kabataan kagawad Tawiran
 import { Fragment, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronLeft, FolderKanban, ClipboardList, Layers, AlertTriangle } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
+import { ChevronLeft, FolderKanban, ClipboardList, Layers, AlertTriangle, Printer } from 'lucide-react';
 import api from '../../lib/api';
 import { Card, CardContent, Spinner, EmptyState, PageHeader } from '../../components/ui';
 import AnnualBudgetPanel from '../../components/finance/AnnualBudgetPanel';
@@ -196,10 +197,17 @@ export default function BudgetBreakdown() {
   const [openId, setOpenId] = useState(null);
   const [year, setYear] = useState(CUR);
   const canEdit = isHead(user?.role) || user?.role === ROLES.TREASURER;
+  const base = useLocation().pathname.startsWith('/admin') ? '/admin' : '/sk';
 
   return (
     <div className="space-y-6">
       <PageHeader className="mb-0" title="Annual Budget"
+        actions={canEdit ? (
+          <Link to={`${base}/reports/annual-budget?year=${year}`}
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-border bg-surface px-4 text-sm font-semibold text-fg transition-colors hover:border-primary/40 hover:text-primary">
+            <Printer aria-hidden="true" className="h-4 w-4" /> Print the Annual Budget
+          </Link>
+        ) : null}
         description="The year’s plan: the funds available, each PPA’s appropriation by class (PS, MOOE, CO), and what has been spent from it. Money received and spent day to day is in Funds & Expenses." />
       {openId ? <Detail id={openId} onBack={() => setOpenId(null)} /> : (
         <>

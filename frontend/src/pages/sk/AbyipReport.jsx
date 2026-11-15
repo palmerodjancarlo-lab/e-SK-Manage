@@ -65,6 +65,7 @@ export default function AbyipReport() {
         setDirty(false);
         if (saved) {
           setDoc({
+            fromAnnualBudget: !!saved.fromAnnualBudget,
             fiscalYear: saved.fiscalYear || r.data.report.fiscalYear || y,
             fundingHeader: saved.fundingHeader || { beginningBalance: '', tenPercentGF: 0, fundRaising: 0 },
             areas: (saved.areas && saved.areas.length) ? saved.areas : [{ area: 'General Administrative Program', rows: [] }],
@@ -76,6 +77,7 @@ export default function AbyipReport() {
       const { data } = await api.get('/finance/reports/abyip/prefill', { params: { year: y } });
       setDirty(false);
       setDoc({
+        fromAnnualBudget: !!data.fromAnnualBudget,
         fiscalYear: data.fiscalYear,
         fundingHeader: data.fundingHeader || { beginningBalance: '', tenPercentGF: 0, fundRaising: 0 },
         areas: (data.areas && data.areas.length) ? data.areas : [{ area: 'General Administrative Program', rows: [] }],
@@ -106,6 +108,7 @@ export default function AbyipReport() {
   }, { mooe: 0, ps: 0, co: 0 });
   const grandTotal = colTotals.mooe + colTotals.ps + colTotals.co;
   const totalAvailable = n(doc.fundingHeader.beginningBalance) + n(doc.fundingHeader.tenPercentGF) + n(doc.fundingHeader.fundRaising);
+  const endingBalance = totalAvailable - grandTotal;
 
   const save = async (nextStatus) => {
     setSaving(true);
@@ -117,7 +120,7 @@ export default function AbyipReport() {
         periodStart: `${doc.fiscalYear}-01-01`,
         periodEnd: `${doc.fiscalYear}-12-31`,
         data: { ...doc, fundingHeader: { ...doc.fundingHeader, totalAvailable } },
-        summary: { grandTotal, totalAvailable, colTotals },
+        summary: { grandTotal, totalAvailable, totalExpenditure: grandTotal, endingBalance, colTotals },
         status: nextStatus,
       });
       setSavedId(id); setStatus(nextStatus); setDirty(false);
@@ -137,7 +140,8 @@ export default function AbyipReport() {
       return areaRow + rows;
     }).join('');
 
-    const totalsRow = `<tr><td colspan="6" style="border:1px solid #333;padding:4px 6px;text-align:right;font-weight:bold;">GRAND TOTAL</td><td style="border:1px solid #333;padding:4px;text-align:right;font-weight:bold;">${money(colTotals.mooe)}</td><td style="border:1px solid #333;padding:4px;text-align:right;font-weight:bold;">${money(colTotals.ps)}</td><td style="border:1px solid #333;padding:4px;text-align:right;font-weight:bold;">${money(colTotals.co)}</td><td style="border:1px solid #333;padding:4px;text-align:right;font-weight:bold;">₱ ${money(grandTotal)}</td><td style="border:1px solid #333;"></td></tr>`;
+    const totalsRow = `<tr><td colspan="6" style="border:1px solid #333;padding:4px 6px;text-align:right;font-weight:bold;">TOTAL EXPENDITURE PROGRAM</td><td style="border:1px solid #333;padding:4px;text-align:right;font-weight:bold;">${money(colTotals.mooe)}</td><td style="border:1px solid #333;padding:4px;text-align:right;font-weight:bold;">${money(colTotals.ps)}</td><td style="border:1px solid #333;padding:4px;text-align:right;font-weight:bold;">${money(colTotals.co)}</td><td style="border:1px solid #333;padding:4px;text-align:right;font-weight:bold;">₱ ${money(grandTotal)}</td><td style="border:1px solid #333;"></td></tr>`;
+    const endRow = `<tr><td colspan="9" style="border:1px solid #333;padding:4px 6px;text-align:right;font-weight:bold;">ENDING BALANCE (Total Estimated Funds Available less Total Expenditure Program)</td><td style="border:1px solid #333;padding:4px;text-align:right;font-weight:bold;">₱ ${money(endingBalance)}</td><td style="border:1px solid #333;"></td></tr>`;
     const th = (t) => `<th style="border:1px solid #333;padding:4px;background:#c0392b;color:#fff;">${t}</th>`;
     const s = doc.signatories;
 
@@ -146,12 +150,12 @@ export default function AbyipReport() {
       <table style="border-collapse:collapse;margin-bottom:8px;">
         <tr><td style="border:1px solid #333;padding:3px 6px;">Beginning Balance from Year ${doc.fiscalYear - 1}</td><td style="border:1px solid #333;padding:3px 6px;text-align:right;">${isBlank(doc.fundingHeader.beginningBalance) ? '' : money(doc.fundingHeader.beginningBalance)}</td></tr>
         <tr><td style="border:1px solid #333;padding:3px 6px;">10% of the Barangay General Fund of ${doc.fiscalYear}</td><td style="border:1px solid #333;padding:3px 6px;text-align:right;">${money(doc.fundingHeader.tenPercentGF)}</td></tr>
-        <tr><td style="border:1px solid #333;padding:3px 6px;">Receipts from fund raising activities</td><td style="border:1px solid #333;padding:3px 6px;text-align:right;">${money(doc.fundingHeader.fundRaising)}</td></tr>
-        <tr><td style="border:1px solid #333;padding:3px 6px;font-weight:bold;">Total</td><td style="border:1px solid #333;padding:3px 6px;text-align:right;font-weight:bold;">${money(totalAvailable)}</td></tr>
+        <tr><td style="border:1px solid #333;padding:3px 6px;">Other receipts (fund-raising, miscellaneous income)</td><td style="border:1px solid #333;padding:3px 6px;text-align:right;">${money(doc.fundingHeader.fundRaising)}</td></tr>
+        <tr><td style="border:1px solid #333;padding:3px 6px;font-weight:bold;">TOTAL ESTIMATED FUNDS AVAILABLE FOR APPROPRIATION</td><td style="border:1px solid #333;padding:3px 6px;text-align:right;font-weight:bold;">${money(totalAvailable)}</td></tr>
       </table>
       <table style="border-collapse:collapse;width:100%;">
         <thead><tr>${th('Reference Code')}${th('PPAs')}${th('Description')}${th('Expected Results')}${th('Performance Indicator')}${th('Date of Implementation')}${th('MOOE')}${th('Personnel Services')}${th('Capital Outlay')}${th('Total')}${th('Person Responsible')}</tr></thead>
-        <tbody>${body}${totalsRow}</tbody>
+        <tbody>${body}${totalsRow}${endRow}</tbody>
       </table>
       ${abyipSignatoryBlock(s)}
     </div>`;
@@ -175,12 +179,15 @@ export default function AbyipReport() {
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <NumField label={`Beginning Balance (${doc.fiscalYear - 1})`} value={doc.fundingHeader.beginningBalance} onChange={(v) => setHeader('beginningBalance', v)} placeholder="Blank — type if any" />
         <NumField label="10% of Barangay General Fund" value={doc.fundingHeader.tenPercentGF} onChange={(v) => setHeader('tenPercentGF', v)} />
-        <NumField label="Fund-raising Receipts" value={doc.fundingHeader.fundRaising} onChange={(v) => setHeader('fundRaising', v)} />
+        <NumField label="Other receipts (fund-raising)" value={doc.fundingHeader.fundRaising} onChange={(v) => setHeader('fundRaising', v)} />
         <div className="rounded-xl border border-primary/30 bg-primary/5 p-3">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-muted">Total Available</p>
+          <p className="text-[11px] font-bold uppercase tracking-wide text-muted">Total Estimated Funds Available</p>
           <p className="mt-1 text-lg font-extrabold tabular-nums text-fg">₱ {money(totalAvailable)}</p>
         </div>
       </div>
+      <p className="-mt-3 text-xs text-subtle">
+        {doc.fromAnnualBudget ? `Filled in from the FY ${doc.fiscalYear} Annual Budget.` : `No Annual Budget is set for FY ${doc.fiscalYear}, so these come from the funds recorded this year. Set the Annual Budget for the SK’s own figures.`}
+      </p>
 
       <div className="overflow-x-auto rounded-xl border border-border">
         <table className="w-full min-w-[1150px] text-xs">
@@ -213,7 +220,7 @@ export default function AbyipReport() {
                     <td className="border border-border px-1"><input type="number" value={r.mooe} onChange={(e) => setCell(ai, ri, 'mooe', e.target.value)} className={numCls} /></td>
                     <td className="border border-border px-1"><input type="number" value={r.ps} onChange={(e) => setCell(ai, ri, 'ps', e.target.value)} className={numCls} /></td>
                     <td className="border border-border px-1"><input type="number" value={r.co} onChange={(e) => setCell(ai, ri, 'co', e.target.value)} className={numCls} /></td>
-                    <td className="border border-border px-2 text-right font-bold tabular-nums text-fg">₱ {money(n(r.mooe) + n(r.ps) + n(r.co))}</td>
+                    <td className="whitespace-nowrap border border-border px-2 text-right font-bold tabular-nums text-fg">₱ {money(n(r.mooe) + n(r.ps) + n(r.co))}</td>
                     <td className="border border-border px-1"><textarea rows={2} value={r.personResponsible} onChange={(e) => setCell(ai, ri, 'personResponsible', e.target.value)} className={cellCls} /></td>
                     <td className="px-1 text-center"><button type="button" onClick={() => delRow(ai, ri)} className="text-danger hover:opacity-70" title="Remove row" aria-label={`Remove row ${ri + 1}`}><Trash2 className="h-3.5 w-3.5" /></button></td>
                   </tr>
@@ -226,11 +233,16 @@ export default function AbyipReport() {
               </Fragment>
             ))}
             <tr className="bg-surface2 font-bold text-fg">
-              <td colSpan={6} className="border border-border px-2 py-2 text-right">GRAND TOTAL</td>
+              <td colSpan={6} className="border border-border px-2 py-2 text-right">TOTAL EXPENDITURE PROGRAM</td>
               <td className="border border-border px-2 text-right tabular-nums">{money(colTotals.mooe)}</td>
               <td className="border border-border px-2 text-right tabular-nums">{money(colTotals.ps)}</td>
               <td className="border border-border px-2 text-right tabular-nums">{money(colTotals.co)}</td>
-              <td className="border border-border px-2 text-right tabular-nums">₱ {money(grandTotal)}</td>
+              <td className="whitespace-nowrap border border-border px-2 text-right tabular-nums">₱ {money(grandTotal)}</td>
+              <td colSpan={2} className="border border-border" />
+            </tr>
+            <tr className={endingBalance < 0 ? 'bg-danger/10 font-bold text-danger' : 'bg-surface2 font-bold text-fg'}>
+              <td colSpan={9} className="border border-border px-2 py-2 text-right">ENDING BALANCE (funds available less total expenditure program)</td>
+              <td className="whitespace-nowrap border border-border px-2 text-right tabular-nums">₱ {money(endingBalance)}</td>
               <td colSpan={2} className="border border-border" />
             </tr>
           </tbody>

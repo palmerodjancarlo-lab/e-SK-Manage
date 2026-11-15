@@ -74,13 +74,13 @@ export default function AnnualBudgetPanel({ canEdit = false, canApprove = false,
                 <Line label="Total funds available for appropriation" value={peso(a.available)} strong />
                 <Line label="Part III. Total appropriated (all FY PPAs)" value={peso(a.appropriated.total)} strong />
                 {CLASS_ORDER.map((k) => <Line key={k} label={CLASS_SHORT[k]} value={peso(a.appropriated[k])} indent />)}
-                <Line label="Unappropriated balance" value={peso(a.unappropriated)} strong tone={overApp ? 'text-danger' : 'text-success'} />
+                <Line label="Part IV. Ending balance (not yet appropriated)" value={peso(a.unappropriated)} strong tone={overApp ? 'text-danger' : 'text-success'} />
               </dl>
               <div className="space-y-3">
                 <dl className="divide-y divide-border rounded-xl border border-border px-4 py-1">
                   <Line label="Spent (approved expenses)" value={peso(a.spent.total)} />
                   {a.pending.total > 0 && <Line label="Waiting for approval" value={peso(a.pending.total)} indent tone="text-warning" />}
-                  <Line label="Part IV. Ending balance" value={peso(a.endingBalance)} strong tone={a.endingBalance < 0 ? 'text-danger' : 'text-fg'} />
+                  <Line label="Funds available not yet spent" value={peso(a.endingBalance)} strong tone={a.endingBalance < 0 ? 'text-danger' : 'text-fg'} />
                 </dl>
                 <div className={cn('rounded-xl border px-4 py-3 text-sm', overPs ? 'border-danger/40 bg-danger/5' : 'border-border bg-surface2/50')}>
                   <p className="flex items-center gap-1.5 font-semibold text-fg">

@@ -9,7 +9,7 @@ const {
   getSummary, getLedger, setPublishedBudget,
 } = require('../controllers/financeController')
 const {
-  getAbyipPrefill, getCbydpPrefill, getFinancialReportPrefill,
+  getAbyipPrefill, getCbydpPrefill, getAnnualBudgetPrefill,
   listReports, getReport, saveReport, updateReport, deleteReport,
 } = require('../controllers/reportController')
 
@@ -39,11 +39,11 @@ router.get('/summary', protect, authorize(...TRANSPARENCY), getSummary)
 router.get('/ledger',  protect, authorize(...VIEW_ALL), getLedger)
 router.put('/published-budget', protect, authorize(...CHAIRPERSON), setPublishedBudget) // what kabataan see
 
-// ── Reports (ABYIP / CBYDP / Financial report — stored type 'accomplishment')
+// ── Reports (Annual Budget / ABYIP / CBYDP). The Financial report was replaced by the Annual
+//    Budget document; reports saved with its type ('accomplishment') stay listed.
 router.get('/reports/abyip/prefill',          protect, authorize(...VIEW_ALL),   getAbyipPrefill)          // must precede /reports/:id
 router.get('/reports/cbydp/prefill',          protect, authorize(...VIEW_ALL),   getCbydpPrefill)
-router.get('/reports/financial/prefill',      protect, authorize(...VIEW_ALL),   getFinancialReportPrefill)
-router.get('/reports/accomplishment/prefill', protect, authorize(...VIEW_ALL),   getFinancialReportPrefill) // old path
+router.get('/reports/annual-budget/prefill',  protect, authorize(...VIEW_ALL),   getAnnualBudgetPrefill)
 router.get('/reports',                        protect, authorize(...VIEW_ALL),   listReports)
 router.get('/reports/:id',                    protect, authorize(...VIEW_ALL),   getReport)
 router.post('/reports',                       protect, authorize(...TREASURER),  saveReport)

@@ -1,17 +1,17 @@
 // controllers/reportController.js
-// Builds a pre-filled ABYIP from live Program + Fund + Expense data,
+// Builds the SK plans (ABYIP, CBYDP, Annual Budget) from live Program, Annual Budget and Fund data,
 // and stores editable report snapshots in the Report collection.
 const Program = require('../models/Program')
 const serverError = require('../utils/serverError')
 const Fund = require('../models/Fund')
-const Expense = require('../models/Expense')
 const Report = require('../models/Report')
 const User = require('../models/User')
 const AuditLog = require('../models/AuditLog')
-const Project = require('../models/Project')
-const Activity = require('../models/Activity')
+const AnnualBudget = require('../models/AnnualBudget')
+const { ACCOUNTS, AREAS, CLASS_KEYS, classOf, appropriationOf } = require('../config/budget')
 
 const num = (v) => Number(v) || 0
+const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100
 const fmtMonthYear = (d) => new Date(d).toLocaleDateString('en-PH', { month: 'long', year: 'numeric' })
 
 // GET /api/finance/reports/abyip/prefill?year=2026
@@ -22,15 +22,24 @@ const getAbyipPrefill = async (req, res) => {
     const start = new Date(`${year}-01-01T00:00:00+08:00`) // Philippine time
     const end = new Date(`${year}-12-31T23:59:59.999+08:00`)
 
-    // ── Funding header (from Fund records) ──
-    const yearFunds = await Fund.find({ isVoided: false, dateReceived: { $gte: start, $lte: end } })
-    const tenPercentGF = yearFunds.filter(f => f.sourceType === 'barangay_allocation').reduce((s, f) => s + num(f.amount), 0)
-    const fundRaising = yearFunds.filter(f => f.sourceType !== 'barangay_allocation').reduce((s, f) => s + num(f.amount), 0)
-
-    // Beginning balance is left blank for the SK to fill in: the system has no complete
-    // record of earlier years, so a computed carry-over can be wrong (even negative).
-    const beginningBalance = ''
-    const totalAvailable = tenPercentGF + fundRaising
+    // ── Funding header: from the year's Annual Budget when it is set (the SK's own figures);
+    //    otherwise from the funds recorded for the year.
+    // Without an Annual Budget the beginning balance is left blank for the SK to fill in: the
+    // system has no complete record of earlier years, so a computed carry-over can be wrong.
+    const ab = await AnnualBudget.findOne({ fiscalYear: year }).lean()
+    let beginningBalance = ''
+    let tenPercentGF
+    let fundRaising
+    if (ab) {
+      beginningBalance = num(ab.beginningBalance) || ''
+      tenPercentGF = num(ab.tenPercentShare)
+      fundRaising = num(ab.otherReceipts)
+    } else {
+      const yearFunds = await Fund.find({ isVoided: false, dateReceived: { $gte: start, $lte: end } })
+      tenPercentGF = yearFunds.filter(f => f.sourceType === 'barangay_allocation').reduce((s, f) => s + num(f.amount), 0)
+      fundRaising = yearFunds.filter(f => f.sourceType !== 'barangay_allocation').reduce((s, f) => s + num(f.amount), 0)
+    }
+    const totalAvailable = num(beginningBalance) + tenPercentGF + fundRaising
 
     // ── PPA rows (Programs for this year), grouped by area ──
     const programs = await Program.find({
@@ -63,7 +72,9 @@ const getAbyipPrefill = async (req, res) => {
         personResponsible: p.personResponsible || (p.organizer ? `${p.organizer.firstName} ${p.organizer.lastName}` : ''),
       })
     }
-    const areas = Object.entries(groups).map(([area, rows]) => ({ area, rows }))
+    // In the order of the SK's Annual Budget (General Administration first), then any other group
+    const rank = (a) => { const i = AREAS.findIndex((x) => x.toLowerCase() === String(a).toLowerCase()); return i === -1 ? AREAS.length : i }
+    const areas = Object.entries(groups).map(([area, rows]) => ({ area, rows })).sort((x, y) => rank(x.area) - rank(y.area))
     const grandTotal = areas.reduce((s, a) => s + a.rows.reduce((t, r) => t + r.total, 0), 0)
 
     // ── Signatories (from Users): Prepared by the Secretary, Certified by the Treasurer,
@@ -77,6 +88,7 @@ const getAbyipPrefill = async (req, res) => {
 
     res.json({
       fiscalYear: year,
+      fromAnnualBudget: !!ab,
       fundingHeader: { beginningBalance, tenPercentGF, fundRaising, totalAvailable },
       areas,
       grandTotal,
@@ -142,6 +154,106 @@ const getCbydpPrefill = async (req, res) => {
         preparedBy: sec ? `${sec.firstName} ${sec.lastName}` : '', preparedByTitle: 'SK Secretary',
         recommendingApproval: chair ? `${chair.firstName} ${chair.lastName}` : '', recommendingApprovalTitle: 'SK Chairperson',
         notedApproved: '', notedApprovedTitle: 'Punong Barangay',
+      },
+    })
+  } catch (e) { serverError(res, e) }
+}
+
+// GET /api/finance/reports/annual-budget/prefill?year=2026
+// The SK Annual Budget in the SK's own four-part form, built from the year's Annual Budget
+// (Parts I–II) and the year's PPAs (Part III), so the printout always matches the records:
+//   Part I   Beginning cash balance
+//   Part II  Receipts program (10% of the barangay general fund, other receipts)
+//            → Total estimated funds available for appropriation
+//   Part III Expenditure program
+//            General Administration Program — every object of expenditure by class (PS, MOOE,
+//            CO); a PPA appears on the line of its account code, or as its own line.
+//            SK Youth Development and Empowerment Programs — PPAs by program group (a, b, c…),
+//            each under the class it is appropriated from.
+//   Part IV  Ending balance = funds available − total expenditure program
+const GENERAL_ADMIN = AREAS[0]
+const sameText = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase()
+const getAnnualBudgetPrefill = async (req, res) => {
+  try {
+    const year = Number(req.query.year) || new Date().getFullYear()
+    const [ab, programs] = await Promise.all([
+      AnnualBudget.findOne({ fiscalYear: year }).lean(),
+      Program.find({ fiscalYear: year, status: { $ne: 'cancelled' } }).sort({ createdAt: 1 }).lean(),
+    ])
+
+    const beginningBalance = ab ? num(ab.beginningBalance) : 0
+    const tenPercentShare = ab ? num(ab.tenPercentShare) : 0
+    const otherReceipts = ab ? num(ab.otherReceipts) : 0
+    const totalAvailable = round2(beginningBalance + tenPercentShare + otherReceipts)
+
+    const item = (p, amount) => ({
+      program: p._id, ppa: p.title, amount: round2(amount),
+      expectedResults: p.expectedResults || '', performanceIndicator: p.performanceIndicator || '',
+    })
+
+    // ── General Administration: every account line of each class, PPAs placed on their account
+    const ga = programs.filter((p) => sameText(p.area, GENERAL_ADMIN))
+    const gaClasses = CLASS_KEYS.map((cls) => {
+      const lines = ACCOUNTS.filter((a) => a.cls === cls).map((a) => ({ code: a.code, title: a.title, amount: 0, expectedResults: '', performanceIndicator: '', items: [] }))
+      for (const p of ga) {
+        const amount = appropriationOf(p)[cls]
+        if (!(amount > 0)) continue
+        const line = lines.find((l) => l.code ? l.code === p.referenceCode : sameText(l.title, p.referenceCode))
+        if (!line) { // not charged to one of the listed accounts — its own line
+          lines.push({ code: p.referenceCode || '', title: p.title, amount: round2(amount), expectedResults: p.expectedResults || '', performanceIndicator: p.performanceIndicator || '', items: [] })
+          continue
+        }
+        line.amount = round2(line.amount + amount)
+        // A PPA named after its account fills the line itself; any other is listed under it
+        if (sameText(p.title, line.title) || sameText(p.title, GENERAL_ADMIN)) {
+          line.expectedResults = [line.expectedResults, p.expectedResults].filter(Boolean).join(' ')
+          line.performanceIndicator = [line.performanceIndicator, p.performanceIndicator].filter(Boolean).join(' ')
+        } else line.items.push(item(p, amount))
+      }
+      return { cls, label: classOf(cls).label, lines, total: round2(lines.reduce((t, l) => t + l.amount, 0)) }
+    })
+    const gaTotal = round2(gaClasses.reduce((t, c) => t + c.total, 0))
+
+    // ── Youth development: PPAs by program group, in the SK's order, then any other group
+    const youth = programs.filter((p) => !sameText(p.area, GENERAL_ADMIN))
+    const order = AREAS.slice(1)
+    const names = [...new Set(youth.map((p) => order.find((a) => sameText(a, p.area)) || p.area || 'Other Programs'))]
+      .sort((a, b) => (order.indexOf(a) === -1 ? 99 : order.indexOf(a)) - (order.indexOf(b) === -1 ? 99 : order.indexOf(b)))
+    const groups = names.map((area, i) => {
+      const inArea = youth.filter((p) => (order.find((a) => sameText(a, p.area)) || p.area || 'Other Programs') === area)
+      const classes = CLASS_KEYS.map((cls) => ({
+        cls, label: cls.toUpperCase(),
+        rows: inArea.filter((p) => appropriationOf(p)[cls] > 0).map((p) => item(p, appropriationOf(p)[cls])),
+      })).filter((c) => c.rows.length)
+      const total = round2(classes.reduce((t, c) => t + c.rows.reduce((s, r) => s + r.amount, 0), 0))
+      return { letter: String.fromCharCode(97 + i), area, classes, total }
+    }).filter((g) => g.classes.length)
+    const youthTotal = round2(groups.reduce((t, g) => t + g.total, 0))
+
+    const totalExpenditure = round2(gaTotal + youthTotal)
+
+    // Signatories as on the SK's signed Annual Budget: Prepared by the Treasurer,
+    // Certified by the Secretary, Approved by the Chairperson
+    const [treas, sec, chair] = await Promise.all([
+      User.findOne({ role: 'sk_treasurer', isActive: true }).select('firstName lastName'),
+      User.findOne({ role: 'sk_secretary', isActive: true }).select('firstName lastName'),
+      User.findOne({ role: { $in: ['sk_chairperson', 'admin'] }, isActive: true }).select('firstName lastName'),
+    ])
+    const nameOf = (u) => (u ? `${u.firstName} ${u.lastName}` : '')
+
+    res.json({
+      fiscalYear: year,
+      annualBudgetSet: !!ab,
+      annualBudgetStatus: ab?.status || null,
+      receipts: { beginningBalance: ab && num(ab.beginningBalance) ? beginningBalance : '', tenPercentShare, otherReceipts, totalAvailable },
+      generalAdmin: { classes: gaClasses, total: gaTotal },
+      youth: { groups, total: youthTotal },
+      totalExpenditure,
+      endingBalance: round2(totalAvailable - totalExpenditure),
+      signatories: {
+        preparedBy: nameOf(treas), preparedByTitle: 'SK Treasurer',
+        certifiedBy: nameOf(sec), certifiedByTitle: 'SK Secretary',
+        approvedBy: nameOf(chair), approvedByTitle: 'SK Chairperson',
       },
     })
   } catch (e) { serverError(res, e) }
@@ -221,110 +333,4 @@ const deleteReport = async (req, res) => {
   } catch (e) { serverError(res, e) }
 }
 
-// GET /api/finance/reports/financial/prefill?year=2026  (old path: /reports/accomplishment/prefill)
-// The SK Financial Report for a fiscal year, built from the money records:
-//   I.  Statement of receipts and disbursements (beginning balance + receipts − disbursements)
-//   II. Fund utilization by PPA (ABYIP appropriation vs actual, reconciled to I)
-//   III. Disbursements by category   IV. Details of receipts and of disbursements
-// Only recorded (non-voided) funds and APPROVED (non-voided) expenses count.
-// The beginning balance is NOT computed from older records (the system has no complete
-// history, so stray old entries made it wrong — even negative). It is the ending balance of
-// last year's finalized Financial report, or left blank for the Treasurer to fill in.
-const SOURCE_LABEL = { barangay_allocation: '10% Barangay General Fund allocation', donation: 'Donations', grant: 'Grants', other: 'Other receipts (e.g. fund-raising)' }
-const getFinancialReportPrefill = async (req, res) => {
-  try {
-    const year = Number(req.query.year) || new Date().getFullYear()
-    // Philippine time, so Jan 1 00:00 and Dec 31 23:59 are local
-    const start = new Date(`${year}-01-01T00:00:00+08:00`)
-    const end = new Date(`${year}-12-31T23:59:59.999+08:00`)
-    const inYear = { $gte: start, $lte: end }
-    const sum = (rows) => rows.reduce((s, r) => s + num(r.amount), 0)
-
-    const [prior, funds, expenses, pending, projects, activities] = await Promise.all([
-      Report.findOne({ type: 'accomplishment', fiscalYear: year - 1, status: { $in: ['finalized', 'submitted'] } }).sort({ updatedAt: -1 }),
-      Fund.find({ isVoided: false, dateReceived: inYear }).sort({ dateReceived: 1 }),
-      Expense.find({ status: 'approved', isVoided: false, dateSpent: inYear })
-        .populate('program', 'title referenceCode').sort({ dateSpent: 1 }),
-      Expense.find({ status: 'pending', isVoided: false, dateSpent: inYear }, 'amount'),
-      Project.find({}, 'program'),
-      Activity.find({}, 'program'),
-    ])
-
-    // I. Statement
-    const priorEnding = prior?.data?.statement?.ending
-    const carried = typeof priorEnding === 'number' && Number.isFinite(priorEnding)
-    const beginning = carried ? priorEnding : ''
-    const bySource = {}
-    funds.forEach((f) => { bySource[f.sourceType || 'other'] = (bySource[f.sourceType || 'other'] || 0) + num(f.amount) })
-    const receipts = Object.keys(SOURCE_LABEL).map((k) => ({ key: k, label: SOURCE_LABEL[k], amount: bySource[k] || 0 }))
-    const totalReceipts = sum(funds)
-    const disbursements = sum(expenses)
-    const statement = {
-      beginning, beginningSource: carried ? `Ending balance of the FY ${year - 1} Financial report` : '',
-      receipts, totalReceipts,
-      available: num(beginning) + totalReceipts,
-      disbursements,
-      ending: num(beginning) + totalReceipts - disbursements,
-    }
-
-    // II. Utilization by PPA — expenses tagged at project/activity level roll up to their program
-    const projMap = {}; projects.forEach((p) => { if (p.program) projMap[String(p._id)] = String(p.program) })
-    const actMap = {}; activities.forEach((a) => { if (a.program) actMap[String(a._id)] = String(a.program) })
-    const programOf = (e) => (e.program && String(e.program._id || e.program))
-      || (e.project && projMap[String(e.project)]) || (e.activity && actMap[String(e.activity)]) || null
-    const spentByProgram = {}
-    let unlinked = 0
-    for (const e of expenses) {
-      const pid = programOf(e)
-      if (pid) spentByProgram[pid] = (spentByProgram[pid] || 0) + num(e.amount)
-      else unlinked += num(e.amount)
-    }
-    const programs = await Program.find({
-      $or: [
-        { fiscalYear: year },
-        { startDate: { $lte: end }, endDate: { $gte: start } },
-        { _id: { $in: Object.keys(spentByProgram) } }, // anything that had spending this year
-      ],
-    }).sort({ area: 1, referenceCode: 1, createdAt: 1 })
-    const ppas = programs.map((p) => {
-      const b = p.budget || {}
-      const appropriation = ((b.mooe || 0) + (b.personnelServices || 0) + (b.capitalOutlay || 0)) || num(p.totalBudget)
-      const actual = num(spentByProgram[String(p._id)])
-      return { program: p._id, area: p.area || 'General Program', referenceCode: p.referenceCode || '', ppa: p.title, appropriation, actual }
-    })
-
-    // III. By category
-    const byCat = {}
-    expenses.forEach((e) => { byCat[e.category || 'other'] = (byCat[e.category || 'other'] || 0) + num(e.amount) })
-    const categories = Object.entries(byCat).map(([category, amount]) => ({ category, amount })).sort((a, b) => b.amount - a.amount)
-
-    // IV. Details
-    const receiptList = funds.map((f) => ({
-      date: f.dateReceived, source: f.source, sourceType: f.sourceType, referenceNumber: f.referenceNumber || '', purpose: f.purpose || '', amount: num(f.amount),
-    }))
-    const titleOf = Object.fromEntries(programs.map((p) => [String(p._id), p.title]))
-    const disbursementList = expenses.map((e) => ({
-      date: e.dateSpent, particulars: e.title, payee: e.vendor || '', receiptNumber: e.receiptNumber || '',
-      ppa: titleOf[programOf(e)] || e.program?.title || '', category: e.category || 'other', amount: num(e.amount),
-    }))
-
-    const [treas, chair] = await Promise.all([
-      User.findOne({ role: 'sk_treasurer', isActive: true }).select('firstName lastName'),
-      User.findOne({ role: { $in: ['sk_chairperson', 'admin'] }, isActive: true }).select('firstName lastName'),
-    ])
-
-    res.json({
-      fiscalYear: year,
-      generatedAt: new Date(),
-      statement, ppas, unlinked, categories, receiptList, disbursementList,
-      pending: { count: pending.length, amount: sum(pending) },
-      signatories: {
-        preparedBy: treas ? `${treas.firstName} ${treas.lastName}` : '', preparedByTitle: 'SK Treasurer',
-        recommendingApproval: chair ? `${chair.firstName} ${chair.lastName}` : '', recommendingApprovalTitle: 'SK Chairperson',
-        notedApproved: '', notedApprovedTitle: 'Punong Barangay',
-      },
-    })
-  } catch (e) { serverError(res, e) }
-}
-
-module.exports = { getAbyipPrefill, getCbydpPrefill, getFinancialReportPrefill, listReports, getReport, saveReport, updateReport, deleteReport }
+module.exports = { getAbyipPrefill, getCbydpPrefill, getAnnualBudgetPrefill, listReports, getReport, saveReport, updateReport, deleteReport }

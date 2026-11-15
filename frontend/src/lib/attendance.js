@@ -9,7 +9,7 @@ const fmtShort = (d) => (d ? new Date(d).toLocaleDateString('en-PH', { month: 's
 const fmtTime = (d) => (d ? new Date(d).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' }) : '');
 const safe = (s) => String(s || 'attendance').replace(/[^\w-]+/g, '_').replace(/_+/g, '_').slice(0, 60);
 const sexShort = (s) => (s === 'Male' ? 'M' : s === 'Female' ? 'F' : '');
-const LETTERHEAD_LINES = ['Republic of the Philippines', 'Province of Marinduque', 'Municipality of Santa Cruz', 'BARANGAY TAWIRAN', 'Office of the Sangguniang Kabataan'];
+const LETTERHEAD_LINES = ['REPUBLIC OF THE PHILIPPINES', 'PROVINCE OF MARINDUQUE', 'MUNICIPALITY OF SANTA CRUZ', 'BARANGAY TAWIRAN']; // as on the SK's documents
 
 // Build and download a workbook. `blocks` = rows above the table, `head` = header row.
 function writeSheet(filename, { title, info = [], head, rows, foot = [], widths }) {
