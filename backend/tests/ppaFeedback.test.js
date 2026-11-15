@@ -51,13 +51,13 @@ beforeEach(() => {
 })
 
 describe('recording an expense against a PPA', () => {
-  const body = (ppa) => ({ title: 'Snacks', amount: 500, dateSpent: '2026-10-10', ...ppa })
+  const body = (ppa) => ({ title: 'Snacks', amount: 500, dateSpent: '2026-10-10', objectCode: '5-02-03-990', ...ppa })
 
   test('picking an activity also saves its project and program', async () => {
     Activity.findById = jest.fn(() => selectable({ _id: ACT, project: PROJ, program: PROG }))
     const res = makeRes()
     await recordExpense(makeReq(chair, body({ activity: ACT })), res)
-    expect(Expense.create).toHaveBeenCalledWith(expect.objectContaining({ activity: ACT, project: PROJ, program: PROG }))
+    expect(Expense.create).toHaveBeenCalledWith(expect.objectContaining({ activity: ACT, project: PROJ, program: PROG, objectCode: '5-02-03-990', budgetClass: 'mooe' }))
   })
 
   test('picking a project saves its program', async () => {
@@ -75,7 +75,22 @@ describe('recording an expense against a PPA', () => {
     expect(Expense.create).not.toHaveBeenCalled()
   })
 
-  test('an expense not for a PPA is still allowed', async () => {
+  test('the object of expenditure is required — it decides PS, MOOE or CO', async () => {
+    for (const objectCode of [undefined, 'not-an-account', { $ne: '' }]) {
+      const res = makeRes()
+      await recordExpense(makeReq(chair, body({ objectCode })), res)
+      expect(res._status).toBe(400)
+    }
+    expect(Expense.create).not.toHaveBeenCalled()
+  })
+
+  test('an account without a code is chosen by its title (Capital Outlay)', async () => {
+    const res = makeRes()
+    await recordExpense(makeReq(chair, body({ objectCode: '1-07-05-080' })), res)
+    expect(Expense.create).toHaveBeenCalledWith(expect.objectContaining({ objectCode: '1-07-05-080', budgetClass: 'co' }))
+  })
+
+  test('an expense not for a PPA can still be recorded (it must be charged before approval)', async () => {
     const res = makeRes()
     await recordExpense(makeReq(chair, body({})), res)
     expect(Expense.create).toHaveBeenCalledWith(expect.objectContaining({ program: null, project: null, activity: null }))
@@ -97,7 +112,7 @@ describe('linking an existing expense to a PPA', () => {
     await linkExpensePpa(makeReq(chair, { program: PROG }, { id: 'e1' }), res)
     expect(e.save).toHaveBeenCalled()
     expect(AuditLog.create).toHaveBeenCalledWith(expect.objectContaining({ action: 'LINK_EXPENSE_PPA', details: expect.stringContaining('Educational Assistance') }))
-    expect(res._json.message).toMatch(/Linked to Educational Assistance/)
+    expect(res._json.message).toMatch(/Charged to Educational Assistance/)
   })
 
   test('a voided expense cannot be linked', async () => {

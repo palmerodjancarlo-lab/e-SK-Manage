@@ -1,4 +1,5 @@
-// pages/shared/FinancePage.jsx — Budget & Finance for the Head Console and the SK Console
+// pages/shared/FinancePage.jsx — Funds & Expenses (money received and spent) for the Head Console and the SK Console.
+// The year's plan (Annual Budget, appropriations by PPA) is on the Annual Budget page.
 // One implementation; what a person can do follows the same rules as the API:
 //   Chairperson  record/edit/void funds, approve/reject/void expenses, record expenses
 //   Treasurer    record expenses
@@ -7,7 +8,7 @@
 //   Others       view only
 // cspell:words Tawiran Barangay kabataan
 import { useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useLocation } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import {
@@ -28,6 +29,9 @@ import { uploadProof } from '../../lib/scanDocument';
 import DocumentScanner from '../../components/finance/DocumentScanner';
 import PpaPicker from '../../components/finance/PpaPicker';
 import { EMPTY_PPA } from '../../lib/finance';
+import { AnnualBudgetSummary } from '../../components/finance/AnnualBudgetPanel';
+import ObjectSelect from '../../components/finance/ObjectSelect';
+import { useBudgetRef, accountOf, accountLabel, CLASS_SHORT } from '../../lib/budget';
 
 const fmt = (d) => (d ? new Date(d).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }) : '—');
 
@@ -80,8 +84,8 @@ export default function FinancePage() {
   return (
     <>
       <PageHeader
-        title="Budget & Finance"
-        description={head ? 'Record funds, review expenses, and keep an auditable money trail.' : canRecordExpense ? 'Record expenses and track the SK budget.' : 'See how the SK budget is received and spent.'}
+        title="Funds & Expenses"
+        description={head ? 'Money the SK received and spent: record funds, review expenses, and keep an auditable money trail.' : canRecordExpense ? 'Record the money the SK receives and spends.' : 'See the money the SK received and spent.'}
         actions={
           <>
             {canRecordFund && <Button variant="outline" onClick={() => setScanner('fund')}><Plus className="h-4 w-4" /> Record fund</Button>}
@@ -187,8 +191,9 @@ export default function FinancePage() {
                         </span>
                       </button>
                       {e.program?.title
-                        ? <div className="mt-1 flex items-center justify-end gap-1 text-xs text-muted sm:justify-start"><FolderKanban aria-hidden="true" className="h-3 w-3 shrink-0 text-primary" /><span className="truncate">{[e.program.title, e.project?.title, e.activity?.title].filter(Boolean).join(' › ')}</span></div>
-                        : !e.isVoided && e.status !== 'rejected' && <div className="mt-1 flex items-center justify-end gap-1 text-xs font-semibold text-warning sm:justify-start"><AlertTriangle aria-hidden="true" className="h-3 w-3" /> Not linked to a PPA</div>}
+                        ? <div className="mt-1 flex items-center justify-end gap-1 text-xs text-muted sm:justify-start"><FolderKanban aria-hidden="true" className="h-3 w-3 shrink-0 text-primary" /><span className="truncate">{[e.program.title, e.project?.title, e.activity?.title].filter(Boolean).join(' › ')}</span>{e.budgetClass && <Badge variant="default">{CLASS_SHORT[e.budgetClass]}</Badge>}</div>
+                        : !e.isVoided && e.status !== 'rejected' && <div className="mt-1 flex items-center justify-end gap-1 text-xs font-semibold text-warning sm:justify-start"><AlertTriangle aria-hidden="true" className="h-3 w-3" /> Not charged to a PPA — needed before approval</div>}
+                      {!e.budgetClass && !e.isVoided && e.status !== 'rejected' && <div className="mt-1 flex items-center justify-end gap-1 text-xs font-semibold text-warning sm:justify-start"><AlertTriangle aria-hidden="true" className="h-3 w-3" /> No object of expenditure</div>}
                       {e.status === 'rejected' && e.rejectionReason && <div className="mt-1 text-xs text-danger">Rejected: {e.rejectionReason}</div>}
                     </TD>
                     <TD label="Amount" className="text-right font-bold tabular-nums text-danger">{peso(e.amount)}</TD>
@@ -203,7 +208,7 @@ export default function FinancePage() {
                             </>
                           )}
                           {!e.isVoided && e.status !== 'rejected' && (
-                            <IconAction label={`${e.program ? 'Change the PPA of' : 'Link to a PPA:'} ${e.title}`} icon={Link2} onClick={() => setLinking(e)} />
+                            <IconAction label={`${e.program ? 'Change the PPA or object of' : 'Charge to a PPA:'} ${e.title}`} icon={Link2} onClick={() => setLinking(e)} />
                           )}
                           {e.status === 'approved' && !e.isVoided && (
                             <IconAction label={`Void ${e.title}`} icon={Ban} tone="danger" onClick={() => setReason({ kind: 'void-expense', id: e._id })} />
@@ -253,6 +258,7 @@ function StatusBadge({ status }) {
 
 /* Overview: headline numbers + where money comes from and goes */
 function Overview({ s, head, onPublish, ppas = [], onUnlinked }) {
+  const { pathname } = useLocation();
   const funded = s.totalFunds || 0;
   const spent = s.totalExpenses || 0;
   const usedPct = funded > 0 ? Math.min(100, Math.round((spent / funded) * 100)) : 0;
@@ -265,20 +271,22 @@ function Overview({ s, head, onPublish, ppas = [], onUnlinked }) {
         <StatCard label="Waiting for approval" value={s.pendingExpenses?.count || 0} icon={Clock} tone="warning" hint={peso(s.pendingExpenses?.total || 0)} />
       </div>
 
-      <PublishedBudgetCard published={s.published} spent={spent} head={head} onEdit={onPublish} />
+      <AnnualBudgetSummary to={pathname.startsWith('/admin') ? '/admin/budget' : '/sk/budget'} />
 
-      <BudgetByPpa ppas={ppas} totalSpent={spent} onUnlinked={onUnlinked} />
+      <UnchargedSpending ppas={ppas} totalSpent={spent} onUnlinked={onUnlinked} />
+
+      <PublishedBudgetCard published={s.published} spent={spent} head={head} onEdit={onPublish} />
 
       <Card>
         <CardContent>
           <div className="flex flex-wrap items-end justify-between gap-2">
             <div>
-              <p className="text-sm font-medium text-muted">Budget used</p>
+              <p className="text-sm font-medium text-muted">Funds spent</p>
               <p className="text-2xl font-bold tabular-nums text-fg">{usedPct}%</p>
             </div>
             <p className="text-sm text-muted">{peso(spent)} of {peso(funded)}</p>
           </div>
-          <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-surface2" role="progressbar" aria-valuenow={usedPct} aria-valuemin={0} aria-valuemax={100} aria-label="Budget used">
+          <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-surface2" role="progressbar" aria-valuenow={usedPct} aria-valuemin={0} aria-valuemax={100} aria-label="Funds spent">
             <div className={cn('h-full rounded-full transition-[width] duration-700', usedPct > 85 ? 'bg-danger' : 'bg-primary')} style={{ width: `${usedPct}%` }} />
           </div>
         </CardContent>
@@ -328,7 +336,8 @@ function ExpenseDetail({ expense: e, onClose }) {
           {e.receiptNumber && <div><dt className="text-xs text-subtle">Receipt no.</dt><dd className="font-medium text-fg">{e.receiptNumber}</dd></div>}
           <div><dt className="text-xs text-subtle">Status</dt><dd><StatusBadge status={e.isVoided ? 'voided' : e.status} /></dd></div>
           {e.recordedBy && <div><dt className="text-xs text-subtle">Recorded by</dt><dd className="font-medium text-fg">{e.recordedBy.firstName} {e.recordedBy.lastName}</dd></div>}
-          <div className="col-span-2"><dt className="text-xs text-subtle">PPA</dt><dd className="font-medium text-fg">{e.program?.title ? [e.program.title, e.project?.title, e.activity?.title].filter(Boolean).join(' › ') : <span className="text-warning">Not linked to a PPA</span>}</dd></div>
+          <div className="col-span-2"><dt className="text-xs text-subtle">PPA</dt><dd className="font-medium text-fg">{e.program?.title ? [e.program.title, e.project?.title, e.activity?.title].filter(Boolean).join(' › ') : <span className="text-warning">Not charged to a PPA</span>}</dd></div>
+          <ObjectRow code={e.objectCode} />
         </dl>
         {e.items?.length > 0 ? (
           <div>
@@ -540,41 +549,18 @@ function PublishBudgetModal({ s, onClose, onDone }) {
   );
 }
 
-/* Each PPA's budget against approved spending linked to it, plus spending linked to no PPA */
-function BudgetByPpa({ ppas, totalSpent, onUnlinked }) {
-  const rows = ppas.filter((p) => p.status !== 'cancelled' || p.spent > 0);
+/* Approved spending charged to no PPA (approved before the budget checks), so it can be fixed */
+function UnchargedSpending({ ppas, totalSpent, onUnlinked }) {
   const linked = ppas.reduce((n, p) => n + (p.spent || 0), 0);
   const unlinked = Math.max(0, totalSpent - linked);
+  if (unlinked <= 0) return null;
   return (
-    <Card>
-      <CardHeader><CardTitle>Budget by PPA</CardTitle></CardHeader>
-      <CardContent className="space-y-4">
-        {rows.length === 0 ? <p className="text-sm text-muted">No programs yet. Add PPAs in Programs & Projects.</p> : rows.map((p) => {
-          const pct = p.totalBudget > 0 ? Math.min(100, Math.round((p.spent / p.totalBudget) * 100)) : 0;
-          const over = p.totalBudget > 0 && p.spent > p.totalBudget;
-          return (
-            <div key={p._id}>
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
-                <span className="min-w-0 truncate font-medium text-fg">{p.title}</span>
-                <span className="shrink-0 tabular-nums text-muted"><span className="font-semibold text-fg">{peso(p.spent)}</span> of {peso(p.totalBudget)}</span>
-              </div>
-              <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface2" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${p.title} budget used`}>
-                <div className={cn('h-full rounded-full', over ? 'bg-danger' : 'bg-primary')} style={{ width: `${pct}%` }} />
-              </div>
-              <p className="mt-1 text-xs text-subtle">{pct}% used{over ? ' — over budget' : ''}</p>
-            </div>
-          );
-        })}
-        {unlinked > 0 && (
-          <button type="button" onClick={onUnlinked}
-            className="flex w-full items-start gap-2 rounded-xl border border-warning/30 bg-warning/10 px-3 py-2.5 text-left text-sm transition-colors hover:bg-warning/15">
-            <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
-            <span><span className="font-semibold text-fg">Not linked to any PPA: {peso(unlinked)}</span>
-              <span className="block text-xs text-muted">Approved spending that doesn’t show in Budget Utilization yet. Open Expenses and use the link button to assign each one to its PPA.</span></span>
-          </button>
-        )}
-      </CardContent>
-    </Card>
+    <button type="button" onClick={onUnlinked}
+      className="flex w-full items-start gap-2 rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-left text-sm transition-colors hover:bg-warning/15">
+      <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+      <span><span className="font-semibold text-fg">Not charged to any PPA: {peso(unlinked)}</span>
+        <span className="block text-xs text-muted">Approved before the budget checks, so it isn’t counted against any appropriation. Open Expenses and use the link button to charge each one to its PPA.</span></span>
+    </button>
   );
 }
 
@@ -583,16 +569,18 @@ function LinkPpaModal({ expense: e, onClose, onDone }) {
   const [ppa, setPpa] = useState({
     program: e.program?._id || e.program || '', project: e.project?._id || e.project || '', activity: e.activity?._id || e.activity || '',
   });
+  const [objectCode, setObjectCode] = useState(e.objectCode || '');
   const m = useMutation({
-    mutationFn: () => api.put(`/finance/expenses/${e._id}/ppa`, ppa),
+    mutationFn: () => api.put(`/finance/expenses/${e._id}/ppa`, { ...ppa, objectCode }),
     onSuccess: (r) => { toast.success(r.data.message || 'Saved.'); onDone(); },
-    onError: (err) => toast.error(err.response?.data?.message || 'Could not link the expense.'),
+    onError: (err) => toast.error(err.response?.data?.message || 'Could not save.'),
   });
   const unchanged = String(ppa.program) === String(e.program?._id || e.program || '')
     && String(ppa.project) === String(e.project?._id || e.project || '')
-    && String(ppa.activity) === String(e.activity?._id || e.activity || '');
+    && String(ppa.activity) === String(e.activity?._id || e.activity || '')
+    && objectCode === (e.objectCode || '');
   return (
-    <Modal open onClose={onClose} size="lg" title="Link expense to a PPA"
+    <Modal open onClose={onClose} size="lg" title="Charge expense to a PPA"
       description={`${e.title} · ${peso(e.amount)} · ${fmt(e.dateSpent)}`}
       footer={<>
         {e.program && <Button variant="ghost" className="mr-auto" onClick={() => setPpa(EMPTY_PPA)}>Clear</Button>}
@@ -601,8 +589,19 @@ function LinkPpaModal({ expense: e, onClose, onDone }) {
       </>}>
       <div className="space-y-3">
         <PpaPicker value={ppa} onChange={setPpa} hint={false} />
-        <p className="text-xs text-subtle">{e.status === 'approved' ? 'It counts toward this PPA in Budget Utilization right away.' : 'It counts toward this PPA once you approve it.'} The change is recorded in the Audit Logs.</p>
+        <ObjectSelect value={objectCode} onChange={setObjectCode} required={false} />
+        <p className="text-xs text-subtle">{e.status === 'approved' ? 'It counts against this PPA right away, so it must fit the PPA’s remaining appropriation.' : 'It counts against this PPA once you approve it, if it fits the remaining appropriation.'} The change is recorded in the Audit Logs.</p>
       </div>
     </Modal>
+  );
+}
+
+/* The expense's object of expenditure, with its account code and class */
+function ObjectRow({ code }) {
+  const ref = useBudgetRef();
+  const a = accountOf(ref.data, code);
+  return (
+    <div className="col-span-2"><dt className="text-xs text-subtle">Object of expenditure</dt>
+      <dd className="font-medium text-fg">{a ? <>{accountLabel(a)} <Badge variant="default">{CLASS_SHORT[a.cls]}</Badge></> : <span className="text-warning">Not set</span>}</dd></div>
   );
 }

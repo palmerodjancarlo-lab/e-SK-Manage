@@ -5,10 +5,12 @@ import { ChevronDown, FolderKanban, MapPin, Star, CalendarDays, Layers, ListChec
 import api from '../../lib/api';
 import { peso, cn } from '../../lib/utils';
 import { Card, CardContent, Spinner, EmptyState, PageHeader } from '../../components/ui';
-import { programIcon, STATUS_DOT, statusLabel, latestProgress } from '../../lib/programs';
+import { programIcon, STATUS_DOT, statusLabel, stageOf } from '../../lib/programs';
+import StageTrack from '../../components/programs/StageTrack';
 
 const fmt = (d) => (d ? new Date(d).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }) : '');
-const FILTERS = ['all', 'ongoing', 'planned', 'completed'];
+// Kabataan only see programs that are under way (the SK: not while they are still a plan)
+const FILTERS = ['all', 'ongoing', 'implemented', 'liquidated'];
 
 function StatusPill({ status }) {
   return (
@@ -32,7 +34,7 @@ function Photos({ photos }) {
 export default function KabPrograms() {
   const { data: programs = [], isLoading } = useQuery({
     queryKey: ['public-programs'],
-    queryFn: async () => (await api.get('/programs/public')).data.programs || [],
+    queryFn: async () => ((await api.get('/programs/public')).data.programs || []).map((g) => ({ ...g, status: stageOf(g.status) })),
   });
   const [open, setOpen] = useState({});
   const [filter, setFilter] = useState('all');
@@ -69,7 +71,6 @@ export default function KabPrograms() {
                   const projects = g.projects || [];
                   const activities = projects.reduce((n, p) => n + (p.activities?.length || 0), 0);
                   const isOpen = !!open[g._id];
-                  const pct = latestProgress(g);
                   const latest = g.updates?.[0];
                   return (
                     <Card key={g._id} className="animate-fade-up transition-shadow hover:shadow-pop" style={{ animationDelay: `${i * 50}ms` }}>
@@ -100,19 +101,12 @@ export default function KabPrograms() {
                             <dd className="mt-0.5 font-semibold text-fg">{projects.length} project{projects.length === 1 ? '' : 's'} · {activities} activit{activities === 1 ? 'y' : 'ies'}</dd>
                           </div>
                         </dl>
-                        {(g.targetBeneficiaries || g.beneficiaryCount != null) && (
+                        {(g.beneficiaryGroups?.length > 0 || g.openAge || g.targetBeneficiaries || g.beneficiaryCount != null) && (
                           <p className="mt-3 flex items-start gap-1.5 text-sm text-muted"><Users aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                            <span><span className="font-semibold text-fg">For: </span>{[g.beneficiaryCount != null ? `${g.beneficiaryCount.toLocaleString()} youth` : '', g.targetBeneficiaries].filter(Boolean).join(' · ')}</span>
+                            <span><span className="font-semibold text-fg">For: </span>{[g.beneficiaryCount != null ? `${g.beneficiaryCount.toLocaleString()} people` : '', (g.beneficiaryGroups || []).join(', '), g.openAge ? 'open to all ages' : '', g.targetBeneficiaries].filter(Boolean).join(' · ')}</span>
                           </p>
                         )}
-                        {pct != null && (
-                          <div className="mt-3">
-                            <div className="flex justify-between text-xs"><span className="text-subtle">Progress</span><span className="font-semibold tabular-nums text-fg">{pct}%</span></div>
-                            <div className="mt-1 h-2 overflow-hidden rounded-full bg-surface2" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${g.title} progress`}>
-                              <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
-                            </div>
-                          </div>
-                        )}
+                        <StageTrack status={g.status} className="mt-4" />
                         {latest && (
                           <div className="mt-3 rounded-xl border border-border p-3">
                             <p className="flex items-center gap-1.5 text-xs font-semibold text-subtle"><Megaphone aria-hidden="true" className="h-3.5 w-3.5 text-primary" /> Latest update · {fmt(latest.postedAt)}</p>

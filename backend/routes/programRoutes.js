@@ -28,11 +28,12 @@ router.post('/',     protect, authorize(...MANAGE), createProgram)
 router.put('/:id',   protect, authorize(...MANAGE), updateProgram)
 router.delete('/:id',protect, authorize(...MANAGE), deleteProgram)
 
-// ── Progress updates + supporting documents (Chairperson manages programs)
-router.post('/:id/updates',                protect, authorize(...MANAGE), addProgressUpdate)
-router.delete('/:id/updates/:updateId',    protect, authorize(...MANAGE), deleteProgressUpdate)
-router.post('/:id/documents',              protect, authorize(...MANAGE), addDocument)
-router.delete('/:id/documents/:docId',     protect, authorize(...MANAGE), deleteDocument)
+// ── Progress updates + supporting documents: the Chairperson, or the head of the PPA's
+// committee (checked in the controller). Only the Chairperson changes a PPA's stage.
+router.post('/:id/updates',                protect, authorize(...SK_ALL), addProgressUpdate)
+router.delete('/:id/updates/:updateId',    protect, authorize(...SK_ALL), deleteProgressUpdate)
+router.post('/:id/documents',              protect, authorize(...SK_ALL), addDocument)
+router.delete('/:id/documents/:docId',     protect, authorize(...SK_ALL), deleteDocument)
 
 // ── Projects under a program
 router.get('/:programId/projects',   protect, authorize(...SK_ALL), getProjects)

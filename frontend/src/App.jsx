@@ -97,6 +97,7 @@ export default function App() {
         <Route path="meetings" element={<SKMeetings />} />
         <Route path="attendance" element={<AttendanceSummary />} />
         <Route path="finance" element={<SKFinance />} />
+        <Route path="budget" element={<BudgetBreakdown />} />
         <Route path="programs" element={<SKPrograms />} />
         {/* Rewards & Points belong to the SK Secretary (the Chairperson has them in the Head Console) */}
         <Route path="rewards" element={<ProtectedRoute allow={[ROLES.SECRETARY]}><SKRewards /></ProtectedRoute>} />

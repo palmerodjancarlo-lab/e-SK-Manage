@@ -263,7 +263,7 @@ export default function FinancialReport() {
       <div className="flex flex-wrap items-start gap-3 rounded-xl border border-border bg-surface2 p-3 text-xs text-muted">
         <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
         <p className="min-w-0 flex-1">
-          The amounts come from Budget &amp; Finance and cannot be typed over, so the report always matches the records —
+          The amounts come from Funds &amp; Expenses and cannot be typed over, so the report always matches the records —
           only the beginning balance (cash carried over from FY {fy - 1}) is entered here.
           To correct a figure, fix the fund or expense there{savedId ? ' and update this report' : ''}.
           {doc.generatedAt && <> Figures as of {new Date(doc.generatedAt).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' })}.</>}
@@ -330,7 +330,7 @@ export default function FinancialReport() {
           {doc.unlinked > 0 && (
             <tr className="bg-warning/10">
               <td className={tdCls} />
-              <td className={`${tdCls} italic text-fg`}>Not charged to any PPA <span className="not-italic text-muted">— link them in Budget &amp; Finance</span></td>
+              <td className={`${tdCls} italic text-fg`}>Not charged to any PPA <span className="not-italic text-muted">— link them in Funds &amp; Expenses</span></td>
               <td className={`${numTd} text-muted`}>—</td>
               <td className={`${numTd} text-fg`}>{money(doc.unlinked)}</td>
               <td className={`${numTd} text-muted`}>—</td>

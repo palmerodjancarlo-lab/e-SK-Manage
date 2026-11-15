@@ -24,8 +24,8 @@ const buildNav = ({ pendingVerification = 0, pendingExpenses = 0 } = {}) => [
     { to: '/admin/announcements', label: 'Announcements', icon: Megaphone },
   ] },
   { id: 'finance', label: 'Finance', items: [
-    { to: '/admin/finance', label: 'Budget & Finance', icon: Wallet, badge: pendingExpenses || undefined },
-    { to: '/admin/budget', label: 'Budget Utilization', icon: PieChart },
+    { to: '/admin/budget', label: 'Annual Budget', icon: PieChart },
+    { to: '/admin/finance', label: 'Funds & Expenses', icon: Wallet, badge: pendingExpenses || undefined },
     { to: '/admin/reports', label: 'Plans & Reports', icon: FileText },
   ] },
   { id: 'people', label: 'Kabataan & Officials', items: [

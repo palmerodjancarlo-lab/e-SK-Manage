@@ -42,6 +42,7 @@ app.use(`${BASE_URI}/admin`,         require('./routes/adminRoutes'))
 app.use(`${BASE_URI}/finance`,       require('./routes/financeRoutes'))
 app.use(`${BASE_URI}/upload`,        require('./routes/uploadRoutes'))
 app.use(`${BASE_URI}/budget`,        require('./routes/budgetRoutes'))
+app.use(`${BASE_URI}/committees`,    require('./routes/committeeRoutes'))
 app.use(`${BASE_URI}/public`,        require('./routes/publicRoutes'))
 app.use(`${BASE_URI}/settings`, require('./routes/settingRoutes'));
 app.use(`${BASE_URI}/notifications`, require('./routes/notificationRoutes'))

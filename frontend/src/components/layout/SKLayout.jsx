@@ -4,7 +4,7 @@
 // cspell:words Barangay Tawiran Marinduque kabataan kagawad
 import { Outlet, useNavigate } from 'react-router-dom';
 import {
-  LayoutDashboard, Megaphone, CalendarDays, Wallet, FolderKanban, Gift, Users, FileText, Settings, ClipboardCheck,
+  LayoutDashboard, Megaphone, CalendarDays, Wallet, FolderKanban, Gift, Users, FileText, Settings, ClipboardCheck, PieChart,
 } from 'lucide-react';
 import { useAuth } from '../../context/auth-store';
 import { roleLabel, ROLES, HEAD_ROLES } from '../../lib/roles';
@@ -21,7 +21,8 @@ const SECTIONS = [
     { to: '/sk/announcements', label: 'Announcements', icon: Megaphone, roles: [...CHAIR, ROLES.SECRETARY] },
   ] },
   { id: 'finance', label: 'Finance', items: [
-    { to: '/sk/finance', label: 'Budget & Finance', icon: Wallet, roles: ALL }, // view-only for secretary & kagawad
+    { to: '/sk/budget', label: 'Annual Budget', icon: PieChart, roles: ALL }, // Treasurer prepares it; others read it
+    { to: '/sk/finance', label: 'Funds & Expenses', icon: Wallet, roles: ALL }, // view-only for secretary & kagawad
     { to: '/sk/reports', label: 'Plans & Reports', icon: FileText, roles: [...CHAIR, ROLES.TREASURER] },
   ] },
   { id: 'people', label: 'Kabataan', items: [

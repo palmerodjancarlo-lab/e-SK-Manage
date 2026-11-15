@@ -4,12 +4,15 @@
 // Also carries the planning metadata used to generate the CBYDP / ABYIP forms.
 
 const mongoose = require('mongoose')
+const { STAGE_KEYS, LEGACY_STAGE, BENEFICIARY_GROUPS } = require('../config/budget')
 
 const programSchema = new mongoose.Schema({
   title:        { type:String, required:true, trim:true },
   description:  { type:String, trim:true },
   category:     { type:String, enum:['Youth Development','Health','Livelihood','Education','Environment','Sports','Peace and Order','Other'], default:'Other' },
-  status:       { type:String, enum:['planned','ongoing','completed','cancelled'], default:'planned' },
+  // Stage: proposed → ongoing → implemented → liquidated (or cancelled). Older records may still
+  // say planned/completed until the startup migration renames them (utils/migrations.js).
+  status:       { type:String, enum:[...STAGE_KEYS, ...Object.keys(LEGACY_STAGE)], default:'proposed' },
   // Published to kabataan (Programs page, landing page). Off = officers only.
   showToKabataan: { type:Boolean, default:true },
   startDate:    { type:Date },
@@ -63,14 +66,18 @@ const programSchema = new mongoose.Schema({
   }],
   notes: { type:String },
 
-  // Who the PPA is for, e.g. "Out-of-school youth aged 15–24", and how many
+  // Who the PPA is for: groups from a fixed list, open age (adults may benefit too),
+  // optional details, and how many
+  beneficiaryGroups:   [{ type:String, enum:BENEFICIARY_GROUPS }],
+  openAge:             { type:Boolean, default:false },
   targetBeneficiaries: { type:String, default:'', trim:true },
   beneficiaryCount:    { type:Number, default:null, min:0 },
+  updatedBy:           { type:mongoose.Schema.Types.ObjectId, ref:'User', default:null },
 
   // Dated progress log, newest last. Kabataan see these on the Programs page.
   progressUpdates: [{
     note:     { type:String, required:true, trim:true },
-    progress: { type:Number, min:0, max:100, default:null }, // optional % complete
+    progress: { type:Number, min:0, max:100, default:null }, // only on updates from before the stages
     status:   { type:String, default:'' },                   // status set with this update, if any
     postedBy: { type:mongoose.Schema.Types.ObjectId, ref:'User' },
     postedAt: { type:Date, default:Date.now },

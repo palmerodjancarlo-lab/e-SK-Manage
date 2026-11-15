@@ -37,6 +37,11 @@ const expenseSchema = new mongoose.Schema({
     default:  Date.now,
   },
 
+  // Object of expenditure (account title/code from config/budget.js ACCOUNTS) and its class.
+  // The class decides which part of the PPA's appropriation (PS / MOOE / CO) it is charged to.
+  objectCode:  { type:String, default:'' },
+  budgetClass: { type:String, enum:['', 'ps', 'mooe', 'co'], default:'' },
+
   activity: { type:mongoose.Schema.Types.ObjectId, ref:'Activity', default:null },
   project:  { type:mongoose.Schema.Types.ObjectId, ref:'Project',  default:null },
   program:  { type:mongoose.Schema.Types.ObjectId, ref:'Program',  default:null },

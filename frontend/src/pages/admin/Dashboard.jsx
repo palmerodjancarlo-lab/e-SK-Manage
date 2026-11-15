@@ -227,7 +227,7 @@ export default function AdminDashboard() {
 
         <Card className="lg:order-1 lg:col-span-2">
           <CardContent>
-            <SectionTitle icon={Wallet} to="/admin/finance" linkLabel="Budget & Finance">Treasury overview</SectionTitle>
+            <SectionTitle icon={Wallet} to="/admin/finance" linkLabel="Funds & Expenses">Treasury overview</SectionTitle>
             <div className="grid grid-cols-1 divide-y divide-border rounded-xl border border-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
               <MiniStat label="Total funds" value={peso(funds)} />
               <MiniStat label="Total spent" value={peso(spent)} tone="text-danger" />

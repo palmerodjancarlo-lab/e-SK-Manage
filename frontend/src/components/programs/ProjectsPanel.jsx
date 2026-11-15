@@ -70,7 +70,7 @@ export default function ProjectsPanel({ program, canManage, onChanged }) {
           onAttendance={setAttendFor} />
       ))}
 
-      {projForm && <ProjectForm program={program} data={projForm.data} onClose={() => setProjForm(null)} onDone={() => { setProjForm(null); refresh(); }} />}
+      {projForm && <ProjectForm program={program} projects={projects} data={projForm.data} onClose={() => setProjForm(null)} onDone={() => { setProjForm(null); refresh(); }} />}
       {actForm && <ActivityForm project={actForm.project} data={actForm.data} onClose={() => setActForm(null)} onDone={() => { setActForm(null); refresh(); }} />}
       {attendFor && <AttendanceModal activity={attendFor} onClose={() => setAttendFor(null)} onDone={refresh} />}
       <Modal open={!!confirm} onClose={() => setConfirm(null)} title="Are you sure?"
@@ -155,8 +155,12 @@ function ProjectCard({ project: p, canManage, onEdit, onDelete, onAddActivity, o
   );
 }
 
-function ProjectForm({ program, data: d, onClose, onDone }) {
+function ProjectForm({ program, projects = [], data: d, onClose, onDone }) {
   const isEdit = !!d._id;
+  // What is left of the program's appropriation for this project
+  const appropriation = Number(program.totalBudget) || 0;
+  const others = projects.filter((x) => x._id !== d._id).reduce((s, x) => s + (Number(x.allocatedBudget) || 0), 0);
+  const left = Math.max(0, appropriation - others);
   const [form, setForm] = useState({
     title: d.title || '', description: d.description || '', status: d.status || 'planned',
     startDate: d.startDate ? localDateInput(d.startDate) : '', endDate: d.endDate ? localDateInput(d.endDate) : '',
@@ -185,7 +189,9 @@ function ProjectForm({ program, data: d, onClose, onDone }) {
           <Input label="Start date" name="startDate" type="date" value={form.startDate} onChange={on} />
           <Input label="End date" name="endDate" type="date" value={form.endDate} onChange={on} />
         </div>
-        <Input label="Budget set aside (₱)" name="allocatedBudget" type="number" min="0" step="0.01" value={form.allocatedBudget} onChange={on} hint="From this program’s budget. Activity costs are compared against it." />
+        <Input label="Allocated budget (₱)" name="allocatedBudget" type="number" min="0" step="0.01" value={form.allocatedBudget} onChange={on}
+          error={Number(form.allocatedBudget) > left ? `Only ${peso(left)} of the program’s ${peso(appropriation)} is left to allocate.` : undefined}
+          hint={`${peso(left)} of the program’s ${peso(appropriation)} appropriation is left to allocate. Its activities’ estimated costs must fit inside this.`} />
         <Textarea label="Notes" name="notes" rows={2} value={form.notes} onChange={on} />
       </form>
     </Modal>
@@ -194,6 +200,11 @@ function ProjectForm({ program, data: d, onClose, onDone }) {
 
 function ActivityForm({ project, data: d, onClose, onDone }) {
   const isEdit = !!d._id;
+  const qc = useQueryClient();
+  // What is left of the project's allocated budget for this activity
+  const siblings = qc.getQueryData(['project-activities', project._id]) || [];
+  const allocated = Number(project.allocatedBudget) || 0;
+  const left = Math.max(0, allocated - siblings.filter((a) => a._id !== d._id).reduce((s, a) => s + (Number(a.estimatedCost) || 0), 0));
   const [form, setForm] = useState({
     title: d.title || '', type: d.type || 'Other', status: d.status || 'planned', description: d.description || '',
     startDate: d.startDate ? localDateInput(d.startDate) : '', endDate: d.endDate ? localDateInput(d.endDate) : '',
@@ -226,7 +237,9 @@ function ActivityForm({ project, data: d, onClose, onDone }) {
         </div>
         <Input label="Venue" name="venue" value={form.venue} onChange={on} placeholder="e.g. Covered court" leftIcon={<MapPin className="h-4 w-4" />} />
         <div className="grid gap-4 sm:grid-cols-2">
-          <Input label="Estimated cost (₱)" name="estimatedCost" type="number" min="0" step="0.01" value={form.estimatedCost} onChange={on} />
+          <Input label="Estimated cost (₱)" name="estimatedCost" type="number" min="0" step="0.01" value={form.estimatedCost} onChange={on}
+            error={Number(form.estimatedCost) > left ? `Only ${peso(left)} of the project’s allocated budget is left.` : undefined}
+            hint={`${peso(left)} of the project’s ${peso(allocated)} is left.`} />
           <CriterionSelect value={form.criterion} onChange={on} />
         </div>
         <Textarea label="Description" name="description" rows={2} value={form.description} onChange={on} />

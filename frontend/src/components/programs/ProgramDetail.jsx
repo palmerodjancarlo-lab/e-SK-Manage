@@ -1,21 +1,25 @@
 // Program (PPA) details: who it's for, progress log, projects & activities (with attendance),
 // photos and supporting documents. Everyone in the consoles can read it; the Chairperson
-// (canManage) manages it. Any SK officer can record attendance and add photos.
+// (canManage) manages it. The head of the PPA's committee (canContribute) may post progress
+// notes and attach files, and remove only their own. Only the Chairperson changes the stage.
+// Any SK officer can record attendance and add photos.
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { Users, MessageSquarePlus, Paperclip, Trash2, FileText, Upload, ExternalLink, EyeOff, Loader2 } from 'lucide-react';
 import api from '../../lib/api';
 import { cn } from '../../lib/utils';
-import { STATUS_DOT, statusLabel } from '../../lib/programs';
+import { STATUS_DOT, statusLabel, stageOf, STAGE_FLOW } from '../../lib/programs';
+import { useBudgetRef } from '../../lib/budget';
+import StageTrack from './StageTrack';
 import { Modal, Button, Textarea, Input, Select, IconButton, Badge } from '../ui';
 import ProjectsPanel from './ProjectsPanel';
 import PhotosPanel from './PhotosPanel';
 
 const fmt = (d) => (d ? new Date(d).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }) : '');
-const STATUSES = ['planned', 'ongoing', 'completed', 'cancelled'];
 
-export default function ProgramDetail({ program: p, canManage, onClose, onChanged }) {
+export default function ProgramDetail({ program: p, canManage, canContribute = canManage, userId, onClose, onChanged }) {
+  const mine = (by) => canManage || (canContribute && by && String(by._id || by) === String(userId));
   const [tab, setTab] = useState('updates');
   const updates = [...(p.progressUpdates || [])].reverse();
   const docs = p.documents || [];
@@ -26,19 +30,20 @@ export default function ProgramDetail({ program: p, canManage, onClose, onChange
       <div className="space-y-5">
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="inline-flex items-center gap-1.5 rounded-md border border-border px-2 py-0.5 text-xs font-semibold text-fg">
-            <span aria-hidden="true" className={cn('h-2 w-2 rounded-full', STATUS_DOT[p.status] || 'bg-subtle')} />{statusLabel(p.status)}
+            <span aria-hidden="true" className={cn('h-2 w-2 rounded-full', STATUS_DOT[stageOf(p.status)] || 'bg-subtle')} />{statusLabel(stageOf(p.status))}
           </span>
+          {p.personResponsible && <Badge variant="default">{p.personResponsible}</Badge>}
+          {!canManage && canContribute && <Badge variant="success">Your committee</Badge>}
           {p.showToKabataan === false && <Badge variant="default"><EyeOff className="h-3 w-3" /> Hidden from kabataan</Badge>}
         </div>
+        <StageTrack status={p.status} />
 
         <div className="flex items-start gap-3 rounded-xl bg-surface2/60 p-3">
           <Users aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
           <div className="text-sm">
             <p className="font-semibold text-fg">Target beneficiaries</p>
             <p className="text-muted">
-              {p.targetBeneficiaries || p.beneficiaryCount != null
-                ? [p.beneficiaryCount != null ? `${p.beneficiaryCount.toLocaleString()} people` : '', p.targetBeneficiaries].filter(Boolean).join(' · ')
-                : 'Not set yet.'}
+              {[p.beneficiaryCount != null ? `${p.beneficiaryCount.toLocaleString()} people` : '', (p.beneficiaryGroups || []).join(', '), p.openAge ? 'open age (adults may also benefit)' : '', p.targetBeneficiaries].filter(Boolean).join(' · ') || 'Not set yet.'}
             </p>
           </div>
         </div>
@@ -58,7 +63,7 @@ export default function ProgramDetail({ program: p, canManage, onClose, onChange
 
         {tab === 'updates' && (
           <div className="space-y-4">
-            {canManage && <UpdateForm program={p} onDone={onChanged} />}
+            {canContribute && <UpdateForm program={p} canStage={canManage} onDone={onChanged} />}
             {updates.length === 0 ? <p className="py-4 text-center text-sm text-muted">No progress updates yet.</p> : (
               <ol className="relative space-y-4 border-l-2 border-border pl-5">
                 {updates.map((u) => (
@@ -68,17 +73,11 @@ export default function ProgramDetail({ program: p, canManage, onClose, onChange
                       <div className="min-w-0">
                         <p className="text-xs text-subtle">
                           {fmt(u.postedAt)}{u.postedBy?.firstName ? ` · ${u.postedBy.firstName} ${u.postedBy.lastName}` : ''}
-                          {u.status ? ` · marked ${statusLabel(u.status).toLowerCase()}` : ''}
+                          {u.status ? ` · moved to ${statusLabel(stageOf(u.status))}` : ''}
                         </p>
                         <p className="mt-0.5 whitespace-pre-line text-sm text-fg">{u.note}</p>
-                        {u.progress != null && (
-                          <div className="mt-2 flex items-center gap-2">
-                            <div className="h-1.5 w-32 overflow-hidden rounded-full bg-surface2" aria-hidden="true"><div className="h-full rounded-full bg-primary" style={{ width: `${u.progress}%` }} /></div>
-                            <span className="text-xs font-semibold tabular-nums text-muted">{u.progress}% done</span>
-                          </div>
-                        )}
                       </div>
-                      {canManage && <RemoveButton label="Remove this update" url={`/programs/${p._id}/updates/${u._id}`} onDone={onChanged} />}
+                      {mine(u.postedBy) && (canManage || !u.status) && <RemoveButton label="Remove this update" url={`/programs/${p._id}/updates/${u._id}`} onDone={onChanged} />}
                     </div>
                   </li>
                 ))}
@@ -89,7 +88,7 @@ export default function ProgramDetail({ program: p, canManage, onClose, onChange
 
         {tab === 'documents' && (
           <div className="space-y-4">
-            {canManage && <DocumentForm program={p} onDone={onChanged} />}
+            {canContribute && <DocumentForm program={p} onDone={onChanged} />}
             {docs.length === 0 ? <p className="py-4 text-center text-sm text-muted">No documents attached yet.</p> : (
               <ul className="divide-y divide-border rounded-xl border border-border">
                 {docs.map((d) => (
@@ -101,7 +100,7 @@ export default function ProgramDetail({ program: p, canManage, onClose, onChange
                       </a>
                       <p className="text-xs text-subtle">{fmt(d.uploadedAt)}{d.uploadedBy?.firstName ? ` · ${d.uploadedBy.firstName} ${d.uploadedBy.lastName}` : ''}</p>
                     </div>
-                    {canManage && <RemoveButton label={`Remove ${d.name}`} url={`/programs/${p._id}/documents/${d._id}`} onDone={onChanged} />}
+                    {mine(d.uploadedBy) && <RemoveButton label={`Remove ${d.name}`} url={`/programs/${p._id}/documents/${d._id}`} onDone={onChanged} />}
                   </li>
                 ))}
               </ul>
@@ -124,24 +123,32 @@ function RemoveButton({ label, url, onDone }) {
     onClick={() => { if (window.confirm(`${label}?`)) m.mutate(); }} />;
 }
 
-function UpdateForm({ program, onDone }) {
+// Progress is the program's stage (the SK's basis) — each move is a dated, logged update
+function UpdateForm({ program, canStage, onDone }) {
+  const ref = useBudgetRef();
+  const current = stageOf(program.status);
   const [note, setNote] = useState('');
-  const [progress, setProgress] = useState('');
   const [status, setStatus] = useState('');
+  const next = STAGE_FLOW[STAGE_FLOW.indexOf(current) + 1];
+  const choices = [...STAGE_FLOW, 'cancelled'].filter((s) => s !== current);
+  const pick = (ref.data?.stages || []).find((s) => s.key === status);
   const m = useMutation({
-    mutationFn: () => api.post(`/programs/${program._id}/updates`, { note: note.trim(), progress: progress === '' ? null : Number(progress), status }),
-    onSuccess: (r) => { toast.success(r.data.message || 'Posted.'); setNote(''); setProgress(''); setStatus(''); onDone(); },
+    mutationFn: () => api.post(`/programs/${program._id}/updates`, { note: note.trim(), status }),
+    onSuccess: (r) => { toast.success(status ? `Moved to ${statusLabel(status)}.` : (r.data.message || 'Posted.')); setNote(''); setStatus(''); onDone(); },
     onError: (e) => toast.error(e.response?.data?.message || 'Could not post.'),
   });
   return (
     <form className="space-y-3 rounded-xl border border-border p-3" onSubmit={(e) => { e.preventDefault(); if (note.trim() && !m.isPending) m.mutate(); }}>
-      <Textarea label="Post a progress update" rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Venue booked and 40 participants registered." />
-      <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-        <Input label="Done so far (%)" type="number" min="0" max="100" value={progress} onChange={(e) => setProgress(e.target.value)} placeholder="Optional" />
-        <Select label="Change status" value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="">Keep “{statusLabel(program.status)}”</option>
-          {STATUSES.filter((s) => s !== program.status).map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
-        </Select>
+      <Textarea label="Post a progress update" rows={2} value={note} onChange={(e) => setNote(e.target.value)}
+        placeholder={current === 'proposed' ? 'e.g. SK Resolution No. 7 approved; venue booked.' : 'e.g. Elimination games finished; 96 players took part.'} />
+      <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+        {canStage ? (
+          <Select label="Stage" value={status} onChange={(e) => setStatus(e.target.value)}
+            hint={pick ? pick.description : next ? `Next stage: ${statusLabel(next)}.` : undefined}>
+            <option value="">Keep “{statusLabel(current)}”</option>
+            {choices.map((s) => <option key={s} value={s}>{s === next ? `${statusLabel(s)} (next)` : statusLabel(s)}</option>)}
+          </Select>
+        ) : <p className="text-xs text-subtle">Stage: <span className="font-semibold text-fg">{statusLabel(current)}</span>. Only the SK Chairperson moves a PPA to the next stage.</p>}
         <Button type="submit" loading={m.isPending} disabled={!note.trim()}><MessageSquarePlus className="h-4 w-4" /> Post</Button>
       </div>
     </form>

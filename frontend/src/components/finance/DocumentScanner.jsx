@@ -19,6 +19,7 @@ import { Modal, Button, Input, Select, Textarea } from '../ui';
 import { cn, localDateInput } from '../../lib/utils';
 import { EXPENSE_CATEGORIES, FUND_SOURCES, EMPTY_PPA } from '../../lib/finance';
 import PpaPicker from './PpaPicker';
+import ObjectSelect from './ObjectSelect';
 
 
 const peso = (n) => `₱${Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -209,9 +210,10 @@ export default function DocumentScanner({ open, kind = 'expense', onClose, onDon
         if (!form.title?.trim()) return toast.error('Give this expense a title.');
         if (!clean.length || total <= 0) return toast.error('Add at least one item with a description and amount.');
         if (!form.dateSpent) return toast.error('Enter the date on the receipt.');
+        if (!form.objectCode) return toast.error('Choose the object of expenditure (what the money was spent on).');
         setSaving(true);
         await api.post('/finance/expenses', {
-          title: form.title.trim(), vendor: form.vendor.trim(), category: form.category,
+          title: form.title.trim(), vendor: form.vendor.trim(), category: form.category, objectCode: form.objectCode || '',
           dateSpent: form.dateSpent, receiptDate: form.dateSpent, receiptNumber: form.receiptNumber.trim(),
           notes: form.notes.trim(), amount: total, items: clean,
           source: doc ? 'scanned' : 'manual', receiptPhoto: doc?.url || '',
@@ -343,6 +345,7 @@ export default function DocumentScanner({ open, kind = 'expense', onClose, onDon
                   </Select>
                 </div>
 
+                <ObjectSelect value={form.objectCode || ''} onChange={(v) => setForm((f) => ({ ...f, objectCode: v }))} />
                 <PpaPicker value={ppa} onChange={setPpa} />
 
                 <fieldset>

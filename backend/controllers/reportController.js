@@ -34,6 +34,7 @@ const getAbyipPrefill = async (req, res) => {
 
     // ── PPA rows (Programs for this year), grouped by area ──
     const programs = await Program.find({
+      status: { $ne: 'cancelled' }, // a cancelled PPA is no longer part of the plan
       $or: [
         { fiscalYear: year },
         { startDate: { $lte: end }, endDate: { $gte: start } },

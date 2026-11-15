@@ -13,6 +13,21 @@ const { pointsEligibility } = require('../config/pointsPolicy')
 const { eventCriterion, criterionOf } = require('../config/awardMatrix')
 const Announcement = require('../models/Announcement')
 const Expense = require('../models/Expense')
+const {
+  STAGE_KEYS, normalizeStage, PUBLIC_STAGES, BENEFICIARY_GROUPS, appropriationOf, num,
+} = require('../config/budget')
+const { checkProgramBudget, peso, round } = require('../utils/budgetLedger')
+const Committee = require('../models/Committee')
+
+// The Chairperson manages every PPA. The head of the committee named as the PPA's
+// person responsible may also post progress notes and attach documents to it.
+const HEAD_ROLES = ['admin', 'sk_chairperson']
+const isChair = (user) => HEAD_ROLES.includes(user?.role)
+const leadsCommittee = async (program, user) => {
+  if (!program.personResponsible || !user?._id) return false
+  return !!(await Committee.exists({ name: program.personResponsible, head: user._id, isActive: true }))
+}
+const NOT_YOURS = 'Only the SK Chairperson or the head of this PPA’s committee can do this.'
 
 // Helper: recalculate project cost from its activities
 const syncProjectCost = async (projectId) => {
@@ -49,6 +64,8 @@ const getPrograms = async (req, res) => {
       .populate('progressUpdates.postedBy', 'firstName lastName role')
       .populate('documents.uploadedBy', 'firstName lastName role')
       .sort({ createdAt: -1 })
+      .lean()
+    programs.forEach((p) => { p.status = normalizeStage(p.status) })
     res.json({ programs })
   } catch (error) {
     serverError(res, error)
@@ -73,59 +90,79 @@ const getProgram = async (req, res) => {
   }
 }
 
+// Clean a program form into stored fields (unknown fields are ignored)
+const TEXT = ['title', 'description', 'area', 'referenceCode', 'centerOfParticipation', 'objective',
+  'performanceIndicator', 'expectedResults', 'dateOfImplementation', 'personResponsible', 'targetBeneficiaries', 'notes']
+const CATEGORIES = ['Youth Development', 'Health', 'Livelihood', 'Education', 'Environment', 'Sports', 'Peace and Order', 'Other']
+const readProgram = (b = {}) => {
+  const out = {}
+  for (const k of TEXT) if (typeof b[k] === 'string') out[k] = b[k].trim().slice(0, k === 'title' ? 160 : 1000)
+  if (CATEGORIES.includes(b.category)) out.category = b.category
+  for (const k of ['startDate', 'endDate']) if (b[k] !== undefined) out[k] = b[k] ? new Date(b[k]) : null
+  if (b.showToKabataan !== undefined) out.showToKabataan = b.showToKabataan !== false
+  if (b.openAge !== undefined) out.openAge = !!b.openAge
+  if (b.fiscalYear !== undefined) { const y = Number(b.fiscalYear); out.fiscalYear = Number.isInteger(y) && y >= 2000 && y <= 2100 ? y : null }
+  if (Array.isArray(b.beneficiaryGroups)) out.beneficiaryGroups = [...new Set(b.beneficiaryGroups.filter((g) => BENEFICIARY_GROUPS.includes(g)))]
+  if (b.beneficiaryCount !== undefined) {
+    const n = Number(b.beneficiaryCount)
+    out.beneficiaryCount = b.beneficiaryCount === '' || b.beneficiaryCount === null || !Number.isFinite(n) ? null : Math.max(0, Math.round(n))
+  }
+  if (b.targets && typeof b.targets === 'object') {
+    out.targets = Object.fromEntries(['fy1', 'fy2', 'fy3'].map((k) => [k, typeof b.targets[k] === 'string' ? b.targets[k].trim().slice(0, 300) : '']))
+  }
+  if (b.budget && typeof b.budget === 'object') {
+    out.budget = { mooe: num(b.budget.mooe), personnelServices: num(b.budget.personnelServices), capitalOutlay: num(b.budget.capitalOutlay) }
+  }
+  return out
+}
+const invalid = (v) => v.startDate && v.endDate && v.endDate < v.startDate ? 'The end date is before the start date.' : null
+
+// Announce a program to everyone once kabataan can see it (it is under way and published)
+const announceIfPublic = async (program, userId) => {
+  if (!PUBLIC_STAGES.includes(program.status) || program.showToKabataan === false) return
+  try {
+    if (await Announcement.exists({ sourceType: 'program', sourceId: program._id })) return
+    await Announcement.create({
+      title: `New Program: ${program.title}`,
+      content: program.description || 'The SK has started a new program. See the details below.',
+      category: 'Programs', sourceType: 'program', sourceId: program._id,
+      meta: { kind: 'program', status: program.status, startDate: program.startDate || null },
+      author: userId, isPinned: false,
+    })
+  } catch (annErr) {
+    console.log('Program auto-announcement (non-critical):', annErr.message)
+  }
+}
+
+// Rules for moving a program to a stage. Returns an error message or null.
+//   ongoing    — needs a supporting document (the panel: it stays a plan until the papers are complete)
+//   liquidated — no expense of the program may still be waiting for approval
+const stageError = async (program, to) => {
+  if (!STAGE_KEYS.includes(to)) return 'Choose a valid stage.'
+  if (to === 'ongoing' && normalizeStage(program.status) === 'proposed' && !(program.documents || []).length) {
+    return 'Attach the supporting document (approved proposal, SK resolution or Annual Budget) in Files before marking it Ongoing.'
+  }
+  if (to === 'liquidated') {
+    const pending = await Expense.countDocuments({ program: program._id, status: 'pending', isVoided: false })
+    if (pending) return `${pending} expense${pending === 1 ? ' is' : 's are'} still waiting for approval — approve or reject ${pending === 1 ? 'it' : 'them'} before marking the program Liquidated.`
+  }
+  return null
+}
+
 // POST /api/programs
 const createProgram = async (req, res) => {
   try {
-    const {
-      title, description, category, status, startDate, endDate, municipality, barangay, fundSources, notes,
-      fiscalYear, area, referenceCode, centerOfParticipation, objective, performanceIndicator,
-      expectedResults, dateOfImplementation, personResponsible, targets, budget,
-      targetBeneficiaries, beneficiaryCount, showToKabataan,
-    } = req.body
-    if (!title) return res.status(400).json({ message: 'Program title is required.' })
-
-    const b = budget || {}
-    const budgetSum = (b.mooe || 0) + (b.personnelServices || 0) + (b.capitalOutlay || 0)
-    const fundSum = (fundSources || []).reduce((sum, f) => sum + (f.amount || 0), 0)
-    const totalBudget = fundSum || budgetSum
+    const v = readProgram(req.body)
+    if (!v.title) return res.status(400).json({ message: 'Program title is required.' })
+    if (invalid(v)) return res.status(400).json({ message: invalid(v) })
+    v.status = 'proposed' // every PPA starts as a proposal
+    const err = await checkProgramBudget({ next: v })
+    if (err) return res.status(400).json({ message: err })
 
     const program = await Program.create({
-      title, description, category, status, startDate, endDate,
-      municipality, barangay, fundSources: fundSources || [],
-      totalBudget, organizer: req.user._id, notes,
-      fiscalYear, area, referenceCode, centerOfParticipation, objective, performanceIndicator,
-      expectedResults, dateOfImplementation, personResponsible,
-      targetBeneficiaries, beneficiaryCount: beneficiaryCount === '' ? null : beneficiaryCount,
-      showToKabataan: showToKabataan !== false,
-      targets: targets || {},
-      budget: { mooe: b.mooe || 0, personnelServices: b.personnelServices || 0, capitalOutlay: b.capitalOutlay || 0 },
+      ...v, totalBudget: appropriationOf(v).total, organizer: req.user._id, updatedBy: req.user._id,
     })
-
-    // Auto-announcement so the program shows up for everyone (no budget figures shared).
-    // Details live in `meta` (structured) for a clean labeled layout in the UI.
-    // Linked back via sourceType/sourceId so deleting the program removes it (cascade).
-    try {
-      await Announcement.create({
-        title:      `New Program: ${program.title}`,
-        content:    program.description
-                      ? program.description
-                      : `The SK has added a new program. See the details below.`,
-        category:   'Programs',
-        sourceType: 'program',
-        sourceId:   program._id,
-        meta: {
-          kind:      'program',
-          status:    program.status || '',
-          startDate: program.startDate || null,
-        },
-        author:     req.user._id,
-        isPinned:   false,
-      })
-    } catch (annErr) {
-      console.log('Program auto-announcement (non-critical):', annErr.message)
-    }
-
-    await AuditLog.create({ user: req.user._id, action: 'CREATE_PROGRAM', details: `Created Program: ${title}` })
+    await AuditLog.create({ user: req.user._id, action: 'CREATE_PROGRAM', details: `Created Program: ${program.title} (FY ${program.fiscalYear || '—'}, ${peso(program.totalBudget)})` })
     res.status(201).json({ message: 'Program created.', program })
   } catch (error) {
     serverError(res, error)
@@ -135,36 +172,45 @@ const createProgram = async (req, res) => {
 // PUT /api/programs/:id
 const updateProgram = async (req, res) => {
   try {
-    // Progress updates, documents and photos have their own endpoints; organizer is fixed
-    // eslint-disable-next-line no-unused-vars
-    const { fundSources, budget, progressUpdates, documents, organizer, photos, ...rest } = req.body
-    let update = { ...rest }
-    if (update.beneficiaryCount === '') update.beneficiaryCount = null
+    const program = await Program.findById(req.params.id)
+    if (!program) return res.status(404).json({ message: 'Program not found' })
+    const v = readProgram(req.body)
+    if (v.title === '') return res.status(400).json({ message: 'Program title is required.' })
+    const next = { ...program.toObject(), ...v, status: normalizeStage(program.status) }
+    if (invalid(next)) return res.status(400).json({ message: invalid(next) })
 
-    if (budget) update.budget = budget
-
-    if (fundSources) {
-      update.fundSources = fundSources
-      update.totalBudget = fundSources.reduce((sum, f) => sum + (f.amount || 0), 0)
-    } else if (budget) {
-      const bs = (budget.mooe || 0) + (budget.personnelServices || 0) + (budget.capitalOutlay || 0)
-      if (bs) update.totalBudget = bs
+    // A stage change through the form follows the same rules as a progress update
+    const to = typeof req.body.status === 'string' ? normalizeStage(req.body.status) : null
+    if (to && to !== next.status) {
+      const sErr = await stageError(program, to)
+      if (sErr) return res.status(400).json({ message: sErr })
+      next.status = to
     }
 
-    const program = await Program.findByIdAndUpdate(req.params.id, update, { new: true })
-    if (!program) return res.status(404).json({ message: 'Program not found' })
+    if (v.budget || v.fiscalYear !== undefined || to) {
+      const err = await checkProgramBudget({ next, programId: program._id })
+      if (err) return res.status(400).json({ message: err })
+      // …and not below what its projects already have allocated
+      const allocated = round((await Project.find({ program: program._id }).select('allocatedBudget').lean()).reduce((s, p) => s + (p.allocatedBudget || 0), 0))
+      if (allocated > appropriationOf(next).total) {
+        return res.status(400).json({ message: `Its projects already have ${peso(allocated)} allocated — the program's appropriation can't be lower than that.` })
+      }
+    }
+
+    const before = { title: program.title, total: program.totalBudget, status: program.status }
+    Object.assign(program, v, { status: next.status, totalBudget: appropriationOf(next).total || program.totalBudget, updatedBy: req.user._id })
+    await program.save()
+    await announceIfPublic(program, req.user._id)
 
     // Keep the linked announcement's headline in sync
-    try {
-      await Announcement.updateMany(
-        { sourceType: 'program', sourceId: program._id },
-        { title: `New Program: ${program.title}` }
-      )
-    } catch (annErr) {
-      console.log('Announcement sync (non-critical):', annErr.message)
-    }
+    await Announcement.updateMany({ sourceType: 'program', sourceId: program._id }, { title: `New Program: ${program.title}`, 'meta.status': program.status }).catch(() => {})
 
-    await AuditLog.create({ user: req.user._id, action: 'UPDATE_PROGRAM', details: `Updated Program: ${program.title}` })
+    const changes = [
+      before.title !== program.title && `title "${before.title}" → "${program.title}"`,
+      before.total !== program.totalBudget && `appropriation ${peso(before.total)} → ${peso(program.totalBudget)}`,
+      before.status !== program.status && `stage ${before.status} → ${program.status}`,
+    ].filter(Boolean)
+    await AuditLog.create({ user: req.user._id, action: 'UPDATE_PROGRAM', details: `Updated Program: ${program.title}${changes.length ? ` — ${changes.join('; ')}` : ''}` })
     res.json({ message: 'Program updated.', program })
   } catch (error) {
     serverError(res, error)
@@ -192,6 +238,30 @@ const deleteProgram = async (req, res) => {
 
 // ── PROJECTS ──────────────────────────────────────────────────────────────────
 
+// The projects of a program may not be allocated more than the program's appropriation
+const allocationError = async (program, alloc, exceptProjectId = null) => {
+  const q = { program: program._id }
+  if (exceptProjectId) q._id = { $ne: exceptProjectId }
+  const others = round((await Project.find(q).select('allocatedBudget').lean()).reduce((s, p) => s + (p.allocatedBudget || 0), 0))
+  const total = appropriationOf(program).total || program.totalBudget || 0
+  if (round(others + alloc) > total) {
+    return `“${program.title}” has ${peso(total)} appropriated and ${peso(others)} already allocated to other projects — only ${peso(Math.max(0, total - others))} is left to allocate.`
+  }
+  return null
+}
+
+// The activities of a project may not cost more than the project's allocated budget
+const estimateError = async (project, cost, exceptActivityId = null) => {
+  const q = { project: project._id }
+  if (exceptActivityId) q._id = { $ne: exceptActivityId }
+  const others = round((await Activity.find(q).select('estimatedCost').lean()).reduce((s, a) => s + (a.estimatedCost || 0), 0))
+  if (round(others + cost) > (project.allocatedBudget || 0)) {
+    return `“${project.title}” has ${peso(project.allocatedBudget || 0)} allocated and its other activities are estimated at ${peso(others)} — only ${peso(Math.max(0, (project.allocatedBudget || 0) - others))} is left for this one.`
+  }
+  return null
+}
+
+
 // GET /api/programs/:programId/projects
 const getProjects = async (req, res) => {
   try {
@@ -213,10 +283,13 @@ const createProject = async (req, res) => {
 
     const program = await Program.findById(req.params.programId)
     if (!program) return res.status(404).json({ message: 'Program not found' })
+    const alloc = num(allocatedBudget)
+    const aErr = await allocationError(program, alloc)
+    if (aErr) return res.status(400).json({ message: aErr })
 
     const project = await Project.create({
       program: program._id, title, description, status,
-      startDate, endDate, coordinator, allocatedBudget: allocatedBudget || 0,
+      startDate, endDate, coordinator, allocatedBudget: alloc,
       createdBy: req.user._id, notes,
     })
 
@@ -230,8 +303,18 @@ const createProject = async (req, res) => {
 // PUT /api/projects/:id
 const updateProject = async (req, res) => {
   try {
-    const project = await Project.findByIdAndUpdate(req.params.id, pick(req.body, PROJECT_EDITABLE), { new: true, runValidators: true })
-    if (!project) return res.status(404).json({ message: 'Project not found' })
+    const changes = pick(req.body, PROJECT_EDITABLE)
+    const current = await Project.findById(req.params.id)
+    if (!current) return res.status(404).json({ message: 'Project not found' })
+    if (changes.allocatedBudget !== undefined) {
+      changes.allocatedBudget = num(changes.allocatedBudget)
+      const program = await Program.findById(current.program)
+      const aErr = program && await allocationError(program, changes.allocatedBudget, current._id)
+      if (aErr) return res.status(400).json({ message: aErr })
+      const estimated = round((await Activity.find({ project: current._id }).select('estimatedCost').lean()).reduce((s, a) => s + (a.estimatedCost || 0), 0))
+      if (estimated > changes.allocatedBudget) return res.status(400).json({ message: `Its activities already add up to ${peso(estimated)} — the allocated budget can't be lower than that.` })
+    }
+    const project = await Project.findByIdAndUpdate(req.params.id, changes, { new: true, runValidators: true })
 
     await syncProgramCost(project.program)
 
@@ -278,12 +361,14 @@ const createActivity = async (req, res) => {
 
     const project = await Project.findById(req.params.projectId).populate('program')
     if (!project) return res.status(404).json({ message: 'Project not found' })
+    const eErr = await estimateError(project, num(estimatedCost))
+    if (eErr) return res.status(400).json({ message: eErr })
 
     const activity = await Activity.create({
       project: project._id,
       program: project.program._id,
       title, description, type, startDate, endDate,
-      venue, estimatedCost: estimatedCost || 0,
+      venue, estimatedCost: num(estimatedCost),
       criterion: eventCriterion(req.body.criterion),
       createdBy: req.user._id, notes,
     })
@@ -321,6 +406,12 @@ const updateActivity = async (req, res) => {
     if (activity) {
       const changes = pick(req.body, ACTIVITY_EDITABLE)
       if (changes.criterion !== undefined) changes.criterion = eventCriterion(changes.criterion)
+      if (changes.estimatedCost !== undefined) {
+        changes.estimatedCost = num(changes.estimatedCost)
+        const project = await Project.findById(activity.project)
+        const eErr = project && await estimateError(project, changes.estimatedCost, activity._id)
+        if (eErr) return res.status(400).json({ message: eErr })
+      }
       Object.assign(activity, changes)
       await activity.save()
     }
@@ -498,25 +589,40 @@ const deletePhoto = async (req, res) => {
 // Kabataan-safe PPA tree: Program → Project → Activity with photos, status,
 // and "spent" (approved expenses) rolled up. No planned/allocated budget is exposed.
 // ── PROGRESS UPDATES & DOCUMENTS ─────────────────────────────────────────────
-const STATUSES = ['planned', 'ongoing', 'completed', 'cancelled']
 
-// POST /api/programs/:id/updates  { note, progress?, status? }
+// POST /api/programs/:id/updates  { note, status? }
+// Progress is shown by stage (proposed → ongoing → implemented → liquidated), not a typed %.
 const addProgressUpdate = async (req, res) => {
   try {
-    const note = typeof req.body.note === 'string' ? req.body.note.trim() : ''
+    const note = typeof req.body.note === 'string' ? req.body.note.trim().slice(0, 1000) : ''
     if (!note) return res.status(400).json({ message: 'Write what happened.' })
-    const raw = req.body.progress
-    const progress = raw === '' || raw === null || raw === undefined ? null : Math.round(Number(raw))
-    if (progress !== null && !(progress >= 0 && progress <= 100)) return res.status(400).json({ message: 'Progress must be 0–100%.' })
-    const status = STATUSES.includes(req.body.status) ? req.body.status : ''
 
     const program = await Program.findById(req.params.id)
     if (!program) return res.status(404).json({ message: 'Program not found' })
-    program.progressUpdates.push({ note, progress, status, postedBy: req.user._id, postedAt: new Date() })
-    if (status) program.status = status
+    const chair = isChair(req.user)
+    if (!chair && !(await leadsCommittee(program, req.user))) return res.status(403).json({ message: NOT_YOURS })
+    const from = normalizeStage(program.status)
+    const to = req.body.status ? normalizeStage(req.body.status) : ''
+    const status = to && to !== from ? to : ''
+    if (status && !chair) return res.status(403).json({ message: 'Only the SK Chairperson can change a PPA’s stage. Post your update and ask the Chairperson to move it.' })
+    if (status) {
+      const sErr = await stageError(program, status)
+      if (sErr) return res.status(400).json({ message: sErr })
+      if (status !== 'cancelled' && from === 'cancelled') {
+        const bErr = await checkProgramBudget({ next: { ...program.toObject(), status }, programId: program._id })
+        if (bErr) return res.status(400).json({ message: bErr })
+      }
+    }
+    program.progressUpdates.push({ note, progress: null, status, postedBy: req.user._id, postedAt: new Date() })
+    program.status = status || from
+    program.updatedBy = req.user._id
     await program.save()
+    if (status) {
+      await announceIfPublic(program, req.user._id)
+      await Announcement.updateMany({ sourceType: 'program', sourceId: program._id }, { 'meta.status': program.status }).catch(() => {})
+    }
 
-    await AuditLog.create({ user: req.user._id, action: 'PROGRAM_UPDATE', details: `Progress update on "${program.title}"${progress !== null ? ` (${progress}%)` : ''}${status ? ` — status: ${status}` : ''}` })
+    await AuditLog.create({ user: req.user._id, action: 'PROGRAM_UPDATE', details: `Progress update on "${program.title}"${status ? ` — stage: ${from} → ${status}` : ''}: ${note.slice(0, 120)}` })
     res.status(201).json({ message: 'Update posted.', program })
   } catch (error) {
     serverError(res, error)
@@ -530,6 +636,8 @@ const deleteProgressUpdate = async (req, res) => {
     if (!program) return res.status(404).json({ message: 'Program not found' })
     const u = program.progressUpdates.id(req.params.updateId)
     if (!u) return res.status(404).json({ message: 'Update not found' })
+    if (!isChair(req.user) && String(u.postedBy) !== String(req.user._id)) return res.status(403).json({ message: 'You can only remove updates you posted.' })
+    if (!isChair(req.user) && u.status) return res.status(403).json({ message: 'A stage change can only be removed by the SK Chairperson.' })
     u.deleteOne()
     await program.save()
     await AuditLog.create({ user: req.user._id, action: 'DELETE_PROGRAM_UPDATE', details: `Removed a progress update from "${program.title}": ${u.note.slice(0, 80)}` })
@@ -547,6 +655,7 @@ const addDocument = async (req, res) => {
     if (!name || !/^https:\/\//.test(url)) return res.status(400).json({ message: 'A file and a name are required.' })
     const program = await Program.findById(req.params.id)
     if (!program) return res.status(404).json({ message: 'Program not found' })
+    if (!isChair(req.user) && !(await leadsCommittee(program, req.user))) return res.status(403).json({ message: NOT_YOURS })
     program.documents.push({ name, url, uploadedBy: req.user._id, uploadedAt: new Date() })
     await program.save()
     await AuditLog.create({ user: req.user._id, action: 'ADD_PROGRAM_DOCUMENT', details: `Attached "${name}" to "${program.title}"` })
@@ -563,6 +672,7 @@ const deleteDocument = async (req, res) => {
     if (!program) return res.status(404).json({ message: 'Program not found' })
     const d = program.documents.id(req.params.docId)
     if (!d) return res.status(404).json({ message: 'Document not found' })
+    if (!isChair(req.user) && String(d.uploadedBy) !== String(req.user._id)) return res.status(403).json({ message: 'You can only remove documents you attached.' })
     d.deleteOne()
     await program.save()
     await AuditLog.create({ user: req.user._id, action: 'DELETE_PROGRAM_DOCUMENT', details: `Removed "${d.name}" from "${program.title}"` })
@@ -575,7 +685,7 @@ const deleteDocument = async (req, res) => {
 const getPublicPrograms = async (req, res) => {
   try {
     const [programs, projects, activities] = await Promise.all([
-      Program.find(VISIBLE).populate('organizer', 'firstName lastName').sort({ createdAt: -1 }).lean(),
+      Program.find({ ...VISIBLE, status: { $in: PUBLIC_STAGES } }).populate('organizer', 'firstName lastName').sort({ createdAt: -1 }).lean(),
       Project.find().lean(),
       Activity.find().lean(),
     ])
@@ -631,12 +741,13 @@ const getPublicPrograms = async (req, res) => {
     })
 
     const result = programs.map((g) => ({
-      _id: g._id, title: g.title, description: g.description, category: g.category, status: g.status,
+      _id: g._id, title: g.title, description: g.description, category: g.category, status: normalizeStage(g.status),
       startDate: g.startDate, endDate: g.endDate,
+      beneficiaryGroups: g.beneficiaryGroups || [], openAge: !!g.openAge,
       organizer: g.organizer ? `${g.organizer.firstName} ${g.organizer.lastName}` : '',
       targetBeneficiaries: g.targetBeneficiaries || '', beneficiaryCount: g.beneficiaryCount ?? null,
       // progress log, newest first (documents stay with the officers)
-      updates: (g.progressUpdates || []).map((u) => ({ _id: u._id, note: u.note, progress: u.progress, status: u.status, postedAt: u.postedAt })).reverse(),
+      updates: (g.progressUpdates || []).map((u) => ({ _id: u._id, note: u.note, status: u.status ? normalizeStage(u.status) : '', postedAt: u.postedAt })).reverse(),
       spent: spentProg[g._id.toString()] || 0,
       photos: safePhotos(g.photos),
       projects: projByProgram[g._id.toString()] || [],

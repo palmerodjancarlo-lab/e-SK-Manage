@@ -1,2 +1,2 @@
-// SK Console → Budget & Finance (shared implementation; permissions follow the user's role)
+// SK Console → Funds & Expenses (shared implementation; permissions follow the user's role)
 export { default } from '../shared/FinancePage';

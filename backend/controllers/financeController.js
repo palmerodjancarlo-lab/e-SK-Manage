@@ -11,6 +11,8 @@ const Program = require('../models/Program')
 const AuditLog = require('../models/AuditLog')
 const Setting = require('../models/Setting')
 const mongoose = require('mongoose')
+const { accountOf } = require('../config/budget')
+const { checkExpenseFits } = require('../utils/budgetLedger')
 
 // Which PPA an expense belongs to. The most specific pick wins and fills in its parents
 // (activity → its project and program, project → its program), so Budget Utilization
@@ -251,7 +253,7 @@ const recordExpense = async (req, res) => {
     const {
       title, description, category, amount,
       receiptNumber, receiptPhoto, receiptDate, vendor,
-      dateSpent, activity, project, program, notes, items, source,
+      dateSpent, activity, project, program, notes, items, source, objectCode,
     } = req.body
 
     const itemList = Array.isArray(items)
@@ -265,6 +267,10 @@ const recordExpense = async (req, res) => {
     if (!title || !finalAmount || !dateSpent) {
       return res.status(400).json({ message: 'Title, amount, and date spent are required.' })
     }
+
+    // What the money was spent on, in the barangay chart of accounts (sets PS / MOOE / CO)
+    const account = typeof objectCode === 'string' ? accountOf(objectCode) : null
+    if (!account) return res.status(400).json({ message: 'Choose the object of expenditure (what the money was spent on).' })
 
     const ppa = await resolvePpa({ program, project, activity })
     if (ppa.error) return res.status(400).json({ message: ppa.error })
@@ -287,6 +293,8 @@ const recordExpense = async (req, res) => {
       activity: ppa.activity,
       project: ppa.project,
       program: ppa.program,
+      objectCode: account.key,
+      budgetClass: account.cls,
       notes: notes || '',
       source: source === 'scanned' ? 'scanned' : 'manual',
       status: 'pending',
@@ -322,6 +330,16 @@ const approveExpense = async (req, res) => {
     if (!expense) return res.status(404).json({ message: 'Expense not found.' })
     if (expense.isVoided) return res.status(400).json({ message: 'Cannot approve a voided expense.' })
     if (expense.status === 'approved') return res.status(400).json({ message: 'Already approved.' })
+    if (expense.status === 'rejected') return res.status(400).json({ message: 'A rejected expense can’t be approved — record it again.' })
+
+    // It must fit the remaining appropriation of its PPA and class…
+    const budgetErr = await checkExpenseFits(expense)
+    if (budgetErr) return res.status(400).json({ message: budgetErr })
+    // …and the cash actually on hand
+    const balance = await getBalance()
+    if (expense.amount > balance.balance) {
+      return res.status(400).json({ message: `Not enough funds recorded. Balance: ₱${balance.balance.toLocaleString('en-PH')}; this expense: ₱${expense.amount.toLocaleString('en-PH')}.` })
+    }
 
     expense.status = 'approved'
     expense.approvedBy = req.user._id
@@ -393,14 +411,29 @@ const linkExpensePpa = async (req, res) => {
 
     const ppa = await resolvePpa(req.body)
     if (ppa.error) return res.status(400).json({ message: ppa.error })
-    const before = expense.program?.title || 'no PPA'
+    let account = null
+    if (req.body.objectCode !== undefined && req.body.objectCode !== '') {
+      account = typeof req.body.objectCode === 'string' ? accountOf(req.body.objectCode) : null
+      if (!account) return res.status(400).json({ message: 'Choose a valid object of expenditure.' })
+    }
+    // An approved expense already counts against its PPA — moving it must fit the new PPA too
+    if (expense.status === 'approved' && ppa.program) {
+      const moved = { amount: expense.amount, budgetClass: account ? account.cls : expense.budgetClass, program: ppa.program }
+      const same = String(expense.program?._id || expense.program) === String(ppa.program) && moved.budgetClass === expense.budgetClass
+      if (!same) {
+        const fitErr = await checkExpenseFits(moved)
+        if (fitErr) return res.status(400).json({ message: fitErr })
+      }
+    }
+    const before = [expense.program?.title || 'no PPA', expense.objectCode || 'unclassified'].join(', ')
     expense.program = ppa.program
     expense.project = ppa.project
     expense.activity = ppa.activity
+    if (account) { expense.objectCode = account.key; expense.budgetClass = account.cls }
     await expense.save()
     await expense.populate([{ path: 'program', select: 'title' }, { path: 'project', select: 'title' }, { path: 'activity', select: 'title' }])
 
-    const after = [expense.program?.title, expense.project?.title, expense.activity?.title].filter(Boolean).join(' › ') || 'no PPA'
+    const after = ([expense.program?.title, expense.project?.title, expense.activity?.title].filter(Boolean).join(' › ') || 'no PPA') + `, ${expense.objectCode || 'unclassified'}`
     await AuditLog.create({
       user: req.user._id,
       ipAddress: req.ip,
@@ -408,7 +441,7 @@ const linkExpensePpa = async (req, res) => {
       action: 'LINK_EXPENSE_PPA',
       details: `${req.user.firstName} ${req.user.lastName} linked expense "${expense.title}" (₱${expense.amount}) to ${after} (was: ${before})`,
     })
-    res.json({ message: ppa.program ? `Linked to ${after}.` : 'Expense unlinked from its PPA.', expense })
+    res.json({ message: ppa.program ? `Charged to ${after}.` : 'Expense unlinked from its PPA.', expense })
   } catch (error) {
     serverError(res, error)
   }
