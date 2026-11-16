@@ -100,6 +100,7 @@ const UserSchema = new mongoose.Schema({
   // Verification: a photo of a valid ID or proof of residency the chairperson reviews
   idPhoto:       { type:String, default:'' },
   // Removed by the SK Chairperson → Archive (restorable). Archived accounts can't sign in.
+  passwordChangedAt: { type:Date, default:null }, // tokens issued earlier are refused
   archivedAt:    { type:Date, default:null, index:true },
   archivedBy:    { type:mongoose.Schema.Types.ObjectId, ref:'User', default:null },
   archiveReason: { type:String, default:'', trim:true, maxlength:300 },
@@ -159,6 +160,9 @@ UserSchema.set('toObject', { virtuals:true })
 // Hash password before save
 UserSchema.pre('save', async function() {
   if (!this.isModified('password')) return
+  // Sessions (tokens) issued before this moment stop working (middleware/authMiddleware.js).
+  // One second back, so the fresh token handed out right after the change stays valid.
+  if (!this.isNew) this.passwordChangedAt = new Date(Date.now() - 1000)
   const salt    = await bcrypt.genSalt(10)
   this.password = await bcrypt.hash(this.password, salt)
 })

@@ -45,6 +45,8 @@ export default function FinancePage() {
   const head = isHead(user?.role);
   const canRecordFund = head; // the API only lets the Chairperson record funds
   const canRecordExpense = head || user?.role === ROLES.TREASURER;
+  // Only the SK Chairperson approves or rejects, including expenses they recorded
+  const canReview = (e) => head && e.status === 'pending' && !e.isVoided;
 
   const qc = useQueryClient();
   // ?tab=expenses opens straight to the approval list (dashboard links here)
@@ -72,7 +74,7 @@ export default function FinancePage() {
   const s = summary.data || {};
   const funds = useMemo(() => fundsQ.data?.funds || [], [fundsQ.data]);
   const expenses = useMemo(() => expsQ.data?.expenses || [], [expsQ.data]);
-  const pendingCount = expenses.filter((e) => e.status === 'pending' && !e.isVoided).length;
+  const pendingCount = expenses.filter(canReview).length; // waiting for the Chairperson's review
 
   const fundTable = useTableData(funds, { accessors: FUND_ACCESSORS, initialSort: { key: 'date', dir: 'desc' } });
   const expTable = useTableData(expenses, { accessors: EXPENSE_ACCESSORS, initialSort: { key: 'date', dir: 'desc' } });
@@ -80,7 +82,7 @@ export default function FinancePage() {
   const TABS = [
     { key: 'overview', label: 'Overview' },
     { key: 'funds', label: 'Funds', count: funds.length },
-    { key: 'expenses', label: 'Expenses', count: expenses.length, alert: head && pendingCount ? pendingCount : 0 },
+    { key: 'expenses', label: 'Expenses', count: expenses.length, alert: pendingCount },
   ];
 
   return (
@@ -207,8 +209,8 @@ export default function FinancePage() {
                     <TD label="Status"><StatusBadge status={e.isVoided ? 'voided' : e.status} /></TD>
                     {head && (
                       <TD className="text-right">
-                        <div className="flex justify-end gap-1">
-                          {e.status === 'pending' && !e.isVoided && (
+                        <div className="flex items-center justify-end gap-1">
+                          {canReview(e) && (
                             <>
                               <IconAction label={`Approve ${e.title}`} icon={Check} tone="success" onClick={() => setReason({ kind: 'approve', id: e._id })} />
                               <IconAction label={`Reject ${e.title}`} icon={X} tone="danger" onClick={() => setReason({ kind: 'reject', id: e._id })} />

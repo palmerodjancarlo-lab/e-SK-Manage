@@ -28,6 +28,11 @@ const protect = async (req, res, next) => {
       return res.status(401).json({ message: 'Account has been deactivated' })
     }
 
+    // The password was changed or reset after this session started: sign in again
+    if (req.user.passwordChangedAt && decoded.iat * 1000 < req.user.passwordChangedAt.getTime()) {
+      return res.status(401).json({ message: 'Your password was changed. Please sign in again.' })
+    }
+
     // The rest of the request runs as this user, so records are stamped with who changed them
     return runAs(req.user._id, next)
   } catch (error) {

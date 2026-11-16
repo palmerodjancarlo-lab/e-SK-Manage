@@ -62,9 +62,24 @@ const getMeeting = async (req, res) => {
       .populate('volunteers.user',  'firstName lastName photo contactNumber purok')
     if (!meeting) return res.status(404).json({ message: 'Meeting not found' })
 
-    // Strip qrToken for kabataan users
+    // Kabataan get no QR token or minutes, and only their own entry in the RSVP, volunteer and
+    // check-in lists (with the counts), never other members' phone numbers or purok (Data Privacy Act)
     const obj = meeting.toObject()
-    if (req.user.role === 'kabataan') { delete obj.qrToken; delete obj.minutes }
+    if (req.user.role === 'kabataan') {
+      delete obj.qrToken; delete obj.minutes
+      const me = String(req.user._id)
+      const mine = (list = []) => list.filter((e) => String(e.user?._id || e.user) === me)
+      obj.counts = {
+        going: (obj.rsvp || []).filter((r) => r.status === 'going').length,
+        maybe: (obj.rsvp || []).filter((r) => r.status === 'maybe').length,
+        volunteers: (obj.volunteers || []).length,
+        checkedIn: (obj.checkedIn || []).length,
+      }
+      obj.rsvp = mine(obj.rsvp)
+      obj.volunteers = mine(obj.volunteers)
+      obj.checkedIn = mine(obj.checkedIn)
+      obj.attendance = mine(obj.attendance)
+    }
     res.json({ meeting: obj })
   } catch (error) {
     serverError(res, error)

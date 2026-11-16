@@ -361,7 +361,8 @@ const recordExpense = async (req, res) => {
 }
 
 // PUT /api/finance/expenses/:id/approve
-// Only Chairperson can approve an expense
+// Only the SK Chairperson approves, including expenses they recorded (the Chairperson has full
+// authority by design; every approval is in the Audit Logs with who recorded and who approved)
 const approveExpense = async (req, res) => {
   try {
     const expense = await Expense.findById(req.params.id)
@@ -416,6 +417,7 @@ const rejectExpense = async (req, res) => {
 
     const expense = await Expense.findById(req.params.id)
     if (!expense) return res.status(404).json({ message: 'Expense not found.' })
+    if (expense.isVoided) return res.status(400).json({ message: 'This expense was voided.' })
     if (expense.status === 'approved') return res.status(400).json({ message: 'Cannot reject an already approved expense.' })
 
     expense.status = 'rejected'

@@ -31,8 +31,10 @@ export default function PasswordCard() {
 
     setBusy(true);
     try {
-      await api.put('/auth/change-password', { currentPassword: form.currentPassword, newPassword: form.newPassword });
-      toast.success('Password changed.');
+      const { data } = await api.put('/auth/change-password', { currentPassword: form.currentPassword, newPassword: form.newPassword });
+      // Other devices are signed out; this one keeps going with the fresh session
+      if (data?.token) { try { localStorage.setItem('esk-token', data.token); } catch { /* private mode */ } }
+      toast.success('Password changed. You were signed out on other devices.');
       setForm(EMPTY);
     } catch (err) {
       const msg = err.response?.data?.message || 'Could not change the password.';

@@ -263,7 +263,8 @@ const changePassword = async (req, res) => {
       details: `${user.email} changed their password`,
     }).catch(() => {})
 
-    res.json({ message: 'Password changed successfully.' })
+    // Every other device is signed out; this one gets a fresh session so it stays signed in
+    res.json({ message: 'Password changed. Other devices were signed out.', token: generateToken(user._id) })
   } catch (error) {
     serverError(res, error)
   }
