@@ -59,16 +59,18 @@ describe('updateReport', () => {
 })
 
 describe('deleteReport', () => {
-  test('deletes and records it in the audit trail', async () => {
-    Report.findByIdAndDelete = jest.fn().mockResolvedValue({ _id: 'r1', title: 'CBYDP 2026-2028', type: 'cbydp', status: 'finalized' })
+  test('moves it to the Archive and records it in the audit trail', async () => {
+    const doc = { _id: 'r1', title: 'CBYDP 2026-2028', type: 'cbydp', status: 'finalized', save: jest.fn().mockResolvedValue({}) }
+    Report.findById = jest.fn().mockResolvedValue(doc)
     const res = makeRes()
     await deleteReport(makeReq({}, { params: { id: 'r1' } }), res)
-    expect(res._json.message).toBe('Report deleted.')
-    expect(AuditLog.create).toHaveBeenCalledWith(expect.objectContaining({ action: 'DELETE_REPORT', details: expect.stringContaining('CBYDP 2026-2028') }))
+    expect(doc.archivedAt).toBeInstanceOf(Date)
+    expect(res._json.message).toMatch(/moved to the Archive/)
+    expect(AuditLog.create).toHaveBeenCalledWith(expect.objectContaining({ action: 'ARCHIVE_REPORT', details: expect.stringContaining('CBYDP 2026-2028') }))
   })
 
   test('unknown report → 404, nothing logged', async () => {
-    Report.findByIdAndDelete = jest.fn().mockResolvedValue(null)
+    Report.findById = jest.fn().mockResolvedValue(null)
     const res = makeRes()
     await deleteReport(makeReq({}, { params: { id: 'nope' } }), res)
     expect(res._status).toBe(404)

@@ -209,7 +209,7 @@ function ResidencyCard({ p, onSaved }) {
                         </button>
                         <label className={cn('flex min-h-[44px] cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border py-3 text-xs font-semibold text-primary transition hover:bg-surface2 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary/40', busy && 'pointer-events-none opacity-50')}>
                             {busy ? <Spinner className="h-4 w-4" /> : <Upload className="h-4 w-4" />} Upload photo or PDF
-                            <input type="file" accept={ID_FILE_ACCEPT} className="sr-only" disabled={busy}
+                            <input type="file" accept={ID_FILE_ACCEPT} className="sr-only" aria-label="Upload your ID or residency document" disabled={busy}
                                 onClick={(e) => { if (!ensureType()) e.preventDefault(); }}
                                 onChange={(e) => { submit(e.target.files?.[0]); e.target.value = ''; }} />
                         </label>

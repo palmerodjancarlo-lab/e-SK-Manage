@@ -195,16 +195,26 @@ describe('toggleActive', () => {
 
 describe('deleteUser', () => {
 
-  test('deletes user and returns success message', async () => {
-    User.findByIdAndDelete = jest.fn().mockResolvedValue(fakeUser())
+  test('moves the account to the Archive: blocked from signing in, restorable', async () => {
+    const u = fakeUser()
+    User.findOne = jest.fn().mockResolvedValue(u)
     const res = makeRes()
     await deleteUser(makeReq({}, { id:'64abc001' }, fakeAdmin()), res)
-    expect(User.findByIdAndDelete).toHaveBeenCalledWith('64abc001')
-    expect(res._json.message).toMatch(/deleted/i)
+    expect(User.findOne).toHaveBeenCalledWith({ _id:'64abc001', archivedAt:null })
+    expect(u.isActive).toBe(false)
+    expect(u.archivedAt).toBeInstanceOf(Date)
+    expect(u.archivedWasActive).toBe(true)
+    expect(res._json.message).toMatch(/Archive/)
+  })
+
+  test('the Chairperson cannot remove their own account', async () => {
+    const res = makeRes()
+    await deleteUser(makeReq({}, { id:'64abc000' }, fakeAdmin()), res)
+    expect(res._status).toBe(400)
   })
 
   test('returns 404 when there is no such user', async () => {
-    User.findByIdAndDelete = jest.fn().mockResolvedValue(null)
+    User.findOne = jest.fn().mockResolvedValue(null)
     const res = makeRes()
     await deleteUser(makeReq({}, {}, fakeAdmin()), res)
     expect(res.status).toHaveBeenCalledWith(404)
@@ -220,11 +230,31 @@ describe('getStats', () => {
     // total, active, kabataan, officials, male, female, PWD, verified
     User.countDocuments = jest.fn()
     for (const n of [10, 8, 6, 4, 3, 3, 1, 5]) User.countDocuments.mockResolvedValueOnce(n)
+    const yearsAgo = (y) => new Date(Date.now() - y * 365.25 * 864e5 - 30 * 864e5)
+    User.find = jest.fn().mockReturnValue({ select: () => ({ lean: () => Promise.resolve([
+      { birthDate: yearsAgo(16), purok: 'Purok 1' }, { birthDate: yearsAgo(20), purok: 'Purok 1' },
+      { birthDate: yearsAgo(24), purok: 'Purok 2' }, { birthDate: yearsAgo(29), purok: '' }, { purok: 'Purok 1' },
+    ]) }) })
     const res = makeRes()
     await getStats(makeReq(), res)
-    expect(res._json.stats).toEqual({
+    expect(res._json.stats).toEqual(expect.objectContaining({
       totalUsers:10, activeUsers:8, kabataanCount:6, skOfficialCount:4,
       maleCount:3, femaleCount:3, pwdCount:1, verifiedCount:5,
-    })
+    }))
+  })
+
+  test('groups kabataan by the SK age groups and by purok', async () => {
+    User.countDocuments = jest.fn().mockResolvedValue(0)
+    const yearsAgo = (y) => new Date(Date.now() - y * 365.25 * 864e5 - 30 * 864e5)
+    User.find = jest.fn().mockReturnValue({ select: () => ({ lean: () => Promise.resolve([
+      { birthDate: yearsAgo(16), purok: 'Purok 1' }, { birthDate: yearsAgo(20), purok: 'Purok 1' },
+      { birthDate: yearsAgo(24), purok: 'Purok 2' }, { birthDate: yearsAgo(29), purok: '' }, { purok: 'Purok 1' },
+    ]) }) })
+    const res = makeRes()
+    await getStats(makeReq(), res)
+    expect(res._json.stats.ageGroups).toEqual({ child: 1, core: 2, young: 1, unknown: 1 })
+    expect(res._json.stats.byPurok).toEqual([
+      { purok: 'Purok 1', count: 3 }, { purok: 'Purok 2', count: 1 }, { purok: 'Not stated', count: 1 },
+    ])
   })
 })

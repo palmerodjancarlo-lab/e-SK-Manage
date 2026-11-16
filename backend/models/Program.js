@@ -106,5 +106,7 @@ programSchema.virtual('abyipTotal').get(function() {
 
 // Who created / last changed each record (stamped from the signed-in user)
 programSchema.plugin(require('../utils/auditFields').auditFields)
+// Removing moves it to the Archive (restorable); archived records are hidden from ordinary reads
+programSchema.plugin(require('../utils/archivable').archivable)
 
 module.exports = mongoose.model('Program', programSchema)

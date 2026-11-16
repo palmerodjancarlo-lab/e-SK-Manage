@@ -5,6 +5,7 @@ import { Mail, AlertCircle } from 'lucide-react';
 import AuthLayout from '../../components/auth/AuthLayout';
 import PasswordField from '../../components/auth/PasswordField';
 import { Button, Input } from '../../components/ui';
+import { connectionMessage } from '../../lib/api';
 import { useAuth } from '../../context/auth-store';
 import { homePath } from '../../lib/roles';
 
@@ -46,7 +47,7 @@ export default function Login() {
         navigate('/verify', { state: { email: res.email || form.email } });
         return;
       }
-      setFormError(res?.message || (err.response ? 'Sign in failed. Please try again.' : 'Unable to reach the server. Check your connection and try again.'));
+      setFormError(res?.message || (err.response ? 'Sign in failed. Please try again.' : connectionMessage(err)));
     } finally {
       setSubmitting(false);
     }

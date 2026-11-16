@@ -10,7 +10,6 @@ import { Menu, X, LogOut, ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOp
 import { cn } from '../../lib/utils';
 import Avatar from '../ui/Avatar';
 import ThemeToggle from './ThemeToggle';
-import skLogo from '../../assets/sk-logo.svg';
 
 const COLLAPSE_KEY = 'esk-sidebar-collapsed';
 const GROUPS_KEY = 'esk-nav-closed-groups';
@@ -25,51 +24,35 @@ const currentItem = (nav, pathname) =>
 
 /* ── Skins ───────────────────────────────────────────────────────────────── */
 
-// "navy": the consoles (Chairperson / SK officers). "light": the kabataan portal —
-// white sidebar, SK blue as the only accent.
-const SKINS = {
-  navy: {
-    aside: 'bg-sidebar text-white dark:border-r dark:border-white/10',
-    active: 'bg-white/[0.12] font-semibold text-white', idle: 'font-medium text-white/70 hover:bg-white/[0.06] hover:text-white',
-    marker: 'bg-gold', iconActive: 'text-gold', badge: 'bg-gold text-[#0F2740]', dotRing: 'ring-sidebar',
-    groupActive: 'text-gold', groupIdle: 'text-white/55 group-hover:text-white', chevron: 'text-white/50',
-    divider: 'border-white/10', card: 'bg-white/[0.06]', cardHover: 'hover:bg-white/[0.08]',
-    name: 'text-white', role: 'text-white/60', avatar: 'bg-white/15 text-white ring-white/20',
-    iconBtn: 'text-white/60 hover:bg-white/10 hover:text-white', onDark: true, stripe: true,
-  },
-  light: {
-    aside: 'border-r border-border bg-surface text-fg',
-    active: 'bg-primary/10 font-semibold text-primary', idle: 'font-medium text-muted hover:bg-surface2 hover:text-fg',
-    marker: 'bg-primary', iconActive: '', badge: 'bg-warning text-warning-fg', dotRing: 'ring-surface',
-    groupActive: 'text-primary', groupIdle: 'text-subtle group-hover:text-fg', chevron: 'text-subtle',
-    divider: 'border-border', card: 'bg-surface2/60', cardHover: 'hover:bg-surface2',
-    name: 'text-fg', role: 'text-subtle', avatar: '',
-    iconBtn: 'text-subtle hover:bg-surface2 hover:text-fg', onDark: false, stripe: false,
-  },
+// The rail follows the light/dark switch with the rest of the page:
+// light → white rail, royal-blue pill for the page you are on; dark → night-blue rail, sun-yellow pill.
+const THEMED = {
+  aside: 'border-r border-border bg-surface text-fg dark:border-white/10 dark:bg-sidebar dark:text-white',
+  active: 'bg-primary font-semibold text-white dark:bg-gold dark:text-gold-fg',
+  idle: 'font-medium text-muted hover:bg-surface2 hover:text-fg dark:text-white/70 dark:hover:bg-white/[0.07] dark:hover:text-white',
+  iconActive: '', badge: 'bg-gold text-gold-fg', activeBadge: 'bg-white text-primary dark:bg-gold-fg dark:text-gold',
+  dot: 'bg-warning dark:bg-gold', dotRing: 'ring-surface dark:ring-sidebar',
+  groupActive: 'text-primary dark:text-gold', groupIdle: 'text-subtle group-hover:text-fg dark:text-white/50 dark:group-hover:text-white',
+  chevron: 'text-subtle dark:text-white/50',
+  divider: 'border-border dark:border-white/10', card: 'bg-surface2/70 dark:bg-white/[0.06]', cardHover: 'hover:bg-surface2 dark:hover:bg-white/[0.08]',
+  name: 'text-fg dark:text-white', role: 'text-subtle dark:text-white/60', avatar: '',
+  iconBtn: 'text-subtle hover:bg-surface2 hover:text-fg dark:text-white/60 dark:hover:bg-white/10 dark:hover:text-white',
 };
+const SKINS = { navy: THEMED, light: THEMED };
 const SkinContext = createContext(SKINS.navy);
 
 /* ── Building blocks ─────────────────────────────────────────────────────── */
 
-// The SK logo's blue, red and yellow as a thin identity stripe
-function SkStripe({ className }) {
-  return (
-    <span aria-hidden="true" className={cn('flex h-1 shrink-0 overflow-hidden', className)}>
-      <span className="flex-1 bg-[#0038A8]" /><span className="flex-1 bg-[#CE1126]" /><span className="flex-1 bg-[#FCD116]" />
-    </span>
-  );
-}
 
-function BrandMark({ subtitle, compact, onDark }) {
+function BrandMark({ subtitle, compact }) {
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white', onDark ? 'shadow-sm' : 'ring-1 ring-border')}>
-        <img src={skLogo} alt="" className="h-7 w-7 object-contain" />
-      </span>
+      <img src="/logos/sk-tawiran.png" alt="" width="40" height="40"
+        className="h-9 w-9 shrink-0 rounded-full bg-white object-contain p-0.5 ring-1 ring-border dark:ring-0" />
       {!compact && (
         <span className="min-w-0 leading-tight">
-          <span className={cn('block truncate text-sm font-bold', onDark ? 'text-white' : 'text-fg')}>e-SK Manage</span>
-          <span className={cn('block truncate text-xs', onDark ? 'text-white/60' : 'text-subtle')}>{subtitle}</span>
+          <span className="block truncate font-display text-base font-bold text-fg dark:text-white">SK Tawiran</span>
+          <span className="block truncate text-xs text-subtle dark:text-white/60">{subtitle}</span>
         </span>
       )}
     </div>
@@ -88,20 +71,19 @@ function NavItem({ item, compact, onNavigate, tone }) {
       onClick={onNavigate}
       title={compact ? item.label : undefined}
       className={({ isActive }) => cn(
-        'group relative flex min-h-[40px] items-center gap-3 rounded-lg px-3 text-sm transition-colors duration-150',
+        'group relative flex min-h-[38px] items-center gap-3 rounded-lg px-3 text-sm transition-colors duration-150',
         compact && 'justify-center px-0',
         isActive ? k.active : k.idle,
       )}
     >
       {({ isActive }) => (
         <>
-          {isActive && <span aria-hidden="true" className={cn('absolute inset-y-2 left-0 w-[3px] rounded-r', k.marker)} />}
           {Icon && <Icon aria-hidden="true" className={cn('h-[18px] w-[18px] shrink-0 transition-colors', isActive && k.iconActive)} />}
           {compact ? <span className="sr-only">{item.label}</span> : <span className="truncate">{item.label}</span>}
           {item.badge != null && (
             compact
-              ? <span aria-hidden="true" className={cn('absolute right-2.5 top-2 h-2 w-2 rounded-full ring-2', k.onDark ? 'bg-gold' : 'bg-warning', k.dotRing)} />
-              : <span className={cn('ml-auto rounded-md px-1.5 py-0.5 text-[11px] font-bold tabular-nums', k.badge)} title={`${item.badge} waiting for you`}>{item.badge}</span>
+              ? <span aria-hidden="true" className={cn('absolute right-2.5 top-2 h-2 w-2 rounded-full ring-2', k.dot, k.dotRing)} />
+              : <span className={cn('ml-auto rounded-full px-2 py-0.5 text-xs font-bold tabular-nums', isActive ? k.activeBadge : k.badge)} title={`${item.badge} waiting for you`}>{item.badge}</span>
           )}
         </>
       )}
@@ -133,9 +115,9 @@ function NavGroup({ group, open, onToggle, compact, onNavigate, pathname }) {
         aria-controls={listId}
         className="group flex w-full items-center gap-2 rounded-md px-3 py-1 text-left"
       >
-        <span className={cn('flex-1 text-[11px] font-bold uppercase tracking-[0.14em] transition-colors',
+        <span className={cn('flex-1 text-xs font-bold uppercase tracking-[0.1em] transition-colors',
           hasActive ? k.groupActive : k.groupIdle)}>{group.label}</span>
-        {!open && total > 0 && <span className={cn('rounded px-1.5 text-[10px] font-bold', k.badge)}>{total}</span>}
+        {!open && total > 0 && <span className={cn('rounded px-1.5 text-xs font-bold', k.badge)}>{total}</span>}
         <ChevronDown aria-hidden="true" className={cn('h-3.5 w-3.5 shrink-0 transition-transform duration-200', k.chevron, !open && '-rotate-90')} />
         <span className="sr-only">{open ? '(collapse section)' : '(expand section)'}</span>
       </button>
@@ -149,9 +131,13 @@ function NavGroup({ group, open, onToggle, compact, onNavigate, pathname }) {
 }
 
 function NavList({ nav, compact, onNavigate, pathname, closedGroups, toggleGroup }) {
-  const k = useContext(SkinContext);
+  // Keep the page you are on visible in a long menu (e.g. Audit Logs at the bottom)
+  const navRef = useRef(null);
+  useEffect(() => {
+    navRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
+  }, [pathname, compact]);
   return (
-    <nav aria-label="Main" className={cn('flex-1 space-y-0.5 overflow-y-auto px-3 py-4', k.onDark && 'sidebar-scroll')}>
+    <nav ref={navRef} aria-label="Main" className="sidebar-scroll flex-1 space-y-0.5 overflow-y-auto px-3 py-4">
       {nav.map((entry) => (isGroup(entry) ? (
         <NavGroup
           key={entry.id} group={entry} compact={compact} onNavigate={onNavigate} pathname={pathname}
@@ -260,7 +246,7 @@ function useDialogBehaviour(open, onClose, panelRef) {
  * @param mobileTabs optional bottom-tab items for phones; remaining nav goes to a "More" sheet
  * @param topbar     optional node shown on the right of the top bar (e.g. points)
  * @param accountTo  path of the user's account/settings page (sidebar footer links there)
- * @param skin       "navy" (consoles, default) or "light" (kabataan portal)
+ * @param skin       kept for the layouts; every portal now uses the same theme-aware rail
  */
 export default function AppShell({ nav = [], subtitle, user, roleLabel, onLogout, mobileTabs, topbar, accountTo, skin = 'navy', children }) {
   const k = SKINS[skin] || SKINS.navy;
@@ -317,9 +303,8 @@ export default function AppShell({ nav = [], subtitle, user, roleLabel, onLogout
           collapsed ? 'w-[72px]' : 'w-64',
         )}
       >
-        {k.stripe && <SkStripe />}
-        <div className={cn('flex shrink-0 items-center', k.stripe ? 'h-[60px]' : cn('h-16 border-b', k.divider), collapsed ? 'justify-center px-2' : 'justify-between pl-4 pr-3')}>
-          <BrandMark subtitle={subtitle} compact={collapsed} onDark={k.onDark} />
+        <div className={cn('flex h-16 shrink-0 items-center border-b', k.divider, collapsed ? 'justify-center px-2' : 'justify-between pl-4 pr-3')}>
+          <BrandMark subtitle={subtitle} compact={collapsed} />
           {!collapsed && (
             <button type="button" onClick={toggleCollapsed} aria-label="Collapse sidebar" title="Collapse sidebar"
               className={cn('flex h-9 w-9 items-center justify-center rounded-lg transition-colors', k.iconBtn)}>
@@ -343,9 +328,8 @@ export default function AppShell({ nav = [], subtitle, user, roleLabel, onLogout
           <div className="absolute inset-0 bg-slate-950/50" onClick={closeDrawer} aria-hidden="true" />
           <div ref={drawerRef} role="dialog" aria-modal="true" aria-label="Navigation"
             className={cn('absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col animate-pop', k.aside)}>
-            {k.stripe && <SkStripe />}
-            <div className={cn('flex shrink-0 items-center justify-between pl-4 pr-3', k.stripe ? 'h-[60px]' : cn('h-16 border-b', k.divider))}>
-              <BrandMark subtitle={subtitle} onDark={k.onDark} />
+            <div className={cn('flex h-16 shrink-0 items-center justify-between border-b pl-4 pr-3', k.divider)}>
+              <BrandMark subtitle={subtitle} />
               <button type="button" onClick={closeDrawer} aria-label="Close navigation"
                 className={cn('flex h-10 w-10 items-center justify-center rounded-lg', k.iconBtn)}>
                 <X aria-hidden="true" className="h-5 w-5" />
@@ -361,7 +345,7 @@ export default function AppShell({ nav = [], subtitle, user, roleLabel, onLogout
       <div className={cn('transition-[padding] duration-200', collapsed ? 'lg:pl-[72px]' : 'lg:pl-64')}>
         <header
           onFocusCapture={() => setHeaderHidden(false)}
-          className={cn('sticky top-0 z-20 flex h-16 items-center gap-2 border-b border-border bg-surface/95 px-4 backdrop-blur-md transition-transform duration-200 ease-out sm:gap-3 sm:px-6 lg:translate-y-0',
+          className={cn('sticky top-0 z-20 flex h-16 items-center gap-2 border-b border-border bg-bg px-4 transition-transform duration-200 ease-out sm:gap-3 sm:px-6 lg:translate-y-0',
             headerHidden && !drawerOpen && '-translate-y-full')}
         >
           {!mobileTabs && (
@@ -386,7 +370,7 @@ export default function AppShell({ nav = [], subtitle, user, roleLabel, onLogout
                 {current && (
                   <>
                     <li aria-hidden="true" className="text-subtle/60"><ChevronRight className="h-4 w-4" /></li>
-                    <li aria-current="page" className="truncate font-semibold text-fg">{pageTitle}</li>
+                    <li aria-current="page" className="truncate font-bold text-fg">{pageTitle}</li>
                   </>
                 )}
               </ol>
@@ -402,7 +386,7 @@ export default function AppShell({ nav = [], subtitle, user, roleLabel, onLogout
           )}
         </header>
 
-        <main id="main" tabIndex={-1} className={cn('mx-auto w-full max-w-7xl px-4 py-6 focus:outline-none sm:px-6 lg:py-8', mobileTabs && 'pb-28 lg:pb-8')}>
+        <main id="main" tabIndex={-1} className={cn('mx-auto w-full max-w-7xl px-4 py-5 focus:outline-none sm:px-6 lg:px-8 lg:py-6', mobileTabs && 'pb-28 lg:pb-8')}>
           {/* keyed by route so every page eases in */}
           <div key={pathname} className="animate-page-in">{children}</div>
         </main>
@@ -427,7 +411,7 @@ function MobileTabs({ tabs, moreItems, moreActive, onLogout, pathname }) {
   useDialogBehaviour(sheetOpen, close, sheetRef);
 
   const tabClass = (active) => cn('flex h-8 w-14 items-center justify-center rounded-full transition-colors', active ? 'bg-primary/10 text-primary' : 'text-subtle');
-  const labelClass = (active) => cn('mt-0.5 text-[11px] font-semibold', active ? 'text-primary' : 'text-muted');
+  const labelClass = (active) => cn('mt-0.5 text-xs font-semibold', active ? 'text-primary' : 'text-muted');
 
   return (
     <>

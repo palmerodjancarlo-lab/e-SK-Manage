@@ -16,6 +16,7 @@ import {
   PageHeader, Card, CardContent, Spinner, Button, Input, Textarea, Select,
   Modal, EmptyState, IconButton, StatCard,
 } from '../../components/ui';
+import ArchiveLink from '../../components/ui/ArchiveLink';
 
 const CATS = ['Youth Development', 'Health', 'Livelihood', 'Education', 'Environment', 'Sports', 'Peace and Order', 'Other'];
 const CENTERS = ['Health', 'Education', 'Economic Empowerment', 'Social Inclusion and Equity', 'Governance', 'Active Citizenship', 'Environment', 'Global Mobility', 'Peace-Building and Security'];
@@ -84,7 +85,7 @@ export default function Programs() {
     qc.invalidateQueries({ queryKey: ['annual-budget'] });
     qc.invalidateQueries({ queryKey: ['budget'] });
   };
-  const delM = useMutation({ mutationFn: (id) => api.delete(`/programs/${id}`), onSuccess: () => { toast.success('Program deleted.'); setDel(null); refresh(); }, onError: (e) => toast.error(e.response?.data?.message || 'Failed.') });
+  const delM = useMutation({ mutationFn: (id) => api.delete(`/programs/${id}`), onSuccess: () => { toast.success('Program moved to the Archive.'); setDel(null); refresh(); }, onError: (e) => toast.error(e.response?.data?.message || 'Failed.') });
 
   const all = useMemo(() => (Array.isArray(programs) ? programs : []).map((p) => ({ ...p, status: stageOf(p.status) })), [programs]);
   const term = q.trim().toLowerCase();
@@ -103,6 +104,7 @@ export default function Programs() {
           : 'The SK’s programs, projects and activities (PPAs), their appropriations and stage. The SK Chairperson manages this list.'}
         actions={canManage ? (
           <>
+            <ArchiveLink tab="programs" />
             <Button variant="outline" onClick={() => setCommitteesOpen(true)}><UsersRound className="h-4 w-4" /> Committees</Button>
             <Button onClick={openNew}><Plus className="h-4 w-4" /> New program</Button>
           </>
@@ -116,11 +118,11 @@ export default function Programs() {
               <StatCard label="Programs" value={all.length} icon={FolderKanban} tone="primary" />
               <StatCard label="Ongoing" value={count('ongoing')} icon={Activity} tone="warning" />
               <StatCard label="Proposed" value={count('proposed')} icon={CircleDashed} tone="info" hint="Not yet shown to kabataan" />
-              <StatCard label="Appropriated" value={peso(totalBudget)} icon={Wallet} tone="success" hint="All years · excludes cancelled" />
+              <StatCard label="Appropriated, all years" value={peso(totalBudget)} icon={Wallet} tone="success" hint="Every PPA on record except cancelled. The Annual Budget shows one year." />
             </div>
 
             <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <div className="flex flex-wrap gap-1 rounded-xl bg-surface2 p-1" role="group" aria-label="Filter by stage">
+              <div className="flex max-w-full gap-1 overflow-x-auto rounded-xl bg-surface2 p-1 [scrollbar-width:thin] [&>*]:shrink-0 [&>*]:whitespace-nowrap" role="group" aria-label="Filter by stage">
                 {FILTERS.map((st) => (
                   <button key={st} type="button" aria-pressed={status === st} onClick={() => setStatus(st)}
                     className={cn('inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition-colors',
@@ -152,13 +154,13 @@ export default function Programs() {
                             <span aria-hidden="true" className={cn('h-2 w-2 rounded-full', STATUS_DOT[p.status] || 'bg-subtle')} />{statusLabel(p.status)}
                           </span>
                         </div>
-                        <p className="mt-3 flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wide text-primary">
-                          {p.category}{p.fiscalYear ? ` · FY ${p.fiscalYear}` : ''}
-                          {p.showToKabataan === false && <span className="inline-flex items-center gap-1 rounded bg-surface2 px-1.5 py-0.5 normal-case tracking-normal text-muted"><EyeOff aria-hidden="true" className="h-3 w-3" /> Hidden from kabataan</span>}
-                        </p>
-                        <h3 className="mt-0.5 font-bold leading-snug text-fg">
+                        <h3 className="mt-3 font-bold leading-snug text-fg">
                           <button type="button" className="text-left hover:text-primary hover:underline" onClick={() => setOpenId(p._id)}>{p.title}</button>
                         </h3>
+                        <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">
+                          {p.category}{p.fiscalYear ? ` · FY ${p.fiscalYear}` : ''}
+                          {p.showToKabataan === false && <span className="inline-flex items-center gap-1 rounded-full bg-surface2 px-2 py-0.5 text-xs"><EyeOff aria-hidden="true" className="h-3 w-3" /> Hidden from kabataan</span>}
+                        </p>
                         {p.description && <p className="mt-1 line-clamp-2 text-sm text-muted">{p.description}</p>}
                         <StageTrack status={p.status} compact className="mt-4" />
                         <dl className="mb-4 mt-4 grid grid-cols-2 gap-3 rounded-lg bg-surface2/60 p-3 text-xs">
@@ -200,9 +202,9 @@ export default function Programs() {
           userId={user?._id} onClose={() => setOpenId(null)} onChanged={refresh} />
       )}
       {committeesOpen && <CommitteesModal onClose={() => setCommitteesOpen(false)} />}
-      <Modal open={!!del} onClose={() => setDel(null)} title="Delete this program?"
-        footer={<><Button variant="ghost" onClick={() => setDel(null)}>Cancel</Button><Button variant="danger" loading={delM.isPending} onClick={() => delM.mutate(del._id)}>Delete</Button></>}>
-        <p className="text-sm text-muted">“{del?.title}” will be removed from the program list. Expenses already recorded against it stay in the finance records. To stop a program but keep its record, move it to Cancelled in its updates instead.</p>
+      <Modal open={!!del} onClose={() => setDel(null)} title="Remove this program?"
+        footer={<><Button variant="ghost" onClick={() => setDel(null)}>Cancel</Button><Button variant="danger" loading={delM.isPending} onClick={() => delM.mutate(del._id)}>Move to Archive</Button></>}>
+        <p className="text-sm text-muted">“{del?.title}” moves to the Archive with its projects, activities and announcements. Expenses recorded against it stay in the finance records. You can restore it from the Archive.</p>
       </Modal>
     </>
   );

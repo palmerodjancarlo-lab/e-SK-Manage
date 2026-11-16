@@ -16,7 +16,7 @@ import {
   Wallet, Activity as ActivityIcon, ArrowDownLeft, ArrowUpRight, FileText, Filter, Info,
 } from 'lucide-react';
 import api from '../../lib/api';
-import { Card, CardContent, Spinner, Avatar, Table, THead, TBody, TR, TH, TD } from '../../components/ui';
+import { Card, CardContent, Spinner, Avatar, Table, THead, TBody, TR, TH, TD, PageHeader, StatCard } from '../../components/ui';
 import { cn, peso } from '../../lib/utils';
 
 // Rows open on click; this button makes the same action reachable by keyboard
@@ -63,8 +63,8 @@ const SIGN = { in: '+', returned: '+', out: '−', reversed: '−' };
 const FLOW_BADGE = {
   in: { label: 'In', cls: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400', icon: 'in', tip: 'Money received' },
   returned: { label: 'Returned', cls: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400', icon: 'in', tip: 'A voided expense — the money is back in the balance' },
-  out: { label: 'Out', cls: 'bg-rose-500/12 text-rose-600 dark:text-rose-400', icon: 'out', tip: 'Money spent — deducted from the balance' },
-  reversed: { label: 'Reversed', cls: 'bg-rose-500/12 text-rose-600 dark:text-rose-400', icon: 'out', tip: 'A voided fund — removed from the balance' },
+  out: { label: 'Out', cls: 'bg-rose-500/12 text-rose-700 dark:text-rose-400', icon: 'out', tip: 'Money spent — deducted from the balance' },
+  reversed: { label: 'Reversed', cls: 'bg-rose-500/12 text-rose-700 dark:text-rose-400', icon: 'out', tip: 'A voided fund — removed from the balance' },
   pending: { label: 'Pending', cls: 'bg-surface2 text-muted', icon: 'pending', tip: 'Waiting for approval — not deducted yet' },
 };
 const labelOf = (a = '') => a.toString().replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
@@ -129,7 +129,7 @@ function riskOf(l) {
 const RISK_BADGE = {
   normal: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400',
   suspicious: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
-  high: 'bg-rose-500/12 text-rose-600 dark:text-rose-400',
+  high: 'bg-rose-500/12 text-rose-700 dark:text-rose-400',
 };
 const RISK_LABEL = { normal: 'Normal', suspicious: 'Suspicious', high: 'High Risk' };
 const RISK_DOT = { normal: '#10b981', suspicious: '#f59e0b', high: '#ef4444' };
@@ -160,25 +160,9 @@ function Empty({ icon, title, desc }) {
   );
 }
 
-function SummaryCard({ icon, label, value, note, accent, chip }) {
-  return (
-    <div className="relative overflow-hidden rounded-2xl border border-border bg-surface shadow-sm">
-      <span className="absolute inset-x-0 top-0 h-1" style={{ background: accent }} />
-      <div className="flex items-start justify-between gap-3 p-4 pt-5">
-        <div className="min-w-0">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-muted">{label}</p>
-          <p className="mt-1 text-2xl font-extrabold tabular-nums text-fg">{value}</p>
-          <p className="mt-0.5 text-[11px] text-subtle">{note}</p>
-        </div>
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl" style={{ background: chip, color: accent }}>{icon}</div>
-      </div>
-    </div>
-  );
-}
-
 function RiskBadge({ risk }) {
   return (
-    <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold', RISK_BADGE[risk])}>
+    <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold', RISK_BADGE[risk])}>
       {risk === 'high' && <ShieldAlert className="h-3 w-3" />}
       {risk === 'suspicious' && <AlertTriangle className="h-3 w-3" />}
       {RISK_LABEL[risk]}
@@ -279,23 +263,21 @@ export default function SecurityCenter() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-extrabold text-fg">Audit Logs</h1>
-        <p className="text-sm text-muted">Each tab shows a different, non-overlapping record of what happens in e-SK Manage.</p>
-      </div>
+      <PageHeader className="mb-0" title="Audit Logs"
+        description="A permanent record of who did what in e-SK Manage: money movements, sign-ins, everyday actions and anything that needs a second look." />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <SummaryCard icon={<Wallet className="h-5 w-5" />} label="Financial records" value={stats.finance} note="Budget in & out" accent="#10b981" chip="rgba(16,185,129,0.14)" />
-        <SummaryCard icon={<LogIn className="h-5 w-5" />} label="Sign-ins logged" value={stats.auth} note="Registration & login" accent="#3b82f6" chip="rgba(59,130,246,0.14)" />
-        <SummaryCard icon={<ActivityIcon className="h-5 w-5" />} label="User actions" value={stats.activity} note="System activity" accent="rgb(var(--primary))" chip="rgb(var(--primary) / 0.12)" />
-        <SummaryCard icon={<ShieldAlert className="h-5 w-5" />} label="Flagged" value={stats.flagged} note="Needs review" accent="#ef4444" chip="rgba(239,68,68,0.12)" />
+        <StatCard icon={Wallet} tone="success" label="Money records" value={stats.finance} hint="Funds in and expenses out" />
+        <StatCard icon={LogIn} tone="info" label="Sign-ins" value={stats.auth} hint="Registrations and logins" />
+        <StatCard icon={ActivityIcon} tone="primary" label="Other actions" value={stats.activity} hint="Everything else people did" />
+        <StatCard icon={ShieldAlert} tone="danger" label="Flagged" value={stats.flagged} hint="Worth a second look" />
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex max-w-full gap-1 overflow-x-auto rounded-xl bg-surface2 p-1 [scrollbar-width:thin] [&>*]:shrink-0 [&>*]:whitespace-nowrap sm:inline-flex" role="tablist" aria-label="Log sections">
         {TABS.map((t) => (
-          <button key={t.key} onClick={() => switchTab(t.key)}
-            className={cn('inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold transition',
-              tab === t.key ? 'bg-primary text-primary-fg shadow-sm' : 'border border-border bg-surface text-muted hover:text-fg')}>
+          <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => switchTab(t.key)}
+            className={cn('inline-flex min-h-[40px] items-center gap-2 rounded-lg px-3.5 text-sm font-semibold transition-colors',
+              tab === t.key ? 'bg-surface text-fg shadow-card' : 'text-muted hover:text-fg')}>
             <t.icon className="h-4 w-4" /> {t.label}
           </button>
         ))}
@@ -310,12 +292,12 @@ export default function SecurityCenter() {
           {/* action-type filter (separate from time) */}
           <div className="relative">
             <Filter className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" />
-            <select className={cn(selectCls, 'pl-9')} value={actionFilter} onChange={(e) => { setActionFilter(e.target.value); resetPage(); }}>
+            <select aria-label="Filter by action" className={cn(selectCls, 'pl-9')} value={actionFilter} onChange={(e) => { setActionFilter(e.target.value); resetPage(); }}>
               <option value="all">All actions</option>
               {actionOptions.map((a) => <option key={a} value={a}>{a}</option>)}
             </select>
           </div>
-          <select className={selectCls} value={range} onChange={(e) => { setRange(e.target.value); resetPage(); }}>
+          <select aria-label="Filter by date" className={selectCls} value={range} onChange={(e) => { setRange(e.target.value); resetPage(); }}>
             {DATES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
         </div>
@@ -344,7 +326,7 @@ export default function SecurityCenter() {
                       <TD label="Action">{l._label}</TD>
                       <TD label="Flow">
                         {FLOW_BADGE[l._dir] ? (
-                          <span title={FLOW_BADGE[l._dir].tip} className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold', FLOW_BADGE[l._dir].cls)}>
+                          <span title={FLOW_BADGE[l._dir].tip} className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold', FLOW_BADGE[l._dir].cls)}>
                             {FLOW_BADGE[l._dir].icon === 'in' ? <ArrowDownLeft className="h-3 w-3" /> : FLOW_BADGE[l._dir].icon === 'out' ? <ArrowUpRight className="h-3 w-3" /> : <Clock className="h-3 w-3" />}
                             {FLOW_BADGE[l._dir].label}
                           </span>
@@ -471,7 +453,7 @@ export default function SecurityCenter() {
                 ].map(([label, value, ico]) => (
                   <div key={label} className="flex items-start gap-3">
                     {ico}
-                    <div className="min-w-0"><dt className="text-[11px] font-semibold uppercase tracking-wide text-muted">{label}</dt><dd className="text-sm font-medium text-fg">{value}</dd></div>
+                    <div className="min-w-0"><dt className="text-xs font-semibold uppercase tracking-wide text-muted">{label}</dt><dd className="text-sm font-medium text-fg">{value}</dd></div>
                   </div>
                 ))}
               </dl>

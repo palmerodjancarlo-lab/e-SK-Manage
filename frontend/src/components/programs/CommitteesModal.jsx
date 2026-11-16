@@ -8,8 +8,11 @@ import api from '../../lib/api';
 import { roleLabel } from '../../lib/roles';
 import { useCommittees } from '../../lib/budget';
 import { Modal, Button, Input, Select, IconButton, Spinner } from '../ui';
+import { useConfirm } from '../../context/confirm-store';
+import ArchiveLink from '../ui/ArchiveLink';
 
 export default function CommitteesModal({ onClose }) {
+  const confirm = useConfirm();
   const qc = useQueryClient();
   const committeesQ = useCommittees();
   const officersQ = useQuery({
@@ -27,7 +30,7 @@ export default function CommitteesModal({ onClose }) {
   return (
     <Modal open onClose={onClose} size="lg" title="SK committees"
       description="Each PPA’s Person Responsible is one of these committees. Set who chairs each one."
-      footer={<Button variant="ghost" onClick={onClose}>Done</Button>}>
+      footer={<><ArchiveLink tab="committees" className="mr-auto" /><Button variant="ghost" onClick={onClose}>Done</Button></>}>
       <div className="space-y-4">
         <form className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end" onSubmit={(e) => { e.preventDefault(); if (name.trim() && !addM.isPending) addM.mutate(); }}>
           <Input label="New committee" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Committee on Environment" maxLength={80} />
@@ -36,7 +39,7 @@ export default function CommitteesModal({ onClose }) {
         {committeesQ.isLoading ? <div className="flex justify-center py-6" role="status"><Spinner className="h-6 w-6 text-primary" /></div> : (
           <ul className="divide-y divide-border rounded-xl border border-border">
             {(committeesQ.data || []).length === 0 && <li className="flex items-center gap-2 px-3 py-6 text-sm text-muted"><UsersRound aria-hidden="true" className="h-4 w-4" /> No committees yet.</li>}
-            {(committeesQ.data || []).map((c) => <Row key={c._id} c={c} officers={officers} onSave={(body) => editM.mutate({ id: c._id, ...body })} onRemove={() => { if (window.confirm(`Remove ${c.name}? PPAs already assigned to it keep the name.`)) delM.mutate(c._id); }} />)}
+            {(committeesQ.data || []).map((c) => <Row key={c._id} c={c} officers={officers} onSave={(body) => editM.mutate({ id: c._id, ...body })} onRemove={async () => { if (await confirm({ title: `Remove ${c.name}?`, confirmLabel: 'Remove', danger: true, message: `${c.name} moves to the Archive. PPAs already assigned to it keep the name. You can restore it from the Archive.` })) delM.mutate(c._id); }} />)}
           </ul>
         )}
       </div>

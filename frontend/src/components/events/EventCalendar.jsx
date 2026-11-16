@@ -60,7 +60,7 @@ export default function EventCalendar({ events = [], renderEvents }) {
           <button type="button" onClick={() => go(1)} aria-label="Next month" className="flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-surface2 hover:text-fg"><ChevronRight className="h-5 w-5" /></button>
         </div>
 
-        <div className="grid grid-cols-7 border-b border-border bg-surface2/50 text-center text-[11px] font-semibold uppercase tracking-wide text-subtle" aria-hidden="true">
+        <div className="grid grid-cols-7 border-b border-border bg-surface2/50 text-center text-xs font-semibold uppercase tracking-wide text-subtle" aria-hidden="true">
           {WEEKDAYS.map((w) => <div key={w} className="py-2"><span className="sm:hidden">{w[0]}</span><span className="hidden sm:inline">{w}</span></div>)}
         </div>
 
@@ -90,9 +90,9 @@ export default function EventCalendar({ events = [], renderEvents }) {
                 {/* wider screens: titles */}
                 <span className="hidden min-w-0 flex-col gap-0.5 sm:flex" aria-hidden="true">
                   {list.slice(0, 2).map((e) => (
-                    <span key={e._id} className={cn('truncate rounded px-1.5 py-0.5 text-[11px] font-semibold leading-tight', eventTypeClass(e.type))}>{e.title}</span>
+                    <span key={e._id} className={cn('truncate rounded px-1.5 py-0.5 text-xs font-semibold leading-tight', eventTypeClass(e.type))}>{e.title}</span>
                   ))}
-                  {list.length > 2 && <span className="px-1 text-[11px] font-semibold text-muted">+{list.length - 2} more</span>}
+                  {list.length > 2 && <span className="px-1 text-xs font-semibold text-muted">+{list.length - 2} more</span>}
                 </span>
               </button>
             );

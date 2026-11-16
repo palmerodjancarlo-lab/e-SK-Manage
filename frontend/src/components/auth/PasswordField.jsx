@@ -79,7 +79,7 @@ export default function PasswordField({
               />
             ))}
           </div>
-          <p className="mt-1 text-[11px] font-semibold" style={{ color: level?.color }}>{level?.label} password</p>
+          <p className="mt-1 text-xs font-semibold" style={{ color: level?.color }}>{level?.label} password</p>
         </div>
       )}
     </div>

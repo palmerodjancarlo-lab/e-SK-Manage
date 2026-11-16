@@ -182,7 +182,7 @@ function BulkUpload() {
           </div>
           <div className="flex gap-2">
             <Button variant="outline" size="sm" onClick={downloadTemplate}><Download className="h-4 w-4" /> Template</Button>
-            <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv,.pdf" className="hidden" onChange={pickFile} />
+            <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv,.pdf" className="hidden" aria-label="Choose a file of SK officers to import" onChange={pickFile} />
             <Button size="sm" onClick={() => fileRef.current?.click()} disabled={parsing}>
               {parsing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />} Upload file
             </Button>
@@ -219,7 +219,7 @@ function BulkUpload() {
                         <td className="px-2 py-1.5"><input className={cellCls} value={r.lastName} onChange={(e) => setCell(r.id, 'lastName', e.target.value)} /></td>
                         <td className="px-2 py-1.5">
                           <input className={cn(cellCls, err === 'Invalid email' || err === 'Duplicate email' ? 'border-danger' : '')} value={r.email} onChange={(e) => setCell(r.id, 'email', e.target.value)} placeholder="name@email.com" />
-                          {err && <span className="mt-0.5 block text-[11px] font-semibold text-danger">{err}</span>}
+                          {err && <span className="mt-0.5 block text-xs font-semibold text-danger">{err}</span>}
                         </td>
                         <td className="px-2 py-1.5">
                           <select className={cellCls} value={r.role} onChange={(e) => setCell(r.id, 'role', e.target.value)}>
@@ -366,7 +366,7 @@ function SingleCreate() {
               <label className={labelCls}>Temporary password</label>
               <div className="relative">
                 <input type={showPw ? 'text' : 'password'} className={cn(inputCls, 'pr-10')} value={form.password} onChange={set('password')} placeholder="Min 6 characters" />
-                <button type="button" onClick={() => setShowPw((v) => !v)} className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-subtle hover:bg-surface2">
+                <button type="button" onClick={() => setShowPw((v) => !v)} aria-label={showPw ? 'Hide password' : 'Show password'} className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-subtle hover:bg-surface2">
                   {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>

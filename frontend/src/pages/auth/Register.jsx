@@ -202,7 +202,7 @@ export default function Register() {
         {step === 1 && (
           <div className="space-y-5">
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-              <Input label="First name" name="firstName" value={form.firstName} onChange={onChange} error={errors.firstName} leftIcon={<User className="h-4 w-4" />} autoComplete="given-name" />
+              <Input label="First name" name="firstName" value={form.firstName} onChange={onChange} error={errors.firstName} autoComplete="given-name" />
               <Input label="Last name" name="lastName" value={form.lastName} onChange={onChange} error={errors.lastName} autoComplete="family-name" />
             </div>
             <Input

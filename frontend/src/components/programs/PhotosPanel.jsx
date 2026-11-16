@@ -6,10 +6,12 @@ import toast from 'react-hot-toast';
 import { ImagePlus, Trash2, ImageOff } from 'lucide-react';
 import api from '../../lib/api';
 import { Button, Input } from '../ui';
+import { useConfirm } from '../../context/confirm-store';
 
 const MAX = 10 * 1024 * 1024;
 
 export default function PhotosPanel({ program, canManage, onChanged }) {
+  const confirm = useConfirm();
   const fileRef = useRef(null);
   const [caption, setCaption] = useState('');
   const photos = program.photos || [];
@@ -43,7 +45,7 @@ export default function PhotosPanel({ program, canManage, onChanged }) {
       <div className="grid gap-3 rounded-xl border border-border p-3 sm:grid-cols-[1fr_auto] sm:items-end">
         <Input label="Caption (optional)" value={caption} onChange={(e) => setCaption(e.target.value)} placeholder="e.g. Opening day at the covered court" />
         <Button onClick={() => fileRef.current?.click()} loading={addM.isPending}><ImagePlus className="h-4 w-4" /> Add photo</Button>
-        <input ref={fileRef} type="file" accept="image/*" className="sr-only" onChange={choose} />
+        <input ref={fileRef} type="file" accept="image/*" className="sr-only" aria-label="Add a program photo" onChange={choose} />
       </div>
 
       {photos.length === 0 ? (
@@ -57,7 +59,7 @@ export default function PhotosPanel({ program, canManage, onChanged }) {
               <a href={p.url} target="_blank" rel="noreferrer"><img src={p.url} alt={p.caption || program.title} loading="lazy" className="aspect-[4/3] w-full object-cover" /></a>
               {p.caption && <p className="truncate px-2 py-1.5 text-xs text-muted">{p.caption}</p>}
               {canManage && p._id && (
-                <button type="button" onClick={() => { if (window.confirm('Remove this photo?')) delM.mutate(p._id); }}
+                <button type="button" onClick={async () => { if (await confirm({ title: 'Remove this photo?', message: 'Kabataan will no longer see it on this program.', confirmLabel: 'Remove', danger: true })) delM.mutate(p._id); }}
                   aria-label={`Remove photo${p.caption ? ` ${p.caption}` : ''}`}
                   className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-lg bg-surface/90 text-danger shadow-card transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100">
                   <Trash2 aria-hidden="true" className="h-4 w-4" />

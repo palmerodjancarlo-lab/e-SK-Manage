@@ -22,6 +22,7 @@ import { cn, localDateInput } from '../../lib/utils';
 import { eventTypeClass, eventTime, parseTimeText, combineDateTime } from '../../lib/events';
 import DateTile from '../../components/events/DateTile';
 import EventCalendar from '../../components/events/EventCalendar';
+import ArchiveLink from '../../components/ui/ArchiveLink';
 
 const TYPES = ['Meeting', 'Workshop', 'Event', 'Seminar', 'Livelihood', 'Sports'];
 const asArray = (d) => (Array.isArray(d) ? d : d?.meetings || []);
@@ -52,7 +53,7 @@ export default function SKMeetings() {
 
   const delM = useMutation({
     mutationFn: (id) => api.delete(`/meetings/${id}`),
-    onSuccess: () => { toast.success('Deleted.'); setDel(null); refresh(); },
+    onSuccess: () => { toast.success('Event moved to the Archive.'); setDel(null); refresh(); },
     onError: (e) => toast.error(e.response?.data?.message || 'Failed.'),
   });
 
@@ -112,9 +113,9 @@ export default function SKMeetings() {
   return (
     <>
       <PageHeader title="Meetings & Events" description="Schedule council meetings and youth activities, run QR check-in, keep attendance, and read the kabataan’s feedback."
-        actions={<><OfficialCheckIn /><Button onClick={openNew}><Plus className="h-4 w-4" /> New event</Button></>} />
+        actions={<><ArchiveLink tab="meetings" /><OfficialCheckIn /><Button onClick={openNew}><Plus className="h-4 w-4" /> New event</Button></>} />
 
-      <div className="mb-5 inline-flex flex-wrap gap-1 rounded-xl bg-surface2 p-1" role="group" aria-label="Show">
+      <div className="mb-5 inline-flex max-w-full gap-1 overflow-x-auto rounded-xl bg-surface2 p-1 [scrollbar-width:thin] [&>*]:shrink-0 [&>*]:whitespace-nowrap" role="group" aria-label="Show">
         {[{ k: 'upcoming', label: 'Upcoming', n: upcoming.length }, { k: 'past', label: 'Past', n: past.length }, { k: 'calendar', label: 'Calendar' }].map((t) => (
           <button key={t.k} type="button" aria-pressed={filter === t.k} onClick={() => setFilter(t.k)}
             className={cn('inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition-colors',
@@ -145,9 +146,9 @@ export default function SKMeetings() {
       )}
       {manage && <ManageModal id={manage.id} initialTab={manage.tab} onClose={() => setManage(null)} />}
 
-      <Modal open={!!del} onClose={() => setDel(null)} title="Delete this event?"
-        footer={<><Button variant="ghost" onClick={() => setDel(null)}>Cancel</Button><Button variant="danger" loading={delM.isPending} onClick={() => delM.mutate(del._id)}>Delete</Button></>}>
-        <p className="text-sm text-muted">Delete “{del?.title}”?</p>
+      <Modal open={!!del} onClose={() => setDel(null)} title="Remove this event?"
+        footer={<><Button variant="ghost" onClick={() => setDel(null)}>Cancel</Button><Button variant="danger" loading={delM.isPending} onClick={() => delM.mutate(del._id)}>Move to Archive</Button></>}>
+        <p className="text-sm text-muted">“{del?.title}” moves to the Archive. Members who said they’re going are told it’s cancelled; check-ins and points stay. You can restore it from the Archive.</p>
       </Modal>
     </>
   );

@@ -18,11 +18,11 @@ const numCls = cellCls + ' text-right tabular-nums';
 
 function NumField({ label, value, onChange, placeholder }) {
   return (
-    <div className="rounded-xl border border-border bg-surface p-3">
-      <label className="text-[11px] font-bold uppercase tracking-wide text-muted">{label}</label>
+    <label className="block rounded-xl border border-border bg-surface p-3">
+      <span className="text-xs font-bold uppercase tracking-wide text-muted">{label}</span>
       <input type="number" value={value ?? ''} onChange={(e) => onChange(e.target.value)} placeholder={placeholder}
         className="mt-1 w-full bg-transparent text-lg font-extrabold tabular-nums text-fg outline-none placeholder:text-sm placeholder:font-normal placeholder:text-muted" />
-    </div>
+    </label>
   );
 }
 
@@ -32,10 +32,10 @@ const isBlank = (v) => v === '' || v === null || v === undefined;
 function SigField({ heading, name, title, onName, onTitle }) {
   return (
     <div className="rounded-xl border border-border bg-surface p-3">
-      <p className="text-[11px] font-bold uppercase tracking-wide text-muted">{heading}</p>
-      <input value={name} onChange={(e) => onName(e.target.value)} placeholder="Full name"
+      <p className="text-xs font-bold uppercase tracking-wide text-muted">{heading}</p>
+      <input aria-label={`${heading}: name`} value={name} onChange={(e) => onName(e.target.value)} placeholder="Full name"
         className="mt-2 w-full border-b border-border bg-transparent pb-1 text-center text-sm font-bold text-fg outline-none focus:border-primary" />
-      <input value={title} onChange={(e) => onTitle(e.target.value)}
+      <input aria-label={`${heading}: position`} value={title} onChange={(e) => onTitle(e.target.value)}
         className="mt-1 w-full bg-transparent text-center text-xs text-muted outline-none" />
     </div>
   );
@@ -181,7 +181,7 @@ export default function AbyipReport() {
         <NumField label="10% of Barangay General Fund" value={doc.fundingHeader.tenPercentGF} onChange={(v) => setHeader('tenPercentGF', v)} />
         <NumField label="Other receipts (fund-raising)" value={doc.fundingHeader.fundRaising} onChange={(v) => setHeader('fundRaising', v)} />
         <div className="rounded-xl border border-primary/30 bg-primary/5 p-3">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-muted">Total Estimated Funds Available</p>
+          <p className="text-xs font-bold uppercase tracking-wide text-muted">Total Estimated Funds Available</p>
           <p className="mt-1 text-lg font-extrabold tabular-nums text-fg">₱ {money(totalAvailable)}</p>
         </div>
       </div>
@@ -203,7 +203,7 @@ export default function AbyipReport() {
               <Fragment key={ai}>
                 <tr className="bg-rose-100/70 dark:bg-rose-500/15">
                   <td colSpan={11} className="px-2 py-1.5">
-                    <input value={a.area} onChange={(e) => setArea(ai, 'area', e.target.value)} className="w-full bg-transparent font-bold text-fg outline-none" />
+                    <input aria-label={`Area ${ai + 1}`} value={a.area} onChange={(e) => setArea(ai, 'area', e.target.value)} className="w-full bg-transparent font-bold text-fg outline-none" />
                   </td>
                   <td className="px-1 text-center">
                     <button type="button" onClick={() => delArea(ai)} className="text-danger hover:opacity-70" title="Remove area" aria-label={`Remove area ${a.area}`}><Trash2 className="h-3.5 w-3.5" /></button>
@@ -211,17 +211,17 @@ export default function AbyipReport() {
                 </tr>
                 {a.rows.map((r, ri) => (
                   <tr key={ri} className="align-top">
-                    <td className="border border-border px-1"><input value={r.referenceCode} onChange={(e) => setCell(ai, ri, 'referenceCode', e.target.value)} className={cellCls} /></td>
-                    <td className="border border-border px-1"><textarea rows={2} value={r.ppa} onChange={(e) => setCell(ai, ri, 'ppa', e.target.value)} className={cellCls} /></td>
-                    <td className="border border-border px-1"><textarea rows={2} value={r.description} onChange={(e) => setCell(ai, ri, 'description', e.target.value)} className={cellCls} /></td>
-                    <td className="border border-border px-1"><textarea rows={2} value={r.expectedResults} onChange={(e) => setCell(ai, ri, 'expectedResults', e.target.value)} className={cellCls} /></td>
-                    <td className="border border-border px-1"><textarea rows={2} value={r.performanceIndicator} onChange={(e) => setCell(ai, ri, 'performanceIndicator', e.target.value)} className={cellCls} /></td>
-                    <td className="border border-border px-1"><input value={r.dateOfImplementation} onChange={(e) => setCell(ai, ri, 'dateOfImplementation', e.target.value)} className={cellCls} /></td>
-                    <td className="border border-border px-1"><input type="number" value={r.mooe} onChange={(e) => setCell(ai, ri, 'mooe', e.target.value)} className={numCls} /></td>
-                    <td className="border border-border px-1"><input type="number" value={r.ps} onChange={(e) => setCell(ai, ri, 'ps', e.target.value)} className={numCls} /></td>
-                    <td className="border border-border px-1"><input type="number" value={r.co} onChange={(e) => setCell(ai, ri, 'co', e.target.value)} className={numCls} /></td>
+                    <td className="border border-border px-1"><input value={r.referenceCode} aria-label={`Reference code, row ${ri + 1}`} onChange={(e) => setCell(ai, ri, 'referenceCode', e.target.value)} className={cellCls} /></td>
+                    <td className="border border-border px-1"><textarea rows={2} value={r.ppa} aria-label={`PPA, row ${ri + 1}`} onChange={(e) => setCell(ai, ri, 'ppa', e.target.value)} className={cellCls} /></td>
+                    <td className="border border-border px-1"><textarea rows={2} value={r.description} aria-label={`Description, row ${ri + 1}`} onChange={(e) => setCell(ai, ri, 'description', e.target.value)} className={cellCls} /></td>
+                    <td className="border border-border px-1"><textarea rows={2} value={r.expectedResults} aria-label={`Expected result, row ${ri + 1}`} onChange={(e) => setCell(ai, ri, 'expectedResults', e.target.value)} className={cellCls} /></td>
+                    <td className="border border-border px-1"><textarea rows={2} value={r.performanceIndicator} aria-label={`Performance indicator, row ${ri + 1}`} onChange={(e) => setCell(ai, ri, 'performanceIndicator', e.target.value)} className={cellCls} /></td>
+                    <td className="border border-border px-1"><input value={r.dateOfImplementation} aria-label={`Date of implementation, row ${ri + 1}`} onChange={(e) => setCell(ai, ri, 'dateOfImplementation', e.target.value)} className={cellCls} /></td>
+                    <td className="border border-border px-1"><input type="number" value={r.mooe} aria-label={`MOOE, row ${ri + 1}`} onChange={(e) => setCell(ai, ri, 'mooe', e.target.value)} className={numCls} /></td>
+                    <td className="border border-border px-1"><input type="number" value={r.ps} aria-label={`Personal services, row ${ri + 1}`} onChange={(e) => setCell(ai, ri, 'ps', e.target.value)} className={numCls} /></td>
+                    <td className="border border-border px-1"><input type="number" value={r.co} aria-label={`Capital outlay, row ${ri + 1}`} onChange={(e) => setCell(ai, ri, 'co', e.target.value)} className={numCls} /></td>
                     <td className="whitespace-nowrap border border-border px-2 text-right font-bold tabular-nums text-fg">₱ {money(n(r.mooe) + n(r.ps) + n(r.co))}</td>
-                    <td className="border border-border px-1"><textarea rows={2} value={r.personResponsible} onChange={(e) => setCell(ai, ri, 'personResponsible', e.target.value)} className={cellCls} /></td>
+                    <td className="border border-border px-1"><textarea rows={2} value={r.personResponsible} aria-label={`Person responsible, row ${ri + 1}`} onChange={(e) => setCell(ai, ri, 'personResponsible', e.target.value)} className={cellCls} /></td>
                     <td className="px-1 text-center"><button type="button" onClick={() => delRow(ai, ri)} className="text-danger hover:opacity-70" title="Remove row" aria-label={`Remove row ${ri + 1}`}><Trash2 className="h-3.5 w-3.5" /></button></td>
                   </tr>
                 ))}

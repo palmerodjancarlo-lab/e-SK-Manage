@@ -13,8 +13,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import {
   Wallet, TrendingUp, TrendingDown, Clock, Plus, Pencil, Ban, Check, X, History,
-  ShieldCheck, ScanLine, FileText, Upload, Loader2, Eye, Paperclip, FolderKanban, Link2, AlertTriangle,
-} from 'lucide-react';
+  ShieldCheck, ScanLine, FileText, Upload, Loader2, Eye, Paperclip, FolderKanban, Link2, AlertTriangle, Landmark } from 'lucide-react';
 import api from '../../lib/api';
 import { peso, cn } from '../../lib/utils';
 import {
@@ -27,12 +26,14 @@ import useTableData from '../../lib/useTableData';
 import { FUND_SOURCES, humanize, isPdfUrl } from '../../lib/finance';
 import { uploadProof } from '../../lib/scanDocument';
 import DocumentScanner from '../../components/finance/DocumentScanner';
+import { useAnnualBudget } from '../../lib/budget';
 import PpaPicker from '../../components/finance/PpaPicker';
 import { EMPTY_PPA } from '../../lib/finance';
 import RecordStamp from '../../components/ui/RecordStamp';
 import { AnnualBudgetSummary } from '../../components/finance/AnnualBudgetPanel';
 import ObjectSelect from '../../components/finance/ObjectSelect';
 import { useBudgetRef, accountOf, accountLabel, CLASS_SHORT } from '../../lib/budget';
+import ArchiveLink from '../../components/ui/ArchiveLink';
 
 const fmt = (d) => (d ? new Date(d).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }) : '—');
 
@@ -65,7 +66,7 @@ export default function FinancePage() {
   const fundsQ = useQuery({ queryKey: ['fin-funds'], queryFn: async () => (await api.get('/finance/funds')).data });
   const expsQ = useQuery({ queryKey: ['fin-expenses'], queryFn: async () => (await api.get('/finance/expenses')).data });
 
-  const refresh = () => ['fin-summary', 'fin-funds', 'fin-expenses', 'finance-summary', 'budget']
+  const refresh = () => ['fin-summary', 'fin-funds', 'fin-expenses', 'finance-summary', 'budget', 'annual-budget']
     .forEach((key) => qc.invalidateQueries({ queryKey: [key] }));
 
   const s = summary.data || {};
@@ -91,6 +92,7 @@ export default function FinancePage() {
           <>
             {canRecordFund && <Button variant="outline" onClick={() => setScanner('fund')}><Plus className="h-4 w-4" /> Record fund</Button>}
             {canRecordExpense && <Button onClick={() => setScanner('expense')}><Plus className="h-4 w-4" /> Record expense</Button>}
+            <ArchiveLink tab={tab === 'funds' ? 'funds' : 'expenses'} />
             {!canRecordExpense && <Badge variant="default"><Eye className="h-3.5 w-3.5" /> View only</Badge>}
           </>
         }
@@ -98,10 +100,10 @@ export default function FinancePage() {
 
       <div className="mb-5 flex items-start gap-3 rounded-xl border border-border bg-surface px-4 py-3 text-sm text-muted">
         <ShieldCheck aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
-        <p>Every money action is permanently logged with who did it. Records are never deleted — they are voided with a reason, and edits keep the original values.</p>
+        <p>Every money action is permanently logged with who did it. Records are never deleted here — voiding one moves it to the Archive with its reason, and edits keep the original values.</p>
       </div>
 
-      <div className="mb-5 flex flex-wrap gap-1 rounded-xl bg-surface2 p-1" role="tablist" aria-label="Finance sections">
+      <div className="mb-5 flex max-w-full gap-1 overflow-x-auto rounded-xl bg-surface2 p-1 [scrollbar-width:thin] [&>*]:shrink-0 [&>*]:whitespace-nowrap" role="tablist" aria-label="Finance sections">
         {TABS.map((t) => (
           <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}
             className={cn('inline-flex min-h-[36px] items-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors',
@@ -113,7 +115,7 @@ export default function FinancePage() {
         ))}
       </div>
 
-      {tab === 'overview' && (summary.isLoading ? <Center /> : <Overview s={s} head={head} onPublish={() => setPublishing(true)} ppas={ppaQ.data || []} onUnlinked={() => setTab('expenses')} />)}
+      {tab === 'overview' && (summary.isLoading ? <Center /> : <Overview canRecordFund={canRecordFund} onRecordFund={(initial) => setScanner({ kind: 'fund', initial })} s={s} head={head} onPublish={() => setPublishing(true)} ppas={ppaQ.data || []} onUnlinked={() => setTab('expenses')} />)}
 
       {tab === 'funds' && (
         <>
@@ -232,7 +234,7 @@ export default function FinancePage() {
       {form && <RecordForm modal={form} onClose={() => setForm(null)} onDone={() => { setForm(null); refresh(); }} />}
       {reason && <ReasonModal state={reason} onClose={() => setReason(null)} onDone={() => { setReason(null); refresh(); }} />}
       {detail && <ExpenseDetail expense={detail} onClose={() => setDetail(null)} />}
-      {scanner && <DocumentScanner open kind={scanner} onClose={() => setScanner(null)} onDone={refresh} />}
+      {scanner && <DocumentScanner open kind={scanner.kind || scanner} initial={scanner.initial || null} onClose={() => setScanner(null)} onDone={refresh} />}
       {linking && <LinkPpaModal expense={linking} onClose={() => setLinking(null)} onDone={() => { setLinking(null); refresh(); }} />}
       {publishing && <PublishBudgetModal s={s} onClose={() => setPublishing(false)} onDone={() => { setPublishing(false); refresh(); }} />}
     </>
@@ -262,15 +264,54 @@ function StatusBadge({ status }) {
 }
 
 /* Overview: headline numbers + where money comes from and goes */
-function Overview({ s, head, onPublish, ppas = [], onUnlinked }) {
+// The Annual Budget is the plan; Funds & Expenses is the cash. When the year's budget lists money but
+// none has been recorded as received, say so — and offer to record the SK Fund in one step.
+function FundsToRecord({ canRecordFund, onRecordFund, totalFunds }) {
+  const year = new Date().getFullYear();
+  const q = useAnnualBudget(year);
+  const a = q.data;
+  if (!a?.annualBudget || !(a.available > 0)) return null;
+  const left = Math.max(0, Math.round((a.available - (a.received || 0)) * 100) / 100);
+  if (left <= 0) return null;
+  const none = !(a.received > 0);
+  const ab = a.annualBudget;
+  const share = ab.tenPercentShare || a.available;
+  return (
+    <div className="flex flex-col gap-4 rounded-2xl border border-primary/30 bg-primary/[0.06] px-5 py-4 sm:flex-row sm:items-center">
+      <Landmark aria-hidden="true" className="h-6 w-6 shrink-0 text-primary" />
+      <div className="min-w-0 flex-1 text-sm">
+        <p className="font-bold text-fg">
+          {none ? `The FY ${year} Annual Budget lists ${peso(a.available)}, but no money has been recorded as received yet.`
+            : `${peso(a.received)} of the ${peso(a.available)} in the FY ${year} Annual Budget has been received so far.`}
+        </p>
+        <p className="mt-0.5 text-muted">
+          The Annual Budget is the plan. {totalFunds > 0 ? 'Funds here are' : 'This page counts'} only money the SK has actually received — record the SK Fund when the barangay releases it{none ? ', in full or in parts' : ''}.
+        </p>
+      </div>
+      {canRecordFund && (
+        <Button className="shrink-0" onClick={() => onRecordFund({
+          source: `SK Fund — 10% of the Barangay General Fund, FY ${year}`,
+          sourceType: 'barangay_allocation',
+          amount: String(none ? share : left),
+          purpose: `SK Fund for FY ${year} (Annual Budget)`,
+        })}>
+          <Plus className="h-4 w-4" /> Record the SK Fund
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function Overview({ s, head, onPublish, ppas = [], onUnlinked, canRecordFund = false, onRecordFund }) {
   const { pathname } = useLocation();
   const funded = s.totalFunds || 0;
   const spent = s.totalExpenses || 0;
   const usedPct = funded > 0 ? Math.min(100, Math.round((spent / funded) * 100)) : 0;
   return (
     <div className="space-y-6">
+      <FundsToRecord canRecordFund={canRecordFund} onRecordFund={onRecordFund} totalFunds={funded} />
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatCard label="Total funds" value={peso(funded)} icon={TrendingUp} tone="success" />
+        <StatCard label="Funds received" value={peso(funded)} icon={TrendingUp} tone="success" hint="Money recorded as received" />
         <StatCard label="Total spent" value={peso(spent)} icon={TrendingDown} tone="danger" />
         <StatCard label="Balance" value={peso(s.balance || 0)} icon={Wallet} tone="primary" />
         <StatCard label="Waiting for approval" value={s.pendingExpenses?.count || 0} icon={Clock} tone="warning" hint={peso(s.pendingExpenses?.total || 0)} />
@@ -396,7 +437,7 @@ function ProofField({ value, onChange, hint }) {
       ) : (
         <label className={cn('flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-border px-4 py-3 text-sm font-semibold text-primary transition-colors hover:bg-primary/5 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary', busy && 'pointer-events-none opacity-60')}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />} {busy ? 'Uploading…' : 'Attach photo or PDF'}
-          <input type="file" accept="image/*,.heic,.heif,application/pdf" capture={undefined} className="sr-only" onChange={pick} disabled={busy} />
+          <input type="file" accept="image/*,.heic,.heif,application/pdf" capture={undefined} className="sr-only" aria-label="Choose a receipt photo or PDF" onChange={pick} disabled={busy} />
         </label>
       )}
       {hint && <p className="mt-1.5 text-xs text-subtle">{hint}</p>}
@@ -482,6 +523,7 @@ function ReasonModal({ state, onClose, onDone }) {
       {needsReason
         ? <Textarea label="Reason (required)" value={text} onChange={(e) => setText(e.target.value)} rows={3} placeholder="State the reason — it is saved in the audit logs." />
         : <p className="text-sm text-muted">Approving counts this expense against the balance. This action is logged.</p>}
+      {state.kind?.startsWith('void') && <p className="mt-3 text-xs text-muted">The voided record moves to the Archive, where it can be restored.</p>}
     </Modal>
   );
 }

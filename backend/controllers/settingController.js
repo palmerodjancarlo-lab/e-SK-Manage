@@ -1,5 +1,7 @@
 // controllers/settingController.js
 const mongoose = require('mongoose')
+const AuditLog = require('../models/AuditLog')
+const { mergeLanding, sanitizeLanding } = require('../config/landingDefaults')
 const serverError = require('../utils/serverError')
 const Setting = require('../models/Setting')
 const User    = require('../models/User')
@@ -60,10 +62,10 @@ const getSystemInfo = async (req, res) => {
 
     const [totalUsers, kabataan, pendingVerification, officials, programs, upcomingMeetings, announcements] =
       await Promise.all([
-        User.countDocuments().catch(() => 0),
-        User.countDocuments({ role: 'kabataan' }).catch(() => 0),
-        User.countDocuments({ role: 'kabataan', idVerified: false }).catch(() => 0),
-        User.countDocuments({ role: { $in: OFFICERS } }).catch(() => 0),
+        User.countDocuments({ archivedAt: null }).catch(() => 0),
+        User.countDocuments({ archivedAt: null, role: 'kabataan' }).catch(() => 0),
+        User.countDocuments({ archivedAt: null, role: 'kabataan', idVerified: false }).catch(() => 0),
+        User.countDocuments({ archivedAt: null, role: { $in: OFFICERS } }).catch(() => 0),
         Program.countDocuments().catch(() => 0),
         Meeting.countDocuments({ date: { $gte: now } }).catch(() => 0),
         Announcement ? Announcement.countDocuments().catch(() => 0) : Promise.resolve(0),
@@ -86,4 +88,52 @@ const getSystemInfo = async (req, res) => {
   }
 }
 
-module.exports = { getPublicSettings, updateSettings, getSystemInfo }
+// @GET /api/v1/settings/landing  (public) — the landing page content, edited parts over the defaults
+const getLanding = async (req, res) => {
+  try {
+    const s = await getOrCreate()
+    res.json({ landing: mergeLanding(s.landing), edited: !!s.landing })
+  } catch (error) {
+    serverError(res, error)
+  }
+}
+
+// @PUT /api/v1/settings/landing  (head only) — body: the landing content (any subset)
+const updateLanding = async (req, res) => {
+  try {
+    const { value, error } = sanitizeLanding(req.body?.landing || req.body)
+    if (error) return res.status(400).json({ message: error })
+    const s = await getOrCreate()
+    const before = mergeLanding(s.landing)
+    const next = mergeLanding({ ...(s.landing || {}), ...Object.fromEntries(Object.entries(value).map(([k, v]) => [k, { ...((s.landing || {})[k] || {}), ...v }])) })
+    s.landing = next
+    s.markModified('landing')
+    s.updatedBy = req.user?._id || null
+    await s.save()
+    const changed = Object.keys(next).filter((k) => JSON.stringify(next[k]) !== JSON.stringify(before[k]))
+    await AuditLog.create({
+      user: req.user._id, action: 'UPDATE_LANDING',
+      details: `${req.user.firstName} ${req.user.lastName} edited the landing page${changed.length ? `: ${changed.join(', ')}` : ''}`,
+    }).catch(() => {})
+    res.json({ message: 'Landing page saved.', landing: next, edited: true })
+  } catch (error) {
+    serverError(res, error)
+  }
+}
+
+// @DELETE /api/v1/settings/landing  (head only) — back to the built-in wording and no photo
+const resetLanding = async (req, res) => {
+  try {
+    const s = await getOrCreate()
+    s.landing = null
+    s.markModified('landing')
+    s.updatedBy = req.user?._id || null
+    await s.save()
+    await AuditLog.create({ user: req.user._id, action: 'RESET_LANDING', details: `${req.user.firstName} ${req.user.lastName} reset the landing page to the default content` }).catch(() => {})
+    res.json({ message: 'Landing page reset to the default content.', landing: mergeLanding(null), edited: false })
+  } catch (error) {
+    serverError(res, error)
+  }
+}
+
+module.exports = { getPublicSettings, updateSettings, getSystemInfo, getLanding, updateLanding, resetLanding }

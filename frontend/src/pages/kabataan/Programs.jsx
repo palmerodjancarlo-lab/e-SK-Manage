@@ -5,7 +5,7 @@ import { ChevronDown, FolderKanban, MapPin, Star, CalendarDays, Layers, ListChec
 import api from '../../lib/api';
 import { peso, cn } from '../../lib/utils';
 import { Card, CardContent, Spinner, EmptyState, PageHeader } from '../../components/ui';
-import { programIcon, STATUS_DOT, statusLabel, stageOf } from '../../lib/programs';
+import { programIcon, STATUS_DOT, memberStageLabel as statusLabel, stageOf } from '../../lib/programs';
 import StageTrack from '../../components/programs/StageTrack';
 
 const fmt = (d) => (d ? new Date(d).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }) : '');
@@ -50,7 +50,7 @@ export default function KabPrograms() {
         : programs.length === 0 ? <EmptyState icon={FolderKanban} title="No programs yet" description="SK programs and projects will appear here." />
         : (
           <>
-            <div className="inline-flex flex-wrap gap-1 rounded-xl bg-surface2 p-1" role="group" aria-label="Filter by status">
+            <div className="inline-flex max-w-full gap-1 overflow-x-auto rounded-xl bg-surface2 p-1 [scrollbar-width:thin] [&>*]:shrink-0 [&>*]:whitespace-nowrap" role="group" aria-label="Filter by status">
               {FILTERS.map((f) => (
                 <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}
                   className={cn('inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition-colors',
@@ -106,7 +106,7 @@ export default function KabPrograms() {
                             <span><span className="font-semibold text-fg">For: </span>{[g.beneficiaryCount != null ? `${g.beneficiaryCount.toLocaleString()} people` : '', (g.beneficiaryGroups || []).join(', '), g.openAge ? 'open to all ages' : '', g.targetBeneficiaries].filter(Boolean).join(' · ')}</span>
                           </p>
                         )}
-                        <StageTrack status={g.status} className="mt-4" />
+                        <StageTrack status={g.status} className="mt-4" labelOf={statusLabel} />
                         {latest && (
                           <div className="mt-3 rounded-xl border border-border p-3">
                             <p className="flex items-center gap-1.5 text-xs font-semibold text-subtle"><Megaphone aria-hidden="true" className="h-3.5 w-3.5 text-primary" /> Latest update · {fmt(latest.postedAt)}</p>
@@ -151,7 +151,7 @@ export default function KabPrograms() {
                                       <li key={a._id} className="rounded-lg bg-surface2/60 p-2.5">
                                         <div className="flex flex-wrap items-center gap-2">
                                           <span className="text-sm font-semibold text-fg">{a.title}</span>
-                                          {a.type && <span className="rounded bg-surface px-1.5 py-px text-[11px] font-semibold text-muted">{a.type}</span>}
+                                          {a.type && <span className="rounded bg-surface px-1.5 py-px text-xs font-semibold text-muted">{a.type}</span>}
                                           {a.points > 0 && <span className="inline-flex items-center gap-1 text-xs font-bold text-accent"><Star aria-hidden="true" className="h-3 w-3" /> earn {a.points} pts</span>}
                                         </div>
                                         {a.venue && <p className="mt-0.5 flex items-center gap-1 text-xs text-subtle"><MapPin aria-hidden="true" className="h-3 w-3" /> {a.venue}</p>}

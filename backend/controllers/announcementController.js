@@ -1,5 +1,6 @@
 const Announcement = require('../models/Announcement')
 const serverError = require('../utils/serverError')
+const { archiveDoc } = require('../utils/archivable')
 const AuditLog     = require('../models/AuditLog')
 
 // @GET /api/announcements — Get all
@@ -91,12 +92,14 @@ const updateAnnouncement = async (req, res) => {
 // @DELETE /api/announcements/:id — Delete
 const deleteAnnouncement = async (req, res) => {
   try {
-    await Announcement.findByIdAndDelete(req.params.id)
+    const ann = await Announcement.findById(req.params.id)
+    if (!ann) return res.status(404).json({ message: 'Announcement not found.' })
+    await archiveDoc(ann, req.user, typeof req.body?.reason === 'string' ? req.body.reason : '')
 
     await AuditLog.create({
       user: req.user._id,
-      action: 'DELETE_ANNOUNCEMENT',
-      details: `Deleted announcement ID: ${req.params.id}`
+      action: 'ARCHIVE_ANNOUNCEMENT',
+      details: `Moved announcement to the Archive: ${ann.title}`
     }).catch(() => {})
 
     res.json({ message: 'Announcement deleted' })

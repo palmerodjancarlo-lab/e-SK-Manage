@@ -19,7 +19,8 @@ const ATTEND  = ['admin','sk_chairperson','sk_secretary','sk_treasurer','sk_kaga
 
 // ── Public PPA (no login) — used by the landing page AND kabataan.
 // MUST be declared before '/:id' so 'public' isn't matched as an :id.
-router.get('/public', getPublicPrograms)
+// Members only: it carries each program's approved spending (budget figures are not public)
+router.get('/public', protect, getPublicPrograms)
 
 // ── Programs
 router.get('/',      protect, authorize(...SK_ALL), getPrograms)       // officers; kabataan use /public (no budgets)

@@ -1,6 +1,7 @@
 // pointsController.js
 // Points follow the SK's award matrix (config/awardMatrix.js): fixed points per criterion,
-// totals per calendar year, and a recognition level from the total. Points are never spent.
+// totals per calendar year, and a recognition level from the total. Members can also spend points
+// on rewards (redemptionController.js); spending never lowers the yearly total or the level.
 const mongoose = require('mongoose')
 const Points = require('../models/Points')
 const serverError = require('../utils/serverError')
@@ -8,6 +9,7 @@ const User   = require('../models/User')
 const Setting = require('../models/Setting')
 const AuditLog = require('../models/AuditLog')
 const { pointsEligibility } = require('../config/pointsPolicy')
+const { ledgerBalance } = require('./redemptionController')
 const {
   CRITERIA, LEVELS, KEYS, ASSEMBLY, criterionOf, pointsFor, classify, currentYear, periodOf, parseYear,
 } = require('../config/awardMatrix')
@@ -74,7 +76,7 @@ const updateRecognition = async (req, res) => {
 const getMyPoints = async (req, res) => {
   try {
     const year = parseYear(req.query.year)
-    const [totals, heldRows, byCriterion] = await Promise.all([
+    const [totals, heldRows, byCriterion, redeemable] = await Promise.all([
       totalsFor(year, req.user._id),
       Points.aggregate([
         { $match: { user: req.user._id, type: 'held', createdAt: inPeriod(year) } },
@@ -84,6 +86,7 @@ const getMyPoints = async (req, res) => {
         { $match: { user: req.user._id, type: { $in: COUNTED }, createdAt: inPeriod(year) } },
         { $group: { _id: '$criterion', total: { $sum: '$pointsEarned' }, count: { $sum: 1 } } },
       ]),
+      ledgerBalance(req.user._id),
     ])
     const mine = totals[String(req.user._id)] || { total: 0, attendedAssembly: false }
     const standing = classify(mine.total, mine.attendedAssembly)
@@ -91,6 +94,7 @@ const getMyPoints = async (req, res) => {
       year,
       ...standing,
       balance: mine.total, // older screens read "balance"
+      redeemable, // points the member can spend on rewards (all years, minus what was redeemed)
       held: heldRows[0]?.total || 0,
       byCriterion: byCriterion.map((r) => ({
         criterion: r._id || '', label: criterionOf(r._id)?.label || 'Other points', total: r.total, count: r.count,

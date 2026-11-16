@@ -144,7 +144,7 @@ function Detail({ id, onBack }) {
           </div>
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[['Appropriation', program.totalBudget], ['Allocated to projects', program.allocated], ['Spent', program.spent], ['Remaining', program.remaining]].map(([l, v]) => (
-              <div key={l} className="rounded-xl bg-surface2/60 p-3"><p className="text-[11px] uppercase tracking-wide text-muted">{l}</p><p className="text-lg font-extrabold tabular-nums text-fg">{peso(v)}</p></div>
+              <div key={l} className="rounded-xl bg-surface2/60 p-3"><p className="text-xs uppercase tracking-wide text-muted">{l}</p><p className="text-lg font-extrabold tabular-nums text-fg">{peso(v)}</p></div>
             ))}
           </div>
           {program.unallocated > 0 && <p className="mt-2 text-xs text-muted">{peso(program.unallocated)} is not yet allocated to a project.</p>}
@@ -204,7 +204,7 @@ export default function BudgetBreakdown() {
       <PageHeader className="mb-0" title="Annual Budget"
         actions={canEdit ? (
           <Link to={`${base}/reports/annual-budget?year=${year}`}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-border bg-surface px-4 text-sm font-semibold text-fg transition-colors hover:border-primary/40 hover:text-primary">
+            className="inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap rounded-full border border-border bg-surface px-4 text-sm font-semibold text-fg transition-colors hover:border-primary/40 hover:text-primary">
             <Printer aria-hidden="true" className="h-4 w-4" /> Print the Annual Budget
           </Link>
         ) : null}

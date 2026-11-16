@@ -54,7 +54,7 @@ function AvatarButton({ me, plain }) {
       >
         {busy ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Camera aria-hidden="true" className="h-4 w-4" />}
       </button>
-      <input ref={inputRef} type="file" accept="image/*" className="sr-only" tabIndex={-1}
+      <input ref={inputRef} type="file" accept="image/*" className="sr-only" tabIndex={-1} aria-label="Upload a profile photo"
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setFile(f); }} />
       {file && <AvatarEditor file={file} uploading={busy} onCancel={() => setFile(null)} onConfirm={upload} />}
     </div>
@@ -92,9 +92,8 @@ export default function SettingsShell({ me, eyebrow, chips, tabs, render, plain 
           <div className="flex flex-col items-center gap-5 text-center sm:flex-row sm:text-left">
             <AvatarButton me={me} plain={plain} />
             <div className="min-w-0">
-              <p className={cn('text-xs font-semibold uppercase tracking-[0.16em]', plain ? 'text-subtle' : 'text-white/70')}>{eyebrow}</p>
-              <h1 className={cn('mt-1 truncate text-2xl font-bold sm:text-3xl', plain && 'text-fg')}>{me.firstName} {me.lastName}</h1>
-              <p className={cn('truncate text-sm', plain ? 'text-muted' : 'text-white/75')}>{me.email}</p>
+              <h1 className={cn('truncate font-display text-3xl font-extrabold tracking-[-0.035em] sm:text-4xl', plain && 'text-fg')}>{me.firstName} {me.lastName}</h1>
+              <p className={cn('mt-1 truncate text-sm', plain ? 'text-muted' : 'text-white/75')}>{eyebrow} · {me.email}</p>
               {chips && <div className="mt-3 flex flex-wrap justify-center gap-2 sm:justify-start">{chips}</div>}
             </div>
           </div>
@@ -128,7 +127,7 @@ export default function SettingsShell({ me, eyebrow, chips, tabs, render, plain 
                     </span>
                     <span className="min-w-0">
                       <span className="block whitespace-nowrap text-sm font-semibold">{t.label}</span>
-                      {t.description && <span className="hidden truncate text-xs font-normal text-subtle lg:block">{t.description}</span>}
+                      {t.description && <span className={cn('hidden truncate text-xs font-normal lg:block', active ? 'text-fg/75' : 'text-subtle')}>{t.description}</span>}
                     </span>
                     {t.badge != null && <span className="ml-auto rounded-md bg-warning px-1.5 text-xs font-bold text-warning-fg">{t.badge}</span>}
                   </button>

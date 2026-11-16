@@ -8,6 +8,7 @@ const Project = require('../models/Project')
 const Activity = require('../models/Activity')
 const Points = require('../models/Points')
 const User = require('../models/User')
+const { archiveDoc } = require('../utils/archivable')
 const AuditLog = require('../models/AuditLog')
 const { pointsEligibility } = require('../config/pointsPolicy')
 const { eventCriterion, criterionOf } = require('../config/awardMatrix')
@@ -140,8 +141,11 @@ const announceIfPublic = async (program, userId) => {
 //   liquidated — no expense of the program may still be waiting for approval
 const stageError = async (program, to) => {
   if (!STAGE_KEYS.includes(to)) return 'Choose a valid stage.'
-  if (to === 'ongoing' && normalizeStage(program.status) === 'proposed' && !(program.documents || []).length) {
-    return 'Attach the supporting document (approved proposal, SK resolution or Annual Budget) in Files before marking it Ongoing.'
+  // Any move out of Proposed (except cancelling it) needs the papers, so it can't skip straight
+  // to Implemented or Liquidated without them either.
+  if (to !== 'proposed' && to !== 'cancelled' && normalizeStage(program.status) === 'proposed' && !(program.documents || []).length) {
+    const label = { ongoing: 'Ongoing', implemented: 'Implemented', liquidated: 'Liquidated' }[to] || to
+    return `Attach the supporting document (approved proposal, SK resolution or Annual Budget) in Files before marking it ${label}.`
   }
   if (to === 'liquidated') {
     const pending = await Expense.countDocuments({ program: program._id, status: 'pending', isVoided: false })
@@ -218,20 +222,17 @@ const updateProgram = async (req, res) => {
   }
 }
 
-// DELETE /api/programs/:id
-// Deleting a program also removes its linked announcement(s).
+// DELETE /api/programs/:id — moves the program to the Archive (with its linked announcements).
+// Its projects, activities and expenses stay linked, so restoring brings everything back.
+// Permanent deletion happens only from the Archive (archiveController).
 const deleteProgram = async (req, res) => {
   try {
-    const program = await Program.findByIdAndDelete(req.params.id)
+    const program = await Program.findById(req.params.id)
     if (!program) return res.status(404).json({ message: 'Program not found' })
-    await Announcement.deleteMany({ sourceType: 'program', sourceId: req.params.id }).catch(() => {})
-    // Its projects and activities go with it (expenses stay — they're the money trail)
-    const [acts, projs] = await Promise.all([
-      Activity.deleteMany({ program: program._id }),
-      Project.deleteMany({ program: program._id }),
-    ])
-    await AuditLog.create({ user: req.user._id, action: 'DELETE_PROGRAM', details: `Deleted Program: ${program.title} (with ${projs.deletedCount || 0} project(s), ${acts.deletedCount || 0} activit${acts.deletedCount === 1 ? 'y' : 'ies'})` })
-    res.json({ message: 'Program deleted.' })
+    await archiveDoc(program, req.user, typeof req.body?.reason === 'string' ? req.body.reason : '')
+    await Announcement.updateMany({ sourceType: 'program', sourceId: String(program._id) }, { $set: { archivedAt: new Date(), archivedBy: req.user._id } }).catch(() => {})
+    await AuditLog.create({ user: req.user._id, action: 'ARCHIVE_PROGRAM', details: `Moved program to the Archive: ${program.title}` })
+    res.json({ message: 'Program moved to the Archive. You can restore it from there.' })
   } catch (error) {
     serverError(res, error)
   }

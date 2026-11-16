@@ -5,7 +5,7 @@ import { Outlet, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   LayoutDashboard, Megaphone, CalendarDays, FolderKanban, Wallet, Gift,
-  Users, UserPlus, ScrollText, Settings, FileText, PieChart, ClipboardCheck,
+  Users, UserPlus, ScrollText, Settings, FileText, PieChart, ClipboardCheck, LayoutTemplate, Archive,
 } from 'lucide-react';
 import api from '../../lib/api';
 import { useAuth } from '../../context/auth-store';
@@ -34,6 +34,8 @@ const buildNav = ({ pendingVerification = 0, pendingExpenses = 0 } = {}) => [
     { to: '/admin/rewards', label: 'Rewards & Points', icon: Gift },
   ] },
   { id: 'admin', label: 'Administration', items: [
+    { to: '/admin/landing', label: 'Landing Page', icon: LayoutTemplate },
+    { to: '/admin/archive', label: 'Archive', icon: Archive },
     { to: '/admin/logs', label: 'Audit Logs', icon: ScrollText },
     { to: '/admin/settings', label: 'Settings', icon: Settings },
   ] },

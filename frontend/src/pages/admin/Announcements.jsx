@@ -12,6 +12,7 @@ import {
 import { cn, timeAgo } from '../../lib/utils';
 import { useAuth } from '../../context/auth-store';
 import { isHead } from '../../lib/roles';
+import ArchiveLink from '../../components/ui/ArchiveLink';
 
 // Categories a person can post manually. "Programs" and "History" are managed by the
 // system (auto-posted from a PPA, or archived when an event ends) — never hand-picked.
@@ -50,7 +51,7 @@ function MetaBlock({ meta }) {
           {rows.map((r) => (
             <div key={r.k} className="flex items-center gap-3 px-3.5 py-2.5">
               <span className="text-muted">{r.icon}</span>
-              <span className="w-24 shrink-0 text-[11px] font-bold uppercase tracking-wide text-muted">{r.k}</span>
+              <span className="w-24 shrink-0 text-xs font-bold uppercase tracking-wide text-muted">{r.k}</span>
               <span className="flex-1 text-sm font-medium text-fg">{r.v}</span>
             </div>
           ))}
@@ -58,7 +59,7 @@ function MetaBlock({ meta }) {
       )}
       {meta.agenda && (
         <div>
-          <p className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-muted"><ClipboardList className="h-3.5 w-3.5" /> Agenda</p>
+          <p className="mb-1.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-muted"><ClipboardList className="h-3.5 w-3.5" /> Agenda</p>
           <p className="whitespace-pre-wrap rounded-xl bg-surface2/60 p-3 text-sm leading-relaxed text-fg">{meta.agenda}</p>
         </div>
       )}
@@ -90,7 +91,7 @@ export default function Announcements() {
   });
   const delM = useMutation({
     mutationFn: (id) => api.delete(`/announcements/${id}`),
-    onSuccess: () => { toast.success('Deleted.'); setDel(null); refresh(); },
+    onSuccess: () => { toast.success('Announcement moved to the Archive.'); setDel(null); refresh(); },
     onError: (e) => toast.error(e.response?.data?.message || 'Failed.'),
   });
 
@@ -112,11 +113,11 @@ export default function Announcements() {
       <PageHeader
         title="Announcements"
         description="Post updates for the kabataan of Barangay Tawiran."
-        actions={canManage ? <Button onClick={() => setModal({ mode: 'create', data: {} })}><Plus className="h-4 w-4" /> New announcement</Button> : null}
+        actions={canManage ? <><ArchiveLink tab="announcements" /><Button onClick={() => setModal({ mode: 'create', data: {} })}><Plus className="h-4 w-4" /> New announcement</Button></> : null}
       />
 
       <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap gap-1 rounded-xl bg-surface2 p-1" role="group" aria-label="Filter by category">
+        <div className="flex max-w-full gap-1 overflow-x-auto rounded-xl bg-surface2 p-1 [scrollbar-width:thin] [&>*]:shrink-0 [&>*]:whitespace-nowrap" role="group" aria-label="Filter by category">
           {tabs.map((c) => (
             <button
               key={c}
@@ -171,7 +172,7 @@ export default function Announcements() {
                             </p>
                           )}
                           <p className="mt-3 flex items-center gap-2 text-xs text-subtle">
-                            <Avatar name={author} src={a.author?.photo} size="sm" className="h-6 w-6 text-[10px]" />
+                            <Avatar name={author} src={a.author?.photo} size="sm" className="h-6 w-6 text-xs" />
                             <span className="font-medium text-muted">{author || 'SK'}</span>
                             <span aria-hidden="true">·</span>
                             <time dateTime={a.createdAt} title={fmt(a.createdAt)}>{timeAgo(a.createdAt)}</time>
@@ -204,10 +205,10 @@ export default function Announcements() {
       <Modal
         open={!!del}
         onClose={() => setDel(null)}
-        title="Delete announcement"
-        footer={<><Button variant="ghost" onClick={() => setDel(null)}>Cancel</Button><Button variant="danger" loading={delM.isPending} onClick={() => delM.mutate(del._id)}>Delete</Button></>}
+        title="Remove announcement"
+        footer={<><Button variant="ghost" onClick={() => setDel(null)}>Cancel</Button><Button variant="danger" loading={delM.isPending} onClick={() => delM.mutate(del._id)}>Move to Archive</Button></>}
       >
-        <p className="text-sm text-muted">Delete “{del?.title}”? This cannot be undone.</p>
+        <p className="text-sm text-muted">“{del?.title}” moves to the Archive. You can restore it from there.</p>
       </Modal>
     </>
   );

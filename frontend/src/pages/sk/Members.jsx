@@ -275,7 +275,7 @@ export default function Members() {
       </div>
 
       {/* role tabs */}
-      <div className="flex flex-wrap gap-1 rounded-xl bg-surface2 p-1" role="group" aria-label="Filter by role">
+      <div className="flex max-w-full gap-1 overflow-x-auto rounded-xl bg-surface2 p-1 [scrollbar-width:thin] [&>*]:shrink-0 [&>*]:whitespace-nowrap" role="group" aria-label="Filter by role">
         {TABS.map((t) => (
           <button
             key={t.key}

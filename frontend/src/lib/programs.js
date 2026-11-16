@@ -24,3 +24,6 @@ export const STATUS_DOT = {
   proposed: 'bg-info', implemented: 'bg-success', liquidated: 'bg-primary',
 };
 export const statusLabel = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : 'Planned');
+// What members (and the public site) read: plain words instead of the accounting terms
+const MEMBER_STAGE = { implemented: 'Carried out', liquidated: 'Accounts closed', completed: 'Carried out' };
+export const memberStageLabel = (s) => MEMBER_STAGE[s] || statusLabel(s);

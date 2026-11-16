@@ -89,7 +89,7 @@ const removeCommittee = async (req, res) => {
     c.updatedBy = req.user._id
     await c.save()
     await AuditLog.create({ user: req.user._id, action: 'REMOVE_COMMITTEE', details: `${req.user.firstName} ${req.user.lastName} removed ${c.name}` }).catch(() => {})
-    res.json({ message: 'Committee removed. PPAs already assigned to it keep the name.' })
+    res.json({ message: 'Committee moved to the Archive. PPAs already assigned to it keep the name.' })
   } catch (e) { serverError(res, e) }
 }
 

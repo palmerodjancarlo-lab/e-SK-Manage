@@ -98,7 +98,12 @@ const UserSchema = new mongoose.Schema({
   birthDate:   { type:Date },
   civilStatus: { type:String, enum:['Single','Married','Widowed','Separated',''], default:'' },
   // Verification: a photo of a valid ID or proof of residency the chairperson reviews
-  idPhoto:       { type:String, default:'' },   // LEGACY public Cloudinary URL — cleared by scripts/migrate-private-ids.js
+  idPhoto:       { type:String, default:'' },
+  // Removed by the SK Chairperson → Archive (restorable). Archived accounts can't sign in.
+  archivedAt:    { type:Date, default:null, index:true },
+  archivedBy:    { type:mongoose.Schema.Types.ObjectId, ref:'User', default:null },
+  archiveReason: { type:String, default:'', trim:true, maxlength:300 },
+  archivedWasActive: { type:Boolean, default:true },   // LEGACY public Cloudinary URL — cleared by scripts/migrate-private-ids.js
   // Private (authenticated) Cloudinary asset. Never sent to clients; served only
   // through the permission-checked /id-document endpoints.
   idDocument: {

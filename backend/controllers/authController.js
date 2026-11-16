@@ -161,7 +161,7 @@ const login = async (req, res) => {
     if (!isMatch) return res.status(401).json({ message: 'Invalid email or password.' })
 
     if (!user.isActive) {
-      return res.status(401).json({ message: 'Your account has been deactivated. Contact your SK Admin.' })
+      return res.status(401).json({ message: user.archivedAt ? 'This account was removed by the SK Chairperson. Ask the SK office if you think this is a mistake.' : 'Your account has been deactivated. Contact the SK Chairperson.' })
     }
 
     // Block unverified kabataan — they must verify their email first
@@ -324,7 +324,7 @@ const getMembers = async (req, res) => {
     }
 
     const role = str(req.query.role)
-    const filter = role ? { role } : {}
+    const filter = role ? { role, archivedAt: null } : { archivedAt: null }
     // NOTE: include the verification/demographic fields the Members page needs
     // (idVerified is what drives the Verified/Pending badge — it was missing before).
     const members = await User.find(filter)

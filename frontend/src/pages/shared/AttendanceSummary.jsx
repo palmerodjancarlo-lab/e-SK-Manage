@@ -61,7 +61,7 @@ export default function AttendanceSummary() {
 
       <Card className="mb-6">
         <CardContent className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div className="flex flex-wrap gap-1 rounded-xl bg-surface2 p-1" role="group" aria-label="Quick period">
+          <div className="flex max-w-full gap-1 overflow-x-auto rounded-xl bg-surface2 p-1 [scrollbar-width:thin] [&>*]:shrink-0 [&>*]:whitespace-nowrap" role="group" aria-label="Quick period">
             {PRESETS.map((p) => {
               const [a, b] = p.range().map((d) => localDateInput(d));
               const active = a === from && b === to;

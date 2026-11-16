@@ -2,6 +2,7 @@
 // Builds the SK plans (ABYIP, CBYDP, Annual Budget) from live Program, Annual Budget and Fund data,
 // and stores editable report snapshots in the Report collection.
 const Program = require('../models/Program')
+const { archiveDoc } = require('../utils/archivable')
 const serverError = require('../utils/serverError')
 const Fund = require('../models/Fund')
 const Report = require('../models/Report')
@@ -323,13 +324,14 @@ const updateReport = async (req, res) => {
 // DELETE /api/finance/reports/:id
 const deleteReport = async (req, res) => {
   try {
-    const report = await Report.findByIdAndDelete(req.params.id)
+    const report = await Report.findById(req.params.id)
     if (!report) return res.status(404).json({ message: 'Report not found.' })
+    await archiveDoc(report, req.user, typeof req.body?.reason === 'string' ? req.body.reason : '')
     await AuditLog.create({
-      user: req.user._id, action: 'DELETE_REPORT',
-      details: `${req.user.firstName} ${req.user.lastName} deleted ${String(report.type).toUpperCase()} report "${report.title}" (${report.status})`,
+      user: req.user._id, action: 'ARCHIVE_REPORT',
+      details: `${req.user.firstName} ${req.user.lastName} moved ${String(report.type).toUpperCase()} report "${report.title}" (${report.status}) to the Archive`,
     }).catch(() => {})
-    res.json({ message: 'Report deleted.' })
+    res.json({ message: 'Report moved to the Archive. You can restore it from there.' })
   } catch (e) { serverError(res, e) }
 }
 

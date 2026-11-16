@@ -16,6 +16,7 @@ import RecordStamp from '../ui/RecordStamp';
 import { Modal, Button, Textarea, Input, Select, IconButton, Badge } from '../ui';
 import ProjectsPanel from './ProjectsPanel';
 import PhotosPanel from './PhotosPanel';
+import { useConfirm } from '../../context/confirm-store';
 
 const fmt = (d) => (d ? new Date(d).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }) : '');
 
@@ -116,13 +117,14 @@ export default function ProgramDetail({ program: p, canManage, canContribute = c
 }
 
 function RemoveButton({ label, url, onDone }) {
+  const confirm = useConfirm();
   const m = useMutation({
     mutationFn: () => api.delete(url),
     onSuccess: (r) => { toast.success(r.data.message || 'Removed.'); onDone(); },
     onError: (e) => toast.error(e.response?.data?.message || 'Could not remove.'),
   });
   return <IconButton icon={m.isPending ? Loader2 : Trash2} tone="danger" label={label} disabled={m.isPending}
-    onClick={() => { if (window.confirm(`${label}?`)) m.mutate(); }} />;
+    onClick={async () => { if (await confirm({ title: `${label}?`, message: 'This can’t be undone from here.', confirmLabel: label, danger: true })) m.mutate(); }} />;
 }
 
 // Progress is the program's stage (the SK's basis) — each move is a dated, logged update
@@ -175,7 +177,7 @@ function DocumentForm({ program, onDone }) {
       <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-border px-3 py-3 text-sm text-muted hover:border-primary/50 hover:bg-primary/[0.03]">
         <Paperclip aria-hidden="true" className="h-5 w-5 shrink-0 text-primary" />
         <span className="min-w-0 flex-1 truncate">{file ? file.name : 'Choose a PDF or photo (up to 5 MB)'}</span>
-        <input type="file" accept="application/pdf,image/*" className="sr-only"
+        <input type="file" accept="application/pdf,image/*" className="sr-only" aria-label="Attach a document"
           onChange={(e) => { const f = e.target.files?.[0]; if (f && f.size > 5 * 1024 * 1024) { toast.error('That file is over 5 MB.'); return; } setFile(f || null); if (f && !name) setName(f.name.replace(/\.[^.]+$/, '')); }} />
       </label>
       <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">

@@ -19,10 +19,10 @@ const numCls = cellCls + ' text-right tabular-nums';
 function SigField({ heading, name, title, onName, onTitle }) {
   return (
     <div className="rounded-xl border border-border bg-surface p-3">
-      <p className="text-[11px] font-bold uppercase tracking-wide text-muted">{heading}</p>
-      <input value={name} onChange={(e) => onName(e.target.value)} placeholder="Full name"
+      <p className="text-xs font-bold uppercase tracking-wide text-muted">{heading}</p>
+      <input aria-label={`${heading}: name`} value={name} onChange={(e) => onName(e.target.value)} placeholder="Full name"
         className="mt-2 w-full border-b border-border bg-transparent pb-1 text-center text-sm font-bold text-fg outline-none focus:border-primary" />
-      <input value={title} onChange={(e) => onTitle(e.target.value)}
+      <input aria-label={`${heading}: position`} value={title} onChange={(e) => onTitle(e.target.value)}
         className="mt-1 w-full bg-transparent text-center text-xs text-muted outline-none" />
     </div>
   );
@@ -146,7 +146,7 @@ export default function CbydpReport() {
         description="Comprehensive Barangay Youth Development Program — a 3-year plan pre-filled from your programs, fully editable."
         backTo={`${base}/reports`} saved={!!savedId} status={status} dirty={dirty} saving={saving}
         periodLabel="Plan cycle" periodValue={savedId ? doc.cycleFrom : from}
-        periodOptions={[...new Set([...CYCLES, doc.cycleFrom])].map((y) => ({ value: y, label: `${y}–${y + 2}` }))}
+        periodOptions={[...new Set([...CYCLES, Number(doc.cycleFrom)].filter(Number.isFinite))].map((y) => ({ value: y, label: `${y}–${y + 2}` }))}
         onPeriodChange={setFrom} onRefresh={() => load(from)}
         onExcel={exportExcel} onPrint={printDoc} onSave={save}
       />
@@ -165,7 +165,7 @@ export default function CbydpReport() {
               <Fragment key={ci}>
                 <tr className="bg-rose-100/70 dark:bg-rose-500/15">
                   <td colSpan={9} className="px-2 py-1.5">
-                    <input value={c.center} onChange={(e) => setCenter(ci, 'center', e.target.value)} className="w-full bg-transparent font-bold text-fg outline-none" />
+                    <input aria-label={`Center of participation ${ci + 1}`} value={c.center} onChange={(e) => setCenter(ci, 'center', e.target.value)} className="w-full bg-transparent font-bold text-fg outline-none" />
                   </td>
                   <td className="px-1 text-center">
                     <button onClick={() => delCenter(ci)} className="text-danger hover:opacity-70" title="Remove center" aria-label="Remove center"><Trash2 className="h-3.5 w-3.5" /></button>
@@ -173,15 +173,15 @@ export default function CbydpReport() {
                 </tr>
                 {c.rows.map((r, ri) => (
                   <tr key={ri} className="align-top">
-                    <td className="border border-border px-1"><textarea rows={2} value={r.concern} onChange={(e) => setCell(ci, ri, 'concern', e.target.value)} className={cellCls} /></td>
-                    <td className="border border-border px-1"><textarea rows={2} value={r.objective} onChange={(e) => setCell(ci, ri, 'objective', e.target.value)} className={cellCls} /></td>
-                    <td className="border border-border px-1"><textarea rows={2} value={r.performanceIndicator} onChange={(e) => setCell(ci, ri, 'performanceIndicator', e.target.value)} className={cellCls} /></td>
-                    <td className="border border-border px-1"><input value={r.fy1} onChange={(e) => setCell(ci, ri, 'fy1', e.target.value)} className={cellCls + ' text-center'} /></td>
-                    <td className="border border-border px-1"><input value={r.fy2} onChange={(e) => setCell(ci, ri, 'fy2', e.target.value)} className={cellCls + ' text-center'} /></td>
-                    <td className="border border-border px-1"><input value={r.fy3} onChange={(e) => setCell(ci, ri, 'fy3', e.target.value)} className={cellCls + ' text-center'} /></td>
-                    <td className="border border-border px-1"><textarea rows={2} value={r.ppa} onChange={(e) => setCell(ci, ri, 'ppa', e.target.value)} className={cellCls} /></td>
-                    <td className="border border-border px-1"><input type="number" value={r.budget} onChange={(e) => setCell(ci, ri, 'budget', e.target.value)} className={numCls} /></td>
-                    <td className="border border-border px-1"><textarea rows={2} value={r.personResponsible} onChange={(e) => setCell(ci, ri, 'personResponsible', e.target.value)} className={cellCls} /></td>
+                    <td className="border border-border px-1"><textarea rows={2} value={r.concern} aria-label={`Youth development concern, row ${ri + 1}`} onChange={(e) => setCell(ci, ri, 'concern', e.target.value)} className={cellCls} /></td>
+                    <td className="border border-border px-1"><textarea rows={2} value={r.objective} aria-label={`Objective, row ${ri + 1}`} onChange={(e) => setCell(ci, ri, 'objective', e.target.value)} className={cellCls} /></td>
+                    <td className="border border-border px-1"><textarea rows={2} value={r.performanceIndicator} aria-label={`Performance indicator, row ${ri + 1}`} onChange={(e) => setCell(ci, ri, 'performanceIndicator', e.target.value)} className={cellCls} /></td>
+                    <td className="border border-border px-1"><input value={r.fy1} aria-label={`Target, first year, row ${ri + 1}`} onChange={(e) => setCell(ci, ri, 'fy1', e.target.value)} className={cellCls + ' text-center'} /></td>
+                    <td className="border border-border px-1"><input value={r.fy2} aria-label={`Target, second year, row ${ri + 1}`} onChange={(e) => setCell(ci, ri, 'fy2', e.target.value)} className={cellCls + ' text-center'} /></td>
+                    <td className="border border-border px-1"><input value={r.fy3} aria-label={`Target, third year, row ${ri + 1}`} onChange={(e) => setCell(ci, ri, 'fy3', e.target.value)} className={cellCls + ' text-center'} /></td>
+                    <td className="border border-border px-1"><textarea rows={2} value={r.ppa} aria-label={`PPAs, row ${ri + 1}`} onChange={(e) => setCell(ci, ri, 'ppa', e.target.value)} className={cellCls} /></td>
+                    <td className="border border-border px-1"><input type="number" value={r.budget} aria-label={`Budget, row ${ri + 1}`} onChange={(e) => setCell(ci, ri, 'budget', e.target.value)} className={numCls} /></td>
+                    <td className="border border-border px-1"><textarea rows={2} value={r.personResponsible} aria-label={`Person responsible, row ${ri + 1}`} onChange={(e) => setCell(ci, ri, 'personResponsible', e.target.value)} className={cellCls} /></td>
                     <td className="px-1 text-center"><button onClick={() => delRow(ci, ri)} className="text-danger hover:opacity-70" title="Remove row" aria-label="Remove row"><Trash2 className="h-3.5 w-3.5" /></button></td>
                   </tr>
                 ))}

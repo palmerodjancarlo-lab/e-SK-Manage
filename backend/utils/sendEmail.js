@@ -21,6 +21,15 @@ const transporter = nodemailer.createTransport({
   },
 })
 
+// Open the Gmail connection when the server starts, so the first verification code doesn't
+// wait for connect + TLS + login (~2–3 s). Skipped in tests and when no account is configured.
+if (process.env.NODE_ENV !== 'test' && !process.env.JEST_WORKER_ID && process.env.EMAIL_USER && process.env.EMAIL_PASS) {
+  const t0 = Date.now()
+  transporter.verify()
+    .then(() => console.log(`[email] Gmail connection ready (${Date.now() - t0} ms)`))
+    .catch((err) => console.error('[email] Gmail connection failed:', err.code || '', err.message))
+}
+
 // How long emailed codes stay valid (verification, password reset)
 const CODE_MINUTES = 15
 
@@ -56,13 +65,20 @@ const p = (text, style = 'font-size:14px;color:#64748B;line-height:1.6;margin:0 
 const greeting = (firstName) => p(`Hi ${esc(firstName)},`, 'font-size:15px;color:#0F2740;margin:0 0 6px')
 const footnote = (text) => p(text, 'font-size:12.5px;color:#94A3B8;line-height:1.6;margin:0')
 
-const send = (to, subject, body) => transporter.sendMail({
-  from: `"e-SK Manage" <${process.env.EMAIL_USER}>`,
-  to,
-  subject,
-  html: layout(body),
-  text: `${toText(body)}\n\n— e-SK Manage · Sangguniang Kabataan ng Barangay Tawiran`,
-})
+// Logs how long Gmail took to accept each email (the code itself is masked), so a slow code can
+// be traced to the server (this time) or to delivery (Gmail → the member's inbox, after this).
+const send = async (to, subject, body) => {
+  const t0 = Date.now()
+  const info = await transporter.sendMail({
+    from: `"e-SK Manage" <${process.env.EMAIL_USER}>`,
+    to,
+    subject,
+    html: layout(body),
+    text: `${toText(body)}\n\n— e-SK Manage · Sangguniang Kabataan ng Barangay Tawiran`,
+  })
+  if (!process.env.JEST_WORKER_ID) console.log(`[email] "${subject.replace(/^\d{4,8}/, '••••••')}" accepted by Gmail in ${Date.now() - t0} ms`)
+  return info
+}
 
 // Account verification code (registration)
 const sendVerificationEmail = (to, firstName, code) => send(

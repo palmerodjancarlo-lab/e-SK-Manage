@@ -17,6 +17,8 @@ const annualBudgetSchema = new mongoose.Schema({
     name: { type: String, default: '', trim: true },
     url:  { type: String, default: '' },
     uploadedAt: { type: Date, default: null },
+    // The SK Chairperson asked that kabataan can open the signed copy; he can switch it off
+    showToKabataan: { type: Boolean, default: true },
   },
   notes:     { type: String, default: '', trim: true, maxlength: 500 },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },

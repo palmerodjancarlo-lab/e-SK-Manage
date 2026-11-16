@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Megaphone, Calendar, ShieldAlert, ShieldCheck, ArrowRight, Gift, Landmark, Zap, Link2, CalendarClock, Clock, MapPin, Star, HandHeart, ClipboardList, Activity, QrCode, Pin, ChevronRight, CalendarCheck, Hourglass } from 'lucide-react';
 import api from '../../lib/api';
-import { statusLabel } from '../../lib/programs';
+import { memberStageLabel as statusLabel } from '../../lib/programs';
 import { Card, CardContent, Spinner, Badge, Button, EmptyState, Modal, AnimatedNumber, Avatar } from '../../components/ui';
 import DateTile from '../../components/events/DateTile';
 import { useAuth } from '../../context/auth-store';
@@ -44,7 +44,7 @@ function MetaBlock({ meta }) {
           {rows.map((r) => (
             <div key={r.k} className="flex items-center gap-3 px-3.5 py-2.5">
               <span className="text-muted">{r.icon}</span>
-              <span className="w-24 shrink-0 text-[11px] font-bold uppercase tracking-wide text-muted">{r.k}</span>
+              <span className="w-24 shrink-0 text-xs font-bold uppercase tracking-wide text-muted">{r.k}</span>
               <span className="flex-1 text-sm font-medium text-fg">{r.v}</span>
             </div>
           ))}
@@ -52,7 +52,7 @@ function MetaBlock({ meta }) {
       )}
       {meta.agenda && (
         <div>
-          <p className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-muted"><ClipboardList className="h-3.5 w-3.5" /> Agenda</p>
+          <p className="mb-1.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-muted"><ClipboardList className="h-3.5 w-3.5" /> Agenda</p>
           <p className="whitespace-pre-wrap rounded-xl bg-surface2/60 p-3 text-sm leading-relaxed text-fg">{meta.agenda}</p>
         </div>
       )}
@@ -85,23 +85,22 @@ function AnnDetail({ ann, onClose }) {
 
 // The four things members come here to do — white tiles, SK blue icons
 const ACTIONS = [
-  { to: '/kabataan/events?scan=1', label: 'Scan to check in', hint: 'Earn points at the venue', icon: QrCode },
-  { to: '/kabataan/events', label: 'Events', hint: 'RSVP and volunteer', icon: Calendar },
-  { to: '/kabataan/rewards', label: 'My points', hint: 'Scorecard and levels', icon: Gift },
-  { to: '/kabataan/sk', label: 'Our SK', hint: 'Meet your council', icon: Landmark },
-];
+  { to: '/kabataan/events?scan=1', label: 'Scan to check in', hint: 'Scan the QR at the venue', icon: QrCode, main: true },
+]
 
-function ActionTile({ to, label, hint, icon }) {
+function ActionTile({ to, label, hint, icon, main = false }) {
   const Icon = icon;
   return (
     <Link to={to}
-      className="group flex flex-col items-start gap-3 rounded-2xl border border-border bg-surface p-4 shadow-card transition-colors duration-150 hover:border-primary/40 hover:bg-primary/[0.03] sm:flex-row sm:items-center">
-      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"><Icon aria-hidden="true" className="h-5 w-5" /></span>
+      className={cn('group flex items-center gap-3 rounded-2xl border p-4 shadow-card transition-colors duration-150',
+        main ? 'col-span-3 border-transparent bg-flag-blue text-white hover:brightness-110'
+          : 'flex-col items-start border-border bg-surface p-3 hover:border-primary/40 hover:bg-primary/[0.03] sm:flex-row sm:items-center sm:p-4')}>
+      <span className={cn('flex h-11 w-11 shrink-0 items-center justify-center rounded-full', main ? 'bg-gold text-gold-fg' : 'bg-primary/10 text-primary')}><Icon aria-hidden="true" className="h-5 w-5" /></span>
       <span className="min-w-0 flex-1">
-        <span className="block text-sm font-bold text-fg sm:truncate">{label}</span>
-        <span className="block text-xs text-muted sm:truncate">{hint}</span>
+        <span className={cn('block text-sm font-bold sm:truncate', main ? 'text-white' : 'text-fg')}>{label}</span>
+        <span className={cn('block text-xs sm:truncate', main ? 'text-white/85' : 'text-muted')}>{hint}</span>
       </span>
-      <ChevronRight aria-hidden="true" className="hidden h-4 w-4 shrink-0 text-subtle transition-transform group-hover:translate-x-0.5 sm:block" />
+      <ChevronRight aria-hidden="true" className={cn('h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5', main ? 'text-white' : 'hidden text-subtle sm:block')} />
     </Link>
   );
 }
@@ -164,48 +163,50 @@ export default function KabHome() {
   return (
     <div className="space-y-6">
       {/* Welcome + points */}
-      <Card>
-        <CardContent className="grid gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] md:items-center">
+      <section className="relative isolate overflow-hidden rounded-4xl bg-brand text-white shadow-card">
+        <div aria-hidden="true" className="absolute -left-40 -top-56 -z-10 h-[30rem] w-[30rem] rounded-full bg-[radial-gradient(circle,rgb(47_107_255/0.35),transparent_62%)]" />
+        <div className="grid gap-5 p-5 sm:p-8 md:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] md:items-center">
           <div className="flex items-center gap-4">
-            <Avatar name={`${user?.firstName || ''} ${user?.lastName || ''}`} src={p?.photo || user?.photo} size="lg" className="hidden sm:inline-flex" />
+            <Avatar name={`${user?.firstName || ''} ${user?.lastName || ''}`} src={p?.photo || user?.photo} size="lg" className="hidden bg-white text-flag-blue ring-4 ring-white/25 sm:inline-flex" />
             <div className="min-w-0">
-              <h1 className="text-2xl font-bold text-fg sm:text-3xl">{greeting}, {user?.firstName || 'Kabataan'}!</h1>
-              <p className="mt-1 text-sm text-muted">
+              <h1 className="font-display text-2xl font-extrabold tracking-[-0.03em] sm:text-3xl">{greeting}, {user?.firstName || 'Kabataan'}!</h1>
+              <p className="mt-1 text-sm text-white/85">
                 {events.length ? `${events.length} upcoming ${events.length === 1 ? 'event' : 'events'} — join one to earn points.` : 'Watch this space for the next SK event.'}
               </p>
               {p?.idVerified && (
-                <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-success/10 px-2.5 py-1 text-xs font-semibold text-success">
+                <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-xs font-bold text-white ring-1 ring-white/30">
                   <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" /> Verified resident
                 </span>
               )}
             </div>
           </div>
 
-          <div className="rounded-xl border border-border bg-surface2/50 p-4">
-            <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0 rounded-xl bg-gold p-4 text-gold-fg">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-muted">Your points{points.data?.year ? ` in ${points.data.year}` : ''}</p>
+                <p className="text-sm font-bold">Your points{points.data?.year ? ` in ${points.data.year}` : ''}</p>
                 <p className="mt-0.5 flex items-center gap-1.5">
-                  <Star aria-hidden="true" className="h-6 w-6 fill-current text-accent" />
-                  <span className="text-3xl font-extrabold leading-none tabular-nums text-fg"><AnimatedNumber value={balance} /></span>
+                  <Star aria-hidden="true" className="h-6 w-6 fill-current" />
+                  <span className="text-4xl font-extrabold leading-none tabular-nums"><AnimatedNumber value={balance} /></span>
                 </p>
               </div>
-              <Link to="/kabataan/rewards"><Button size="sm"><Gift className="h-4 w-4" /> Scorecard <ArrowRight className="h-4 w-4" /></Button></Link>
+              <Link to="/kabataan/rewards" className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-gold-fg px-3.5 text-sm font-bold text-gold hover:opacity-90">
+                Award level <ArrowRight aria-hidden="true" className="h-4 w-4" />
+              </Link>
             </div>
             <div className="mt-3">
-              <div className="mb-1.5 flex items-center justify-between gap-2 text-xs text-muted">
-                <span className="flex min-w-0 items-center gap-1"><Zap aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" />
-                  <span className="truncate">{next ? `${points.data?.levelLabel || 'Non-Qualifying'} · ${next.need} more for ${next.label}` : points.data ? `${points.data.levelLabel} — highest level` : 'Join events to earn points'}</span>
-                </span>
-                {next && <span className="shrink-0 tabular-nums">{balance}/{next.min}</span>}
+              <p className="mb-1.5 flex items-start gap-1 text-sm font-semibold">
+                <Zap aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{next ? `${points.data?.levelLabel || 'Non-Qualifying'}: ${next.need} more points to reach ${next.label}` : points.data ? `${points.data.levelLabel}, the highest level` : 'Join events to earn points'}</span>
+              </p>
+              <div className="h-3 w-full overflow-hidden rounded-full bg-gold-fg/15" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Progress to the next recognition level">
+                <div className="h-full rounded-full bg-gold-fg" style={{ width: `${pct}%` }} />
               </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-border" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Progress to the next recognition level">
-                <div className="h-full rounded-full bg-gold" style={{ width: `${pct}%` }} />
-              </div>
+              <p className="mt-2 text-xs">Attend SK events to earn points. Your total for the year sets your award level.</p>
             </div>
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
       {/* Verification call to action (only when it still needs doing) */}
       {p && !p.idVerified && (
@@ -227,7 +228,7 @@ export default function KabHome() {
       )}
 
       {/* Shortcuts */}
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="grid grid-cols-3">
         {ACTIONS.map((a) => <ActionTile key={a.label} {...a} />)}
       </div>
 
@@ -243,11 +244,11 @@ export default function KabHome() {
               : events.length === 0 ? <EmptyState icon={Calendar} title="No upcoming events yet" description="New SK events will show up here." />
               : (
                 <>
-                  <Link to="/kabataan/events" className="block rounded-xl border border-border p-4 transition-colors hover:border-primary/40 hover:bg-primary/[0.03]">
+                  <Link to="/kabataan/events" className="-mx-2 block rounded-lg px-2 pb-4 transition-colors hover:bg-surface2/60">
                     <NextEvent m={events[0]} userId={user?._id} />
                   </Link>
                   {events.length > 1 && (
-                    <ul className="mt-3 divide-y divide-border">
+                    <ul className="divide-y divide-border border-t border-border">
                       {events.slice(1).map((m) => (
                         <li key={m._id}>
                           <Link to="/kabataan/events" className="flex items-center gap-3 rounded-lg py-3 transition-colors hover:bg-surface2/60">
@@ -276,18 +277,16 @@ export default function KabHome() {
             {announcementsQ.isLoading ? <div className="flex justify-center py-8"><Spinner className="h-6 w-6 text-primary" /></div>
               : feed.length === 0 ? <EmptyState icon={Megaphone} title="Nothing yet" description="News from the SK will appear here." />
               : (
-                <ul className="space-y-2">
+                <ul className="-mx-2 divide-y divide-border">
                   {feed.map((a) => (
                     <li key={a._id}>
                       <button type="button" onClick={() => setDetail(a)}
-                        className={cn('w-full rounded-xl border p-3 text-left transition-colors hover:bg-surface2/60',
-                          a.isPinned ? 'border-primary/30' : 'border-border')}>
-                        <div className="mb-1 flex items-center gap-2 text-xs">
-                          <span className="font-semibold text-primary">{a.category}</span>
-                          {a.isPinned && <span className="inline-flex items-center gap-0.5 font-semibold text-primary"><Pin aria-hidden="true" className="h-3 w-3" /> Pinned</span>}
-                          <time dateTime={a.createdAt} className="ml-auto text-subtle">{timeAgo(a.createdAt)}</time>
+                        className="w-full rounded-lg px-2 py-3 text-left transition-colors hover:bg-surface2/60">
+                        <div className="flex items-start gap-2">
+                          <p className="flex-1 font-semibold text-fg">{a.title}</p>
+                          {a.isPinned && <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-semibold text-primary"><Pin aria-hidden="true" className="h-3 w-3" /> Pinned</span>}
                         </div>
-                        <p className="font-semibold text-fg">{a.title}</p>
+                        <p className="text-xs text-subtle">{a.category} · <time dateTime={a.createdAt}>{timeAgo(a.createdAt)}</time></p>
                         <p className="line-clamp-2 text-sm text-muted">{a.content}</p>
                         {metaSummary(a.meta) && (
                           <p className="mt-1 flex items-center gap-1.5 text-xs font-semibold text-primary">

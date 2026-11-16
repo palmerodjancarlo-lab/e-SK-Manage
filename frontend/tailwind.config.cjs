@@ -12,6 +12,10 @@ module.exports = {
         'brand-fg': 'rgb(var(--brand-fg) / <alpha-value>)',
         sidebar: 'rgb(var(--sidebar) / <alpha-value>)',
         gold: 'rgb(var(--gold) / <alpha-value>)',
+        'gold-fg': 'rgb(var(--gold-fg) / <alpha-value>)',
+        'flag-blue': 'rgb(var(--flag-blue) / <alpha-value>)',
+        'flag-red': 'rgb(var(--flag-red) / <alpha-value>)',
+        'flag-yellow': 'rgb(var(--flag-yellow) / <alpha-value>)',
         surface: 'rgb(var(--surface) / <alpha-value>)',
         surface2: 'rgb(var(--surface2) / <alpha-value>)',
         border: 'rgb(var(--border) / <alpha-value>)',
@@ -32,18 +36,23 @@ module.exports = {
         'info-fg': 'rgb(var(--info-fg) / <alpha-value>)',
       },
       fontFamily: {
-        sans: ['"Atkinson Hyperlegible Next"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        sans: ['Manrope', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        display: ['"Bricolage Grotesque"', 'Manrope', 'ui-sans-serif', 'sans-serif'],
+        serif: ['"Instrument Serif"', 'Georgia', 'serif'],
       },
-      // Restrained radii (Swiss minimal): cards and inputs stay crisp, not bubbly
+      // Soft, generous radii: 12px controls, 18px cards, 22px+ photos and bands
       borderRadius: {
-        xl: '0.625rem',
-        '2xl': '0.75rem',
-        '3xl': '1rem',
+        xl: '0.75rem',
+        '2xl': '1.125rem',
+        '3xl': '1.375rem',
+        '4xl': '2rem',
       },
       // Borders carry structure; shadows stay barely-there
       boxShadow: {
-        card: '0 1px 2px rgb(15 23 42 / 0.05)',
-        pop: '0 12px 32px -12px rgb(15 23 42 / 0.25)',
+        // warm, offset shadows so cards lift off the warm ground
+        card: '0 1px 2px rgb(var(--shadow) / 0.05), 0 8px 24px -14px rgb(var(--shadow) / 0.18)',
+        pop: '0 24px 50px -22px rgb(var(--shadow) / 0.45)',
+        photo: '0 30px 60px -28px rgb(var(--shadow) / 0.5)',
       },
       keyframes: {
         'fade-up': {

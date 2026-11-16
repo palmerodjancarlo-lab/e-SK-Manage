@@ -74,7 +74,8 @@ const getBalance = async () => {
 // GET /api/finance/funds
 const getFunds = async (req, res) => {
   try {
-    const funds = await Fund.find()
+    // Voided funds live in the Archive (controllers/archiveController.js)
+    const funds = await Fund.find({ isVoided: false })
       .populate('createdBy updatedBy', 'firstName lastName') // who created / last changed it
       .populate('recordedBy', 'firstName lastName role')
       .populate('voidedBy', 'firstName lastName role')
@@ -98,6 +99,29 @@ const recordFund = async (req, res) => {
 
     if (!source || !amount || !dateReceived) {
       return res.status(400).json({ message: 'Source, amount, and date received are required.' })
+    }
+
+    // A second click, or the same deposit typed in twice, would double the balance. If an identical
+    // receipt (same amount and type of source, received the same day) was recorded in the last 24
+    // hours, ask first; the person confirms with allowDuplicate when it really is a second receipt.
+    if (req.body.allowDuplicate !== true) {
+      const day = new Date(dateReceived)
+      if (!Number.isNaN(day.getTime())) {
+        const ymd = day.toISOString().slice(0, 10)
+        const twin = await Fund.findOne({
+          isVoided: false,
+          amount: Number(amount),
+          sourceType: typeof sourceType === 'string' ? sourceType : 'barangay_allocation',
+          dateReceived: { $gte: new Date(`${ymd}T00:00:00.000Z`), $lt: new Date(new Date(`${ymd}T00:00:00.000Z`).getTime() + 864e5) },
+          createdAt: { $gte: new Date(Date.now() - 864e5) },
+        }).select('_id source amount createdAt').lean()
+        if (twin) {
+          return res.status(409).json({
+            duplicate: true,
+            message: `A fund of ₱${Number(amount).toLocaleString('en-PH', { minimumFractionDigits: 2 })} from “${twin.source}” received on the same day was already recorded. Record it again only if this is a separate receipt.`,
+          })
+        }
+      }
     }
 
     const fund = await Fund.create({
@@ -146,6 +170,13 @@ const editFund = async (req, res) => {
 
     const updates = pick(req.body, FUND_EDITABLE)
     if (updates.amount !== undefined) updates.amount = Number(updates.amount)
+    // Lowering the amount must not push the balance below what was already spent
+    if (updates.amount !== undefined && Number.isFinite(updates.amount) && updates.amount < fund.amount) {
+      const { balance } = await getBalance()
+      if (balance - (fund.amount - updates.amount) < 0) {
+        return res.status(400).json({ message: `The amount can't go that low: approved expenses already use this money. The lowest it can be is ₱${(fund.amount - balance).toLocaleString('en-PH', { minimumFractionDigits: 2 })}.` })
+      }
+    }
 
     // Build change description
     const changes = []
@@ -195,6 +226,11 @@ const voidFund = async (req, res) => {
     const fund = await Fund.findById(req.params.id)
     if (!fund) return res.status(404).json({ message: 'Fund record not found.' })
     if (fund.isVoided) return res.status(400).json({ message: 'Already voided.' })
+    // Money already spent can't be un-received: the balance would go below zero
+    const { balance } = await getBalance()
+    if (balance - fund.amount < 0) {
+      return res.status(400).json({ message: `This fund can't be voided: approved expenses already use part of it. Balance now ₱${balance.toLocaleString('en-PH', { minimumFractionDigits: 2 })}; voiding it would leave ₱${(balance - fund.amount).toLocaleString('en-PH', { minimumFractionDigits: 2 })}. Void the expenses paid from it first.` })
+    }
 
     fund.isVoided = true
     fund.voidReason = reason
@@ -210,7 +246,7 @@ const voidFund = async (req, res) => {
       details: `${req.user.firstName} ${req.user.lastName} voided fund record ID:${fund._id}. Reason: ${reason}`,
     })
 
-    res.json({ message: 'Fund record voided.', fund })
+    res.json({ message: 'Fund voided and moved to the Archive.', fund })
   } catch (error) {
     serverError(res, error)
   }
@@ -222,7 +258,7 @@ const voidFund = async (req, res) => {
 const getExpenses = async (req, res) => {
   try {
     const { status, activity, project, program } = req.query
-    const filter = {}
+    const filter = { isVoided: false } // voided expenses live in the Archive
     if (status) filter.status = status
     if (activity) filter.activity = activity
     if (project) filter.project = project
@@ -464,8 +500,14 @@ const voidExpense = async (req, res) => {
     expense.voidReason = reason
     expense.voidedBy = req.user._id
     expense.voidedAt = new Date()
+    const wasApproved = expense.status === 'approved'
     expense.status = 'voided'
     await expense.save()
+    // Its activity's actual cost no longer includes it
+    if (wasApproved && expense.activity) {
+      const left = await Expense.find({ activity: expense.activity, status: 'approved', isVoided: false })
+      await Activity.findByIdAndUpdate(expense.activity, { actualCost: left.reduce((s, e) => s + e.amount, 0) })
+    }
 
     await AuditLog.create({
       user: req.user._id,
@@ -475,7 +517,7 @@ const voidExpense = async (req, res) => {
       details: `${req.user.firstName} ${req.user.lastName} VOIDED expense: "${expense.title}" ₱${expense.amount}. Reason: ${reason}`,
     })
 
-    res.json({ message: 'Expense voided.', expense })
+    res.json({ message: 'Expense voided and moved to the Archive.', expense })
   } catch (error) {
     serverError(res, error)
   }
@@ -498,6 +540,13 @@ const getSummary = async (req, res) => {
       { $match: { status: 'approved', isVoided: false } },
       { $group: { _id: '$category', total: { $sum: '$amount' }, count: { $sum: 1 } } }
     ])
+    // Approved spending per month of the current year (Philippine time), for the dashboards' trend chart
+    const year = Number(new Date().toLocaleString('en-US', { timeZone: 'Asia/Manila', year: 'numeric' }))
+    const monthRows = await Expense.aggregate([
+      { $match: { status: 'approved', isVoided: false, dateSpent: { $gte: new Date(`${year}-01-01T00:00:00+08:00`), $lt: new Date(`${year + 1}-01-01T00:00:00+08:00`) } } },
+      { $group: { _id: { $month: { date: '$dateSpent', timezone: 'Asia/Manila' } }, total: { $sum: '$amount' } } },
+    ])
+    const spendingByMonth = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, total: monthRows.find((r) => r._id === i + 1)?.total || 0 }))
     const pendingCount = await Expense.countDocuments({ status: 'pending', isVoided: false })
     const pendingTotal = await Expense.aggregate([
       { $match: { status: 'pending', isVoided: false } },
@@ -524,6 +573,8 @@ const getSummary = async (req, res) => {
       pendingExpenses: { count: pendingCount, total: pendingTotal[0]?.total || 0 },
       fundsBySource,
       expensesByCategory,
+      spendingByMonth,
+      year,
     })
   } catch (error) {
     serverError(res, error)

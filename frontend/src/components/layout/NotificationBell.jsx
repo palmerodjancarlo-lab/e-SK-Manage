@@ -76,7 +76,7 @@ export default function NotificationBell() {
       >
         <Bell aria-hidden="true" className="h-5 w-5" />
         {unread > 0 && (
-          <span aria-hidden="true" className="absolute right-1.5 top-1.5 flex h-[18px] min-w-[18px] animate-pop items-center justify-center rounded-full bg-danger px-1 text-[10px] font-bold leading-none text-white ring-2 ring-surface">
+          <span aria-hidden="true" className="absolute right-1.5 top-1.5 flex h-[18px] min-w-[18px] animate-pop items-center justify-center rounded-full bg-danger px-1 text-xs font-bold leading-none text-white ring-2 ring-surface">
             {unread > 9 ? '9+' : unread}
           </span>
         )}
@@ -120,7 +120,7 @@ export default function NotificationBell() {
                           {!n.readAt && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary"><span className="sr-only">Unread</span></span>}
                         </span>
                         {n.message && <span className="mt-0.5 block text-xs leading-relaxed text-muted">{n.message}</span>}
-                        <time dateTime={n.createdAt} className="mt-1 block text-[11px] text-subtle">{timeAgo(n.createdAt)}</time>
+                        <time dateTime={n.createdAt} className="mt-1 block text-xs text-subtle">{timeAgo(n.createdAt)}</time>
                       </span>
                     </button>
                   </li>

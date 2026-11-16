@@ -2,21 +2,26 @@
 // Follows the SK's award matrix: members earn fixed points per activity, the year's total
 // places them in a recognition level, and a KK Assembly attendance is required to qualify.
 // Officers see the standings, give points that need a written reason, and word the recognition.
+// They also keep the reward catalog members redeem points for, and hand out the rewards (pickups).
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { Award, Users, Medal, CalendarX, FileSpreadsheet, Printer, Search, Check, X, ListOrdered, BookOpen, ShieldCheck } from 'lucide-react';
+import { Award, Users, Medal, CalendarX, FileSpreadsheet, Printer, Search, Check, X, ListOrdered, BookOpen, ShieldCheck, Gift, Ticket } from 'lucide-react';
 import api from '../../lib/api';
 import { PageHeader, Card, CardContent, Spinner, Button, Input, Select, EmptyState, StatCard } from '../../components/ui';
 import { CriteriaTable, LevelsTable, LevelBadge, AssemblyRule } from '../../components/points/MatrixTables';
 import { useMatrix, printStandings, downloadStandings, standingText } from '../../lib/awards';
 import { cn } from '../../lib/utils';
+import RewardCatalogAdmin from '../../components/rewards/RewardCatalogAdmin';
+import RedemptionQueue from '../../components/rewards/RedemptionQueue';
 
 const TABS = [
   { k: 'standings', label: 'Standings', icon: ListOrdered },
   { k: 'award', label: 'Give points', icon: Award },
   { k: 'matrix', label: 'Point matrix', icon: BookOpen },
+  { k: 'rewards', label: 'Reward catalog', icon: Gift },
+  { k: 'pickups', label: 'Reward pickups', icon: Ticket },
 ];
 
 function Center() { return <div className="flex justify-center py-16" role="status"><Spinner className="h-7 w-7 text-primary" /><span className="sr-only">Loading…</span></div>; }
@@ -68,7 +73,7 @@ export default function RecognitionPage() {
         <StatCard label="Points but no assembly" value={sum.noAssembly ?? 0} icon={CalendarX} tone="warning" hint="Not qualified yet" />
       </div>
 
-      <div className="mb-5 flex flex-wrap gap-1 rounded-xl bg-surface2 p-1 sm:inline-flex" role="tablist" aria-label="Rewards and points sections">
+      <div className="mb-5 flex max-w-full gap-1 overflow-x-auto rounded-xl bg-surface2 p-1 [scrollbar-width:thin] [&>*]:shrink-0 [&>*]:whitespace-nowrap sm:inline-flex" role="tablist" aria-label="Rewards and points sections">
         {TABS.map((t) => (
           <button key={t.k} type="button" role="tab" aria-selected={tab === t.k} onClick={() => setTab(t.k)}
             className={cn('inline-flex min-h-[36px] items-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors',
@@ -101,7 +106,7 @@ export default function RecognitionPage() {
             : all.length === 0 ? <EmptyState icon={Users} title="No KK members yet" description="Members appear here once they register." />
             : rows.length === 0 ? <EmptyState icon={Search} title="No member matches" description="Try another name or filter." />
             : (
-              <div className="overflow-x-auto rounded-xl border border-border bg-surface">
+              <div tabIndex={0} role="region" aria-label="Standings table" className="overflow-x-auto rounded-xl border border-border bg-surface">
                 <table className="w-full min-w-[640px] text-sm">
                   <thead>
                     <tr className="bg-surface2 text-left text-xs font-bold uppercase tracking-wide text-muted">
@@ -160,6 +165,9 @@ export default function RecognitionPage() {
       {tab === 'matrix' && (
         matrixQ.isLoading ? <Center /> : <MatrixPanel matrix={matrixQ.data} onSaved={() => { qc.invalidateQueries({ queryKey: ['award-matrix'] }); qc.invalidateQueries({ queryKey: ['standings'] }); }} />
       )}
+
+      {tab === 'rewards' && <RewardCatalogAdmin />}
+      {tab === 'pickups' && <RedemptionQueue />}
     </>
   );
 }

@@ -12,7 +12,7 @@ const AuditLog = require('../models/AuditLog')
 const serverError = require('../utils/serverError')
 const {
   CLASSES, CLASS_KEYS, ACCOUNTS, AREAS, STAGES, BENEFICIARY_GROUPS, OFFICER_RESPONSIBLE, PS_CAP,
-  appropriationOf, normalizeStage, num,
+  appropriationOf, normalizeStage, num, accountOf, PUBLIC_STAGES,
 } = require('../config/budget')
 const { spendingByProgram, annualSummary, checkAnnualBudget, round, peso } = require('../utils/budgetLedger')
 
@@ -66,12 +66,13 @@ const saveAnnual = async (req, res) => {
       set.approvedAt = req.body.status === 'approved' ? (existing?.approvedAt || new Date()) : null
     }
     const d = req.body.document
-    if (d === null) set.document = { name: '', url: '', uploadedAt: null }
+    const shown = typeof req.body.documentShown === 'boolean' ? req.body.documentShown : (existing?.document?.showToKabataan ?? true)
+    if (d === null) set.document = { name: '', url: '', uploadedAt: null, showToKabataan: shown }
     else if (d && typeof d === 'object') {
       const url = typeof d.url === 'string' ? d.url.trim() : ''
       if (!/^https:\/\//.test(url)) return res.status(400).json({ message: 'Upload the signed Annual Budget again.' })
-      set.document = { name: (typeof d.name === 'string' && d.name.trim().slice(0, 120)) || `Annual Budget FY ${fiscalYear}`, url, uploadedAt: new Date() }
-    }
+      set.document = { name: (typeof d.name === 'string' && d.name.trim().slice(0, 120)) || `Annual Budget FY ${fiscalYear}`, url, uploadedAt: new Date(), showToKabataan: shown }
+    } else if (typeof req.body.documentShown === 'boolean') set['document.showToKabataan'] = req.body.documentShown
 
     await AnnualBudget.findOneAndUpdate({ fiscalYear }, { $set: set, $setOnInsert: { createdBy: req.user._id } }, { upsert: true, setDefaultsOnInsert: true })
     const available = round(merged.beginningBalance + merged.tenPercentShare + merged.otherReceipts)
@@ -156,4 +157,48 @@ const getProgramBreakdown = async (req, res) => {
   }
 }
 
-module.exports = { getReference, getAnnual, saveAnnual, getProgramBreakdown, getBudgetOverview }
+// @GET /api/v1/budget/kabataan?year=  (any signed-in member)
+// What the SK Chairperson asked kabataan to see: the signed Annual Budget copy (when uploaded and
+// shown), and each public program's approved spending broken down by object of expenditure —
+// e.g. a basketball league's Honoraria (referee), Other Supplies (balls) and Prizes. Never the
+// recorded fund totals: those stay with the published budget figure on /finance/summary.
+const getKabataanBudget = async (req, res) => {
+  try {
+    const year = parseYear(req.query.year)
+    const start = new Date(`${year}-01-01T00:00:00+08:00`)
+    const end = new Date(`${year + 1}-01-01T00:00:00+08:00`)
+    const [ab, programs] = await Promise.all([
+      AnnualBudget.findOne({ fiscalYear: year }).select('document status').lean(),
+      Program.find({ status: { $in: PUBLIC_STAGES }, showToKabataan: { $ne: false }, $or: [{ fiscalYear: year }, { fiscalYear: null }, { fiscalYear: { $exists: false } }] })
+        .select('title area category status fiscalYear').lean(),
+    ])
+    const ids = programs.map((p) => p._id)
+    const rows = await Expense.aggregate([
+      { $match: { status: 'approved', isVoided: false, $or: [{ program: { $in: ids } }, { program: null, dateSpent: { $gte: start, $lt: end } }] } },
+      { $group: { _id: { program: '$program', object: '$objectCode' }, total: { $sum: '$amount' }, count: { $sum: 1 } } },
+    ])
+    const byProgram = {}
+    let notCharged = 0
+    for (const r of rows) {
+      if (!r._id.program) { notCharged += r.total; continue }
+      const key = String(r._id.program)
+      const label = r._id.object ? (accountOf(r._id.object)?.title || r._id.object) : 'Not yet itemised'
+      byProgram[key] = byProgram[key] || {}
+      byProgram[key][label] = byProgram[key][label] || { label, amount: 0, count: 0 }
+      byProgram[key][label].amount += r.total
+      byProgram[key][label].count += r.count
+    }
+    const list = programs.map((p) => {
+      const parts = Object.values(byProgram[String(p._id)] || {})
+        .map((x) => ({ ...x, amount: round(x.amount) }))
+        .sort((a, b) => (a.label === 'Not yet itemised') - (b.label === 'Not yet itemised') || b.amount - a.amount)
+      return { _id: p._id, title: p.title, area: p.area || p.category || '', status: normalizeStage(p.status), spent: round(parts.reduce((s, x) => s + x.amount, 0)), breakdown: parts }
+    }).filter((p) => p.spent > 0).sort((a, b) => b.spent - a.spent)
+    const doc = ab?.document?.url && ab.document.showToKabataan !== false
+      ? { name: ab.document.name || `Annual Budget FY ${year}`, url: ab.document.url, uploadedAt: ab.document.uploadedAt, approved: ab.status === 'approved' }
+      : null
+    res.json({ year, document: doc, programs: list, notCharged: round(notCharged) })
+  } catch (error) { serverError(res, error) }
+}
+
+module.exports = { getReference, getAnnual, saveAnnual, getProgramBreakdown, getBudgetOverview, getKabataanBudget }

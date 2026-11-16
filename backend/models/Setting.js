@@ -25,6 +25,9 @@ const SettingSchema = new mongoose.Schema({
     silver:   { type: String, default: '', trim: true, maxlength: 120 },
     bronze:   { type: String, default: '', trim: true, maxlength: 120 },
   },
+  // Landing page content the SK Chairperson edited (config/landingDefaults.js fills in the rest).
+  // null = the built-in wording.
+  landing: { type: mongoose.Schema.Types.Mixed, default: null },
   updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
 }, { timestamps: true })
 

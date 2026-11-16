@@ -128,7 +128,7 @@ export default function KabEvents() {
             <PageHeader className="mb-0" title="Events" description="RSVP, volunteer, and scan the QR at the venue to earn points."
                 actions={<Button onClick={() => setScan(true)}><QrCode className="h-4 w-4" /> Scan to check in</Button>} />
 
-            <div className="inline-flex flex-wrap gap-1 rounded-xl bg-surface2 p-1" role="group" aria-label="Show">
+            <div className="inline-flex max-w-full gap-1 overflow-x-auto rounded-xl bg-surface2 p-1 [scrollbar-width:thin] [&>*]:shrink-0 [&>*]:whitespace-nowrap" role="group" aria-label="Show">
                 {[{ k: 'upcoming', label: 'Upcoming', n: upcoming.length }, { k: 'past', label: 'Past', n: past.length }, { k: 'calendar', label: 'Calendar' }].map((t) => (
                     <button key={t.k} type="button" aria-pressed={filter === t.k} onClick={() => setFilter(t.k)}
                         className={cn('inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition-colors',

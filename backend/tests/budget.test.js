@@ -240,6 +240,23 @@ describe('programs', () => {
     expect(res._json.message).toMatch(/Attach the supporting document/)
   })
 
+  test('a Proposed program cannot skip straight to Implemented without the document', async () => {
+    const d = doc()
+    Program.findById = jest.fn().mockResolvedValue(d)
+    const res = makeRes()
+    await programs.addProgressUpdate(makeReq({ note: 'Done', status: 'implemented' }, { id: P1 }), res)
+    expect(res._status).toBe(400)
+    expect(res._json.message).toMatch(/before marking it Implemented/)
+    expect(d.status).toBe('proposed')
+  })
+
+  test('a Proposed program can still be cancelled without a document', async () => {
+    const d = doc()
+    Program.findById = jest.fn().mockResolvedValue(d)
+    await programs.addProgressUpdate(makeReq({ note: 'Dropped', status: 'cancelled' }, { id: P1 }), makeRes())
+    expect(d.status).toBe('cancelled')
+  })
+
   test('with the document it moves to Ongoing and is announced to kabataan', async () => {
     const d = doc({ documents: [{ name: 'SK Resolution No. 7' }] })
     Program.findById = jest.fn().mockResolvedValue(d)

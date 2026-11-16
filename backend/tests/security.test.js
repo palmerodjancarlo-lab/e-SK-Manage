@@ -185,7 +185,7 @@ describe('getMembers', () => {
     User.find = jest.fn(() => q)
     const res = makeRes()
     await getMembers(makeReq({}, { role: 'sk_secretary' }, { role: 'kabataan' }), res)
-    expect(User.find).toHaveBeenCalledWith({ role: 'kabataan' })
+    expect(User.find).toHaveBeenCalledWith({ role: 'kabataan', archivedAt: null })
     expect(q.select.mock.calls[0][0]).toContain('address')
   })
 })

@@ -9,6 +9,7 @@ import api from '../../lib/api';
 import { cn } from '../../lib/utils';
 import { useAuth } from '../../context/auth-store';
 import { Modal, Avatar, Button, Textarea, Spinner, EmptyState } from '../ui';
+import { useConfirm } from '../../context/confirm-store';
 
 const MAX = 500;
 const when = (d) => (d ? new Date(d).toLocaleString('en-PH', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
@@ -22,6 +23,7 @@ const authorOf = (c) => {
  * @param startsAt the event's start — members can post from then on
  */
 export default function FeedbackModal({ meetingId, meetingTitle, startsAt, officer = false, open, onClose }) {
+  const confirm = useConfirm();
   const qc = useQueryClient();
   const { user } = useAuth();
   const [text, setText] = useState('');
@@ -78,7 +80,7 @@ export default function FeedbackModal({ meetingId, meetingTitle, startsAt, offic
                     <div className="flex items-center justify-between gap-2">
                       <span className="truncate text-sm font-semibold text-fg">{a.name}{a.officer && <span className="ml-1.5 text-xs font-medium text-primary">SK</span>}</span>
                       {(mine || officer) && (
-                        <button type="button" onClick={() => { if (window.confirm('Remove this feedback?')) deleteM.mutate(c._id); }} disabled={deleteM.isPending}
+                        <button type="button" onClick={async () => { if (await confirm({ title: 'Remove this feedback?', message: 'It will no longer be shown on this event.', confirmLabel: 'Remove', danger: true })) deleteM.mutate(c._id); }} disabled={deleteM.isPending}
                           className="shrink-0 rounded-md p-1 text-subtle transition hover:bg-danger/10 hover:text-danger disabled:opacity-50"
                           aria-label={mine ? 'Delete my feedback' : `Remove feedback from ${a.name}`}>
                           <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />

@@ -28,5 +28,7 @@ const reportSchema = new mongoose.Schema({
 
 // Who created / last changed each record (stamped from the signed-in user)
 reportSchema.plugin(require('../utils/auditFields').auditFields)
+// Removing moves it to the Archive (restorable); archived records are hidden from ordinary reads
+reportSchema.plugin(require('../utils/archivable').archivable)
 
 module.exports = mongoose.model('Report', reportSchema)

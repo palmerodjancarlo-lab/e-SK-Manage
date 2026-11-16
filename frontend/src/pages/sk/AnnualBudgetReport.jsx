@@ -21,7 +21,7 @@ const RED = '#c0392b';
 function SigField({ heading, name, title, onName, onTitle }) {
   return (
     <div className="rounded-xl border border-border bg-surface p-3">
-      <p className="text-[11px] font-bold uppercase tracking-wide text-muted">{heading}</p>
+      <p className="text-xs font-bold uppercase tracking-wide text-muted">{heading}</p>
       <input value={name} onChange={(e) => onName(e.target.value)} placeholder="Full name" aria-label={`${heading} name`}
         className="mt-2 w-full border-b border-border bg-transparent pb-1 text-center text-sm font-bold text-fg outline-none focus:border-primary" />
       <input value={title} onChange={(e) => onTitle(e.target.value)} aria-label={`${heading} position`}
@@ -199,7 +199,7 @@ export default function AnnualBudgetReport() {
       </div>
 
       {/* Preview: the same document that prints, on white paper */}
-      <div className="overflow-x-auto rounded-xl border border-border bg-surface2 p-3 sm:p-6">
+      <div tabIndex={0} role="region" aria-label="Annual Budget document" className="overflow-x-auto rounded-xl border border-border bg-surface2 p-3 sm:p-6">
         <div className="mx-auto min-w-[720px] max-w-[860px] bg-white p-6 shadow-card" dangerouslySetInnerHTML={{ __html: html }} />
       </div>
     </div>

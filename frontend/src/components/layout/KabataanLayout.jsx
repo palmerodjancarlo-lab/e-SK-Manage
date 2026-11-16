@@ -12,7 +12,7 @@ import NotificationBell from './NotificationBell';
 const NAV = [
   { to: '/kabataan', label: 'Home', icon: Home, end: true },
   { to: '/kabataan/events', label: 'Events', icon: Calendar },
-  { to: '/kabataan/programs', label: 'Programs', icon: FolderKanban, short: 'PPAs' },
+  { to: '/kabataan/programs', label: 'Programs', icon: FolderKanban },
   { to: '/kabataan/rewards', label: 'Points & Rewards', icon: Award, short: 'Points' },
   { to: '/kabataan/budget', label: 'Budget', icon: Wallet },
   { to: '/kabataan/sk', label: 'Our SK Council', icon: Landmark },
@@ -26,8 +26,8 @@ function PointsChip() {
   const { data } = useQuery({ queryKey: ['my-points'], queryFn: async () => (await api.get('/points/my')).data });
   const points = data?.balance ?? 0;
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-lg bg-accent/10 px-2.5 py-1.5 text-sm font-bold text-accent" title="Your points">
-      <Star aria-hidden="true" className="h-4 w-4" /> {points}
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-gold px-3 py-1.5 text-sm font-bold text-gold-fg" title="Your points">
+      <Star aria-hidden="true" className="h-4 w-4 fill-current" /> {points}
       <span className="sr-only">points</span>
     </span>
   );

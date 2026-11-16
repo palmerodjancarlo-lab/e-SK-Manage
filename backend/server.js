@@ -25,8 +25,10 @@ app.use(cors({
   credentials: true
 }))
 
-app.use(express.json())
-app.use(express.urlencoded({ extended: true }))
+app.use(express.json({ limit: '1mb' }))
+app.use(express.urlencoded({ extended: false, limit: '1mb' }))
+// No MongoDB operators or dotted keys in what clients send (NoSQL injection)
+app.use(require('./middleware/stripOperators').stripOperators)
 app.use(morgan('dev'))
 
 const BASE_URI = process.env.BASE_URI || '/api/v1'
@@ -41,10 +43,12 @@ app.use(`${BASE_URI}/points`,        require('./routes/pointsRoutes'))
 app.use(`${BASE_URI}/admin`,         require('./routes/adminRoutes'))
 app.use(`${BASE_URI}/finance`,       require('./routes/financeRoutes'))
 app.use(`${BASE_URI}/upload`,        require('./routes/uploadRoutes'))
+app.use(`${BASE_URI}/rewards`,       require('./routes/rewardRoutes'))
 app.use(`${BASE_URI}/budget`,        require('./routes/budgetRoutes'))
 app.use(`${BASE_URI}/committees`,    require('./routes/committeeRoutes'))
 app.use(`${BASE_URI}/public`,        require('./routes/publicRoutes'))
 app.use(`${BASE_URI}/settings`, require('./routes/settingRoutes'));
+app.use(`${BASE_URI}/archive`,       require('./routes/archiveRoutes'))
 app.use(`${BASE_URI}/notifications`, require('./routes/notificationRoutes'))
 
 app.get('/', (req, res) => {

@@ -9,10 +9,12 @@ import api from '../../lib/api';
 import { Button, Select, Avatar, Badge, Spinner, EmptyState } from '../ui';
 import { downloadEventAttendanceXlsx, printEventAttendance, printSignInSheet } from '../../lib/attendance';
 import { roleLabel, SK_ROLES as OFFICIAL } from '../../lib/roles';
+import { useConfirm } from '../../context/confirm-store';
 
 const time = (d) => (d ? new Date(d).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' }) : '');
 
 export default function AttendancePanel({ meetingId }) {
+  const confirm = useConfirm();
   const qc = useQueryClient();
   const [userId, setUserId] = useState('');
   const [busy, setBusy] = useState(''); // which download is being prepared
@@ -98,8 +100,8 @@ export default function AttendancePanel({ meetingId }) {
         : rows.length === 0 ? <EmptyState icon={Users} title="No one yet" description="Members who scan the QR — or that you mark present — appear here." />
         : (
           <div className="space-y-4">
-            <AttendeeList title="Kabataan" rows={kabRows} empty="No kabataan yet." onRemove={(u, name) => { if (window.confirm(`Remove ${name} from the attendance? Their points for this event are taken back.`)) removeM.mutate(u._id); }} />
-            <AttendeeList title="SK officials" rows={offRows} official empty="No SK official has checked in yet." onRemove={(u, name) => { if (window.confirm(`Remove ${name} from the attendance?`)) removeM.mutate(u._id); }} />
+            <AttendeeList title="Kabataan" rows={kabRows} empty="No kabataan yet." onRemove={async (u, name) => { if (await confirm({ title: 'Remove from attendance?', message: `${name} will be removed from this event's attendance and the points they earned for it are taken back.`, confirmLabel: 'Remove', danger: true })) removeM.mutate(u._id); }} />
+            <AttendeeList title="SK officials" rows={offRows} official empty="No SK official has checked in yet." onRemove={async (u, name) => { if (await confirm({ title: 'Remove from attendance?', message: `${name} will be removed from this event's attendance.`, confirmLabel: 'Remove', danger: true })) removeM.mutate(u._id); }} />
           </div>
         )}
       <p className="text-xs text-subtle">Attendance sheets contain members’ personal details — every download is recorded in the Audit Logs.</p>

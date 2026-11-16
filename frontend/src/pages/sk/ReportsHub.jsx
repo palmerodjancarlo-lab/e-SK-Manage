@@ -13,6 +13,7 @@ import {
 import { useAuth } from '../../context/auth-store';
 import { isHead } from '../../lib/roles';
 import { REPORT_STATUS_LABEL, REPORT_STATUS_TONE, REPORT_TYPE_LABEL, reportTitle } from '../../lib/reports';
+import ArchiveLink from '../../components/ui/ArchiveLink';
 
 const fmt = (d) => (d ? new Date(d).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }) : '—');
 const routeFor = (type) => ({ cbydp: 'cbydp', annual_budget: 'annual-budget' }[type] || 'abyip');
@@ -40,13 +41,13 @@ export default function ReportsHub() {
   });
   const delM = useMutation({
     mutationFn: (id) => api.delete(`/finance/reports/${id}`),
-    onSuccess: () => { toast.success('Report deleted.'); setDel(null); qc.invalidateQueries({ queryKey: ['reports'] }); },
+    onSuccess: () => { toast.success('Report moved to the Archive.'); setDel(null); qc.invalidateQueries({ queryKey: ['reports'] }); },
     onError: (e) => toast.error(e.response?.data?.message || 'Could not delete the report.'),
   });
 
   return (
     <>
-      <PageHeader title="Plans & Reports" description="Prepare the SK’s official documents — Annual Budget, ABYIP and CBYDP — then print or export them." />
+      <PageHeader title="Plans & Reports" description="Prepare the SK’s official documents — Annual Budget, ABYIP and CBYDP — then print or export them." actions={<ArchiveLink tab="reports" />} />
 
       <div className="grid gap-4 md:grid-cols-3">
         {KINDS.map((k) => {
@@ -105,9 +106,9 @@ export default function ReportsHub() {
           )}
       </section>
 
-      <Modal open={!!del} onClose={() => setDel(null)} title="Delete this report?"
-        footer={<><Button variant="outline" onClick={() => setDel(null)}>Cancel</Button><Button variant="danger" loading={delM.isPending} onClick={() => delM.mutate(del._id)}>Delete report</Button></>}>
-        <p className="text-sm text-muted">“{reportTitle(del)}” ({REPORT_STATUS_LABEL[del?.status] || del?.status}) will be removed from Plans & Reports. This is recorded in the audit logs and can’t be undone.</p>
+      <Modal open={!!del} onClose={() => setDel(null)} title="Remove this report?"
+        footer={<><Button variant="outline" onClick={() => setDel(null)}>Cancel</Button><Button variant="danger" loading={delM.isPending} onClick={() => delM.mutate(del._id)}>Move to Archive</Button></>}>
+        <p className="text-sm text-muted">“{reportTitle(del)}” ({REPORT_STATUS_LABEL[del?.status] || del?.status}) moves to the Archive. You can restore it from there.</p>
       </Modal>
     </>
   );

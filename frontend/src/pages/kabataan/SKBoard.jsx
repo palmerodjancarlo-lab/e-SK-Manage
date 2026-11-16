@@ -13,7 +13,7 @@ function Person({ o, committees, featured = false }) {
   return (
     <div className={cn('relative flex w-full flex-col items-center rounded-xl border border-border bg-surface p-5 text-center shadow-card',
       featured ? 'max-w-sm' : 'sm:w-60')}>
-      {featured && <span aria-hidden="true" className="absolute inset-x-0 top-0 flex h-1 overflow-hidden rounded-t-xl"><span className="flex-1 bg-[#0038A8]" /><span className="flex-1 bg-[#CE1126]" /><span className="flex-1 bg-[#FCD116]" /></span>}
+      {featured && <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1 rounded-t-xl bg-gold" />}
       <Avatar name={name} src={o.photo} size="xl" className={cn('ring-4', featured ? 'h-24 w-24 ring-primary/15' : 'h-16 w-16 ring-surface2')} />
       <span className={cn('mt-3 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold',
         featured ? 'bg-accent/10 text-accent' : 'bg-primary/10 text-primary')}>

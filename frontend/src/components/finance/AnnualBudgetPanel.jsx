@@ -78,6 +78,7 @@ export default function AnnualBudgetPanel({ canEdit = false, canApprove = false,
               </dl>
               <div className="space-y-3">
                 <dl className="divide-y divide-border rounded-xl border border-border px-4 py-1">
+                  <Line label="Received so far (Funds & Expenses)" value={`${peso(a.received || 0)} of ${peso(a.available)}`} tone={(a.received || 0) < a.available ? 'text-warning' : 'text-success'} />
                   <Line label="Spent (approved expenses)" value={peso(a.spent.total)} />
                   {a.pending.total > 0 && <Line label="Waiting for approval" value={peso(a.pending.total)} indent tone="text-warning" />}
                   <Line label="Funds available not yet spent" value={peso(a.endingBalance)} strong tone={a.endingBalance < 0 ? 'text-danger' : 'text-fg'} />
@@ -118,6 +119,8 @@ function AnnualBudgetForm({ year, current, canApprove, onClose }) {
     otherReceipts: current?.otherReceipts || '', notes: current?.notes || '', status: current?.status || 'draft',
   });
   const [file, setFile] = useState(null);
+  // The SK Chairperson asked that kabataan can open the signed copy; it can be switched off here
+  const [docShown, setDocShown] = useState(current?.document?.showToKabataan !== false);
   const on = (e) => setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
   const total = (Number(form.beginningBalance) || 0) + (Number(form.tenPercentShare) || 0) + (Number(form.otherReceipts) || 0);
   const m = useMutation({
@@ -131,7 +134,7 @@ function AnnualBudgetForm({ year, current, canApprove, onClose }) {
       }
       return api.put(`/budget/annual/${year}`, {
         beginningBalance: Number(form.beginningBalance) || 0, tenPercentShare: Number(form.tenPercentShare) || 0,
-        otherReceipts: Number(form.otherReceipts) || 0, notes: form.notes, ...(canApprove ? { status: form.status } : {}), ...(document ? { document } : {}),
+        otherReceipts: Number(form.otherReceipts) || 0, notes: form.notes, ...(canApprove ? { status: form.status } : {}), ...(document ? { document } : {}), documentShown: docShown,
       });
     },
     onSuccess: (r) => {
@@ -163,9 +166,15 @@ function AnnualBudgetForm({ year, current, canApprove, onClose }) {
         <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-border px-3 py-3 text-sm text-muted hover:border-primary/50">
           <Paperclip aria-hidden="true" className="h-5 w-5 shrink-0 text-primary" />
           <span className="min-w-0 flex-1 truncate">{file ? file.name : current?.document?.url ? 'Replace the signed copy (PDF or photo)' : 'Attach the signed Annual Budget (PDF or photo, up to 5 MB)'}</span>
-          <input type="file" accept="application/pdf,image/*" className="sr-only"
+          <input type="file" accept="application/pdf,image/*" className="sr-only" aria-label="Attach the signed Annual Budget"
             onChange={(e) => { const f = e.target.files?.[0]; if (f && f.size > 5 * 1024 * 1024) { toast.error('That file is over 5 MB.'); return; } setFile(f || null); }} />
         </label>
+        {(file || current?.document?.url) && (
+          <label className="flex cursor-pointer items-start gap-3 rounded-lg bg-surface2/60 px-3 py-2.5 text-sm">
+            <input type="checkbox" checked={docShown} onChange={(e) => setDocShown(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[rgb(var(--primary))]" />
+            <span><span className="font-semibold text-fg">Let kabataan view the signed copy</span><span className="block text-xs text-muted">It appears on their Budget page as “Official Annual Budget”.</span></span>
+          </label>
+        )}
         <Textarea label="Notes" name="notes" rows={2} value={form.notes} onChange={on} placeholder="e.g. Appropriation Ordinance No. 1, s. 2026" />
       </form>
     </Modal>
@@ -185,7 +194,7 @@ export function AnnualBudgetSummary({ to }) {
       <div className="min-w-0 flex-1">
         <p className="font-semibold text-fg">FY {CUR} Annual Budget{ab && <Badge className="ml-2 align-middle" variant={ab.status === 'approved' ? 'success' : 'default'}>{ab.status === 'approved' ? 'Approved' : 'Draft'}</Badge>}</p>
         <p className="text-sm text-muted">
-          {ab ? <>Funds available <span className="font-semibold tabular-nums text-fg">{peso(a.available)}</span> · appropriated to PPAs <span className="font-semibold tabular-nums text-fg">{peso(a.appropriated.total)}</span> · unappropriated <span className={cn('font-semibold tabular-nums', a.unappropriated < 0 ? 'text-danger' : 'text-fg')}>{peso(a.unappropriated)}</span></>
+          {ab ? <>Planned funds <span className="font-semibold tabular-nums text-fg">{peso(a.available)}</span> · received <span className="font-semibold tabular-nums text-fg">{peso(a.received || 0)}</span> · appropriated to PPAs <span className="font-semibold tabular-nums text-fg">{peso(a.appropriated.total)}</span> · unappropriated <span className={cn('font-semibold tabular-nums', a.unappropriated < 0 ? 'text-danger' : 'text-fg')}>{peso(a.unappropriated)}</span></>
             : 'Not set yet. The plan for the year (10% share, appropriations by PPA, the 25% PS limit) is kept on the Annual Budget page.'}
         </p>
       </div>

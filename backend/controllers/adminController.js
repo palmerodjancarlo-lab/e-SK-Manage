@@ -20,7 +20,8 @@ const tempPassword = () => `sk-${require('crypto').randomBytes(5).toString('hex'
 const getUsers = async (req, res) => {
   try {
     const { role } = req.query
-    const filter = role ? { role } : {}
+    // archived accounts live in the Archive, not the registry
+    const filter = role ? { role, archivedAt: null } : { archivedAt: null }
     const users = await User.find(filter).sort({ createdAt:-1 }).select('-password').populate('createdBy updatedBy', 'firstName lastName')
     res.json({ users })
   } catch (error) {
@@ -236,19 +237,28 @@ const resetPassword = async (req, res) => {
 }
 
 // DELETE /api/admin/users/:id
+// Moves the account to the Archive: it can't sign in and drops out of every list, but its
+// points, attendance and records stay, so a restore brings it back whole. Permanent deletion
+// (with the clean-up of points, RSVPs and notifications) happens only from the Archive.
 const deleteUser = async (req, res) => {
   try {
-    const user = await User.findByIdAndDelete(req.params.id)
+    if (String(req.params.id) === String(req.user._id)) return res.status(400).json({ message: 'You can’t remove your own account here.' })
+    const user = await User.findOne({ _id: req.params.id, archivedAt: null })
     if (!user) return res.status(404).json({ message: 'User not found.' })
-    await require('../utils/cleanupUser')(user._id).catch((e) => console.error('[deleteUser] cleanup failed:', e.message))
+    user.archivedWasActive = user.isActive
+    user.isActive = false
+    user.archivedAt = new Date()
+    user.archivedBy = req.user._id
+    user.archiveReason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 300) : ''
+    await user.save({ validateBeforeSave: false })
 
     await AuditLog.create({
       user:    req.user._id,
-      action:  'DELETE_USER',
-      details: `Admin deleted user: ${user.email} (${user.role})`,
+      action:  'ARCHIVE_USER',
+      details: `Moved account to the Archive: ${user.firstName} ${user.lastName} (${user.role})`,
     })
 
-    res.json({ message: 'User deleted.' })
+    res.json({ message: 'Account moved to the Archive. You can restore it from there.' })
   } catch (error) {
     serverError(res, error)
   }
@@ -258,19 +268,37 @@ const deleteUser = async (req, res) => {
 const getStats = async (req, res) => {
   try {
     const [total, active, kabataan, skOfficials, male, female, pwd, verified, sexUndisclosed] = await Promise.all([
-      User.countDocuments(),
-      User.countDocuments({ isActive:true }),
-      User.countDocuments({ role:'kabataan' }),
-      User.countDocuments({ role:{ $in: ['sk_chairperson','sk_secretary','sk_treasurer','sk_kagawad'] } }),
-      User.countDocuments({ role:'kabataan', sex:'Male' }),
-      User.countDocuments({ role:'kabataan', sex:'Female' }),
-      User.countDocuments({ role:'kabataan', isPWD:true }),
-      User.countDocuments({ role:'kabataan', idVerified:true }),
-      User.countDocuments({ role:'kabataan', sex:{ $nin: ['Male', 'Female'] } }),
+      User.countDocuments({ archivedAt: null }),
+      User.countDocuments({ archivedAt: null, isActive:true }),
+      User.countDocuments({ archivedAt: null, role:'kabataan' }),
+      User.countDocuments({ archivedAt: null, role:{ $in: ['sk_chairperson','sk_secretary','sk_treasurer','sk_kagawad'] } }),
+      User.countDocuments({ archivedAt: null, role:'kabataan', sex:'Male' }),
+      User.countDocuments({ archivedAt: null, role:'kabataan', sex:'Female' }),
+      User.countDocuments({ archivedAt: null, role:'kabataan', isPWD:true }),
+      User.countDocuments({ archivedAt: null, role:'kabataan', idVerified:true }),
+      User.countDocuments({ archivedAt: null, role:'kabataan', sex:{ $nin: ['Male', 'Female'] } }),
     ])
+    // Youth age groups used by the SK (Child Youth 15–17, Core Youth 18–24, Young Adult 25–30) and
+    // members per purok, for the Head Console's charts
+    const kab = await User.find({ role:'kabataan', archivedAt: null }).select('birthDate purok').lean()
+    const now = new Date()
+    const ageOf = (d) => { if (!d) return null; const b = new Date(d); let a = now.getFullYear() - b.getFullYear(); if (now < new Date(now.getFullYear(), b.getMonth(), b.getDate())) a -= 1; return a }
+    const ageGroups = { child: 0, core: 0, young: 0, unknown: 0 }
+    const purokMap = {}
+    kab.forEach((u) => {
+      const a = ageOf(u.birthDate)
+      if (a == null) ageGroups.unknown += 1
+      else if (a <= 17) ageGroups.child += 1
+      else if (a <= 24) ageGroups.core += 1
+      else ageGroups.young += 1
+      const p = (u.purok || '').trim() || 'Not stated'
+      purokMap[p] = (purokMap[p] || 0) + 1
+    })
+    const byPurok = Object.entries(purokMap).map(([purok, count]) => ({ purok, count })).sort((a, b) => b.count - a.count)
     res.json({ stats: {
       totalUsers:total, activeUsers:active, kabataanCount:kabataan, skOfficialCount:skOfficials,
       maleCount:male, femaleCount:female, sexUndisclosedCount:sexUndisclosed, pwdCount:pwd, verifiedCount:verified,
+      ageGroups, byPurok,
     } })
   } catch (error) {
     serverError(res, error)

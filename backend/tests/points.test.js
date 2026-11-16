@@ -128,12 +128,23 @@ describe('award matrix', () => {
 // ── MY SCORECARD ──────────────────────────────────────────────────────────────
 
 describe('getMyPoints', () => {
-  const aggregates = ({ totals = [], held = [], by = [] }) => {
+  const aggregates = ({ totals = [], held = [], by = [], ledger = [] }) => {
     Points.aggregate = jest.fn()
       .mockResolvedValueOnce(totals)
       .mockResolvedValueOnce(held)
       .mockResolvedValueOnce(by)
+      .mockResolvedValueOnce(ledger) // spendable balance (redemptionController.ledgerBalance)
   }
+
+  test('spending points on rewards lowers what can be spent, never the total or the level', async () => {
+    aggregates({
+      totals: [{ _id: K1, total: 55, assemblies: 1 }],
+      ledger: [{ _id: 'earned', total: 55 }, { _id: 'redeemed', total: 40 }],
+    })
+    const res = makeRes()
+    await getMyPoints(makeReq({}, fakeKab()), res)
+    expect(res._json).toEqual(expect.objectContaining({ total: 55, level: 'silver', redeemable: 15 }))
+  })
 
   test('no records → 0 points, non-qualifying', async () => {
     aggregates({})

@@ -74,20 +74,20 @@ test('changing the venue notifies members; changing only the agenda does not', a
 })
 
 test('cancelling tells only those who were going, maybe going, or volunteered', async () => {
-  Meeting.findByIdAndDelete = jest.fn().mockResolvedValue({
+  Meeting.findById = jest.fn().mockResolvedValue({ save: jest.fn().mockResolvedValue({}),
     _id: 'm1', title: 'Tree Planting', type: 'Event', date: inDays(2),
     rsvp: [{ user: 'k1', status: 'going' }, { user: 'k2', status: 'notgoing' }, { user: 'k3', status: 'maybe' }],
     volunteers: [{ user: 'k4' }, { user: 'k1' }],
   })
   const res = makeRes()
   await deleteMeeting(makeReq({}, { id: 'm1' }), res)
-  expect(res._json.message).toBe('Meeting deleted')
+  expect(res._json.message).toMatch(/moved to the Archive/)
   expect(sent().map((d) => d.user).sort()).toEqual(['k1', 'k3', 'k4'])
   expect(sent()[0]).toMatchObject({ type: 'EVENT_CANCELLED', title: 'Cancelled: Tree Planting' })
 })
 
 test('deleting an event that does not exist → 404', async () => {
-  Meeting.findByIdAndDelete = jest.fn().mockResolvedValue(null)
+  Meeting.findById = jest.fn().mockResolvedValue(null)
   const res = makeRes()
   await deleteMeeting(makeReq({}, { id: 'nope' }), res)
   expect(res._status).toBe(404)

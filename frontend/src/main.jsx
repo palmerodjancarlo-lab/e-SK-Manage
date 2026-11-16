@@ -6,6 +6,7 @@ import { Toaster } from 'react-hot-toast'
 import { queryClient } from './lib/queryClient'
 import { ThemeProvider } from './context/ThemeProvider'
 import { AuthProvider } from './context/AuthProvider'
+import { ConfirmProvider } from './context/ConfirmProvider'
 import App from './App'
 import './index.css'
 
@@ -15,7 +16,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
       <ThemeProvider>
         <AuthProvider>
           <BrowserRouter>
-            <App />
+            <ConfirmProvider><App /></ConfirmProvider>
             <Toaster position="top-right" toastOptions={{ style:{ fontSize:'13px', fontWeight:600 } }} />
           </BrowserRouter>
         </AuthProvider>

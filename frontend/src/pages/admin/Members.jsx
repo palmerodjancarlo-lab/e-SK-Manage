@@ -16,6 +16,7 @@ import { roleLabel, HEAD_ROLES, ROLES } from '../../lib/roles';
 import { hasSubmittedId } from '../../lib/residency';
 import IdDocumentViewer from '../../components/account/IdDocumentViewer';
 import RecordStamp from '../../components/ui/RecordStamp';
+import ArchiveLink from '../../components/ui/ArchiveLink';
 
 const TABS = [
   { key: 'all', label: 'All', test: () => true },
@@ -76,7 +77,7 @@ export default function Members() {
   });
   const deleteM = useMutation({
     mutationFn: (id) => api.delete(`/admin/users/${id}`),
-    onSuccess: () => { toast.success('User deleted.'); setSelected(null); setConfirmDelete(false); refresh(); },
+    onSuccess: () => { toast.success('Account moved to the Archive.'); setSelected(null); setConfirmDelete(false); refresh(); },
     onError: (e) => toast.error(e.response?.data?.message || 'Failed.'),
   });
 
@@ -107,6 +108,7 @@ export default function Members() {
       <PageHeader
         title="Member Registry"
         description="Residents and officials of Barangay Tawiran. Verify residency before granting full access."
+        actions={<ArchiveLink tab="users" />}
       />
 
       {pendingCount > 0 && tab !== 'pending' && (
@@ -121,7 +123,7 @@ export default function Members() {
 
       {/* Controls */}
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap gap-1 rounded-xl bg-surface2 p-1" role="group" aria-label="Filter members">
+        <div className="flex max-w-full gap-1 overflow-x-auto rounded-xl bg-surface2 p-1 [scrollbar-width:thin] [&>*]:shrink-0 [&>*]:whitespace-nowrap" role="group" aria-label="Filter members">
           {TABS.map((t) => {
             const count = users.filter(t.test).length;
             const active = tab === t.key;
@@ -289,11 +291,11 @@ export default function Members() {
                 </Button>
                 {!confirmDelete ? (
                   <Button variant="ghost" onClick={() => setConfirmDelete(true)} className="text-danger hover:bg-danger/10">
-                    <Trash2 className="h-4 w-4" /> Delete
+                    <Trash2 className="h-4 w-4" /> Remove
                   </Button>
                 ) : (
                   <Button variant="danger" loading={deleteM.isPending} onClick={() => deleteM.mutate(selected._id)}>
-                    <Trash2 className="h-4 w-4" /> Confirm delete
+                    <Trash2 className="h-4 w-4" /> Move to Archive
                   </Button>
                 )}
               </div>

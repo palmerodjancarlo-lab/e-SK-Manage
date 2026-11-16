@@ -7,8 +7,8 @@ import SettingsCard from './SettingsCard';
 // A tiny picture of the app in each theme
 function Preview({ dark }) {
   const c = dark
-    ? { bg: '#0f172a', side: '#1e293b', card: '#1e293b', line: '#334155', text: '#cbd5e1', accent: '#60a5fa' }
-    : { bg: '#f8fafc', side: '#ffffff', card: '#ffffff', line: '#e2e8f0', text: '#475569', accent: '#1d4ed8' };
+    ? { bg: '#0F1218', side: '#181C24', card: '#181C24', line: '#2E3542', text: '#CDC8BF', accent: '#8FB0FF' }
+    : { bg: '#F7F6F2', side: '#ffffff', card: '#ffffff', line: '#E3DFD6', text: '#524D46', accent: '#0038A8' };
   return (
     <div aria-hidden="true" className="flex h-28 overflow-hidden rounded-md border" style={{ background: c.bg, borderColor: c.line }}>
       <div className="w-1/4 space-y-1.5 border-r p-2" style={{ background: c.side, borderColor: c.line }}>
@@ -16,7 +16,7 @@ function Preview({ dark }) {
         {[0, 1, 2].map((i) => <div key={i} className="h-1.5 rounded" style={{ background: c.line }} />)}
       </div>
       <div className="flex-1 space-y-2 p-2.5">
-        <div className="h-5 rounded" style={{ background: '#0F2740' }} />
+        <div className="h-5 rounded" style={{ background: '#0038A8' }} />
         <div className="grid grid-cols-2 gap-1.5">
           {[0, 1].map((i) => (
             <div key={i} className="space-y-1 rounded border p-1.5" style={{ background: c.card, borderColor: c.line }}>

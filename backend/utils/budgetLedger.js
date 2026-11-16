@@ -9,6 +9,7 @@ const mongoose = require('mongoose')
 const Program = require('../models/Program')
 const Expense = require('../models/Expense')
 const AnnualBudget = require('../models/AnnualBudget')
+const Fund = require('../models/Fund')
 const { CLASS_KEYS, PS_CAP, appropriationOf, classOf } = require('../config/budget')
 
 const round = (n) => Math.round((Number(n) || 0) * 100) / 100
@@ -126,10 +127,18 @@ const checkExpenseFits = async (expense) => {
 // The year at a glance: funds available, appropriations (by class), unappropriated balance,
 // PS share, and approved / pending spending of the year's PPAs.
 const annualSummary = async (fiscalYear) => {
-  const [ab, app, programs] = await Promise.all([
+  // Money actually received this year (Funds & Expenses), dated in the fiscal year (Philippine time).
+  // The Annual Budget is the plan; this is the cash that has arrived against it.
+  const start = new Date(`${fiscalYear}-01-01T00:00:00+08:00`)
+  const end = new Date(`${fiscalYear + 1}-01-01T00:00:00+08:00`)
+  const [ab, app, programs, receivedRows] = await Promise.all([
     AnnualBudget.findOne({ fiscalYear }).populate('updatedBy', 'firstName lastName').lean(),
     appropriatedFor(fiscalYear),
     Program.find({ fiscalYear, status: COUNTS }).select('_id').lean(),
+    Fund.aggregate([
+      { $match: { isVoided: false, dateReceived: { $gte: start, $lt: end } } },
+      { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } },
+    ]),
   ])
   const ids = programs.map((p) => String(p._id))
   const [spent, pending] = ids.length
@@ -161,6 +170,8 @@ const annualSummary = async (fiscalYear) => {
     // what is left of the year's money once spending is counted (the SK's "ending balance")
     endingBalance: available == null ? null : round(available - spentSum.total),
     programs: ids.length,
+    received: round(receivedRows[0]?.total || 0),
+    receivedCount: receivedRows[0]?.count || 0,
   }
 }
 

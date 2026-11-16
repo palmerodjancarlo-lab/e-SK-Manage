@@ -1,10 +1,12 @@
-// src/pages/kabataan/Rewards.jsx — the member's points for the year.
-// Points follow the SK's award matrix: they only add up (nothing is spent), and the
-// year's total — plus attending at least one KK Assembly — decides the recognition level.
+// src/pages/kabataan/Rewards.jsx — the member's points for the year, and the rewards they can redeem.
+// Points follow the SK's award matrix: the year's total — plus attending at least one KK Assembly —
+// decides the recognition level. Members can also spend points on rewards from the SK's catalog;
+// spending never lowers the yearly total or the level.
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Star, Trophy, TrendingUp, Crown, History as HistoryIcon, CalendarCheck, CalendarX, Hourglass, ListChecks, BookOpen, Check } from 'lucide-react';
+import { Star, Trophy, TrendingUp, Crown, History as HistoryIcon, CalendarCheck, CalendarX, Hourglass, ListChecks, BookOpen, Check, Gift } from 'lucide-react';
+import RewardShop from '../../components/rewards/RewardShop';
 import api from '../../lib/api';
 import HeldPointsNote from '../../components/points/HeldPointsNote';
 import { CriteriaTable, LevelsTable, LevelBadge, AssemblyRule } from '../../components/points/MatrixTables';
@@ -17,10 +19,11 @@ const fmt = (d) => new Date(d).toLocaleDateString('en-PH', { month: 'short', day
 
 const TABS = [
   { k: 'scorecard', label: 'My scorecard', short: 'Scorecard', icon: ListChecks },
+  { k: 'rewards', label: 'Rewards', short: 'Rewards', icon: Gift },
   { k: 'rules', label: 'How to earn', short: 'Rules', icon: BookOpen },
   { k: 'leaderboard', label: 'Leaderboard', short: 'Ranks', icon: Trophy },
 ];
-const OLD_TABS = { rewards: 'rules', history: 'scorecard' }; // links from before the matrix
+const OLD_TABS = { history: 'rewards' }; // reward notifications link to ?tab=history
 
 function Center() { return <div className="flex justify-center py-12" role="status"><Spinner className="h-7 w-7 text-primary" /><span className="sr-only">Loading…</span></div>; }
 
@@ -36,7 +39,7 @@ function HeroStat({ icon, label, value, tone }) {
 
 // Podium place: medal colour + the number, never colour alone
 const PLACE = {
-  1: { ring: 'border-primary/40 bg-surface shadow-card', medal: 'bg-gold text-[#0F2740]', lift: 'sm:-translate-y-3' },
+  1: { ring: 'border-primary/40 bg-surface shadow-card', medal: 'bg-gold text-gold-fg', lift: 'sm:-translate-y-3' },
   2: { ring: 'border-border bg-surface', medal: 'bg-slate-300 text-slate-900', lift: '' },
   3: { ring: 'border-border bg-surface', medal: 'bg-orange-300 text-orange-950', lift: '' },
 };
@@ -83,7 +86,7 @@ export default function KabRewards() {
   return (
     <div className="space-y-6">
       <PageHeader className="mb-0" title="Points & Rewards"
-        description={`Join SK activities to earn points. Your total for ${year || 'the year'} decides your recognition from the SK.`} />
+        description={`Join SK activities to earn points. Your total for ${year || 'the year'} decides your recognition, and you can redeem points for rewards.`} />
 
       {/* You — level + stats */}
       <Card>
@@ -123,10 +126,10 @@ export default function KabRewards() {
 
       <HeldPointsNote held={me?.held} />
 
-      <div className="grid grid-cols-3 gap-1 rounded-xl bg-surface2 p-1 sm:inline-flex" role="tablist" aria-label="Points and rewards">
+      <div className="grid grid-cols-4 gap-1 rounded-full bg-surface2 p-1 sm:inline-flex" role="tablist" aria-label="Points and rewards">
         {TABS.map((t) => (
           <button key={t.k} type="button" role="tab" aria-selected={tab === t.k} onClick={() => setTab(t.k)}
-            className={cn('inline-flex min-h-[40px] min-w-0 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-semibold transition-colors sm:flex-none sm:px-4',
+            className={cn('inline-flex min-h-[40px] min-w-0 items-center justify-center gap-1.5 rounded-full px-2 text-sm font-semibold transition-colors sm:flex-none sm:px-4',
               tab === t.k ? 'bg-surface text-fg shadow-card' : 'text-muted hover:text-fg')}>
             <t.icon aria-hidden="true" className="h-4 w-4 shrink-0" />
             <span className="truncate sm:hidden">{t.short || t.label}</span>
@@ -134,6 +137,8 @@ export default function KabRewards() {
           </button>
         ))}
       </div>
+
+      {tab === 'rewards' && <RewardShop spendable={me?.redeemable ?? 0} verified={!!p?.idVerified} />}
 
       {/* SCORECARD — every entry that makes up the total */}
       {tab === 'scorecard' && (

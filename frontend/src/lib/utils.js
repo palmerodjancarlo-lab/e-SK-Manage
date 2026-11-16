@@ -4,7 +4,8 @@ import { twMerge } from 'tailwind-merge'
 // Merge Tailwind classes cleanly
 export function cn(...inputs) { return twMerge(clsx(inputs)) }
 
-export const peso = (n) => `₱${Number(n || 0).toLocaleString('en-PH')}`
+// Every amount shows centavos (₱480,000.00), the way the SK's own budget documents write money
+export const peso = (n) => `₱${Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 export const pesoFixed = (n) => `₱${Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 // "just now", "5 minutes ago", "3 days ago", then a date after a week
 export const timeAgo = (d) => {

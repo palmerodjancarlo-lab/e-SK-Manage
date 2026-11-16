@@ -4,7 +4,7 @@
 // cspell:words Barangay Tawiran Marinduque kabataan kagawad
 import { Outlet, useNavigate } from 'react-router-dom';
 import {
-  LayoutDashboard, Megaphone, CalendarDays, Wallet, FolderKanban, Gift, Users, FileText, Settings, ClipboardCheck, PieChart,
+  LayoutDashboard, Megaphone, CalendarDays, Wallet, FolderKanban, Gift, Users, FileText, Settings, ClipboardCheck, PieChart, Archive,
 } from 'lucide-react';
 import { useAuth } from '../../context/auth-store';
 import { roleLabel, ROLES, HEAD_ROLES } from '../../lib/roles';
@@ -30,6 +30,7 @@ const SECTIONS = [
     { to: '/sk/rewards', label: 'Rewards & Points', icon: Gift, roles: [ROLES.SECRETARY] }, // Secretary + Chairperson (Head Console)
   ] },
   { id: 'account', label: 'Account', items: [
+    { to: '/sk/archive', label: 'Archive', icon: Archive, roles: ALL }, // each sees only what they could remove
     { to: '/sk/settings', label: 'Settings', icon: Settings, roles: ALL },
   ] },
 ];

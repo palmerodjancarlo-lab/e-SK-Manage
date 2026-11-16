@@ -13,6 +13,7 @@ import ForgotPassword from './pages/auth/ForgotPassword';
 // Head Console
 import AdminLayout from './components/layout/AdminLayout';
 import AdminDashboard from './pages/admin/Dashboard';
+import LandingEditor from './pages/admin/LandingEditor';
 import AdminAnnouncements from './pages/admin/Announcements';
 import AdminMeetings from './pages/admin/Meetings';
 import AdminPrograms from './pages/admin/Programs';
@@ -21,6 +22,7 @@ import AdminRewards from './pages/admin/Rewards';
 import AdminMembers from './pages/admin/Members';
 import CreateSK from './pages/admin/CreateSK';
 import AdminAudit from './pages/admin/Audit';
+import Archive from './pages/shared/Archive';
 import AdminSettings from './pages/admin/Settings';
 import BudgetBreakdown from './pages/admin/BudgetBreakdown';
 
@@ -81,6 +83,8 @@ export default function App() {
         <Route path="users" element={<AdminMembers />} />
         <Route path="create-sk" element={<CreateSK />} />
         <Route path="logs" element={<AdminAudit />} />
+        <Route path="archive" element={<Archive />} />
+        <Route path="landing" element={<LandingEditor />} />
         <Route path="settings" element={<AdminSettings />} />
         <Route path="budget" element={<BudgetBreakdown />} />
         <Route path="reports" element={<ReportsHub />} />
@@ -111,6 +115,8 @@ export default function App() {
         {/* The Financial report was replaced by the Annual Budget document */}
         <Route path="reports/financial" element={<Navigate to="/sk/reports/annual-budget" replace />} />
         <Route path="reports/accomplishment" element={<Navigate to="/sk/reports/annual-budget" replace />} />
+        {/* Removed records; each type is limited to the roles that could remove it */}
+        <Route path="archive" element={<Archive />} />
         <Route path="settings" element={<SKSettings />} />
       </Route>
 

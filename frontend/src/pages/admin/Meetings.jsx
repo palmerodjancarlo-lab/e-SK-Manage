@@ -18,6 +18,7 @@ import { cn, localDateTimeInput } from '../../lib/utils';
 import { eventTypeClass } from '../../lib/events';
 import DateTile from '../../components/events/DateTile';
 import EventCalendar from '../../components/events/EventCalendar';
+import ArchiveLink from '../../components/ui/ArchiveLink';
 
 const TYPES = ['Meeting', 'Workshop', 'Event', 'Seminar', 'Livelihood', 'Sports'];
 const fmtTime = (d) => new Date(d).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
@@ -39,7 +40,7 @@ export default function Meetings() {
     queryFn: async () => (await api.get('/meetings')).data.meetings,
   });
   const refresh = () => qc.invalidateQueries({ queryKey: ['meetings'] });
-  const delM = useMutation({ mutationFn: (id) => api.delete(`/meetings/${id}`), onSuccess: () => { toast.success('Deleted.'); setDel(null); refresh(); }, onError: (e) => toast.error(e.response?.data?.message || 'Failed.') });
+  const delM = useMutation({ mutationFn: (id) => api.delete(`/meetings/${id}`), onSuccess: () => { toast.success('Event moved to the Archive.'); setDel(null); refresh(); }, onError: (e) => toast.error(e.response?.data?.message || 'Failed.') });
 
   const [now] = useState(() => Date.now()); // fixed for this visit, so lists don't shuffle while open
   const sorted = useMemo(() => {
@@ -104,7 +105,7 @@ export default function Meetings() {
   return (
     <>
       <PageHeader title="Meetings & Events" description="Schedule council meetings and youth activities, then run QR check-in so kabataan earn points."
-        actions={<><OfficialCheckIn /><Button onClick={openNew}><Plus className="h-4 w-4" /> New event</Button></>} />
+        actions={<><ArchiveLink tab="meetings" /><OfficialCheckIn /><Button onClick={openNew}><Plus className="h-4 w-4" /> New event</Button></>} />
 
       {isLoading ? <div className="flex justify-center py-16" role="status"><Spinner className="h-7 w-7 text-primary" /><span className="sr-only">Loading…</span></div>
         : meetings.length === 0 ? <EmptyState icon={Calendar} title="No meetings or events yet" description="Schedule a council meeting or a youth activity to get started." action={<Button onClick={openNew}><Plus className="h-4 w-4" /> New event</Button>} />
@@ -117,7 +118,7 @@ export default function Meetings() {
               <StatCard label="Completed" value={sorted.past.length} icon={CheckCircle2} tone="accent" />
             </div>
 
-            <div className="mb-4 flex flex-wrap gap-1 rounded-xl bg-surface2 p-1" role="group" aria-label="Show">
+            <div className="mb-4 flex max-w-full gap-1 overflow-x-auto rounded-xl bg-surface2 p-1 [scrollbar-width:thin] [&>*]:shrink-0 [&>*]:whitespace-nowrap" role="group" aria-label="Show">
               {VIEWS.map((v) => (
                 <button key={v.key} type="button" aria-pressed={view === v.key} onClick={() => setView(v.key)}
                   className={cn('inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition-colors',
@@ -157,9 +158,9 @@ export default function Meetings() {
           <AttendancePanel meetingId={attend._id} />
         </Modal>
       )}
-      <Modal open={!!del} onClose={() => setDel(null)} title="Delete this event?"
-        footer={<><Button variant="ghost" onClick={() => setDel(null)}>Cancel</Button><Button variant="danger" loading={delM.isPending} onClick={() => delM.mutate(del._id)}>Delete</Button></>}>
-        <p className="text-sm text-muted">Delete “{del?.title}”? Its check-ins stay in members’ points history.</p>
+      <Modal open={!!del} onClose={() => setDel(null)} title="Remove this event?"
+        footer={<><Button variant="ghost" onClick={() => setDel(null)}>Cancel</Button><Button variant="danger" loading={delM.isPending} onClick={() => delM.mutate(del._id)}>Move to Archive</Button></>}>
+        <p className="text-sm text-muted">“{del?.title}” moves to the Archive. Members who said they’re going are told it’s cancelled; check-ins and points stay. You can restore it from the Archive.</p>
       </Modal>
     </>
   );

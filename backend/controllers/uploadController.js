@@ -123,6 +123,21 @@ const uploadPhoto = async (req, res) => {
 }
 
 
+// POST /api/upload/landing-hero  (head only) — the landing page's background photo, kept wide
+const uploadLandingHero = async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ message: 'No file uploaded.' })
+    const dataURI = `data:${req.file.mimetype};base64,${Buffer.from(req.file.buffer).toString('base64')}`
+    const result = await cloudinary.uploader.upload(dataURI, {
+      folder: 'esk-manage/landing',
+      transformation: [{ width: 2400, crop: 'limit', quality: 'auto', fetch_format: 'auto' }],
+    })
+    res.json({ message: 'Photo uploaded.', url: result.secure_url })
+  } catch (error) {
+    serverError(res, error)
+  }
+}
+
 // POST /api/upload/scan-receipt
 // Store a receipt / money document AND read it. Works for expense receipts and
 // fund documents (deposit slips, checks, GCash/Maya transfers, ORs).
@@ -200,4 +215,4 @@ const uploadId = async (req, res) => {
   } catch (error) { serverError(res, error) }
 }
 
-module.exports = { upload, uploadIdDoc, uploadLarge, uploadReceipt, scanReceipt, uploadDocument, uploadPhoto, uploadPpaPhoto, uploadId }
+module.exports = { upload, uploadIdDoc, uploadLarge, uploadReceipt, scanReceipt, uploadDocument, uploadPhoto, uploadPpaPhoto, uploadId, uploadLandingHero }

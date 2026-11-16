@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import toast from 'react-hot-toast'
 import api from '../lib/api'
 import { queryClient } from '../lib/queryClient'
 import { AuthContext } from './auth-store'
@@ -14,7 +15,9 @@ export function AuthProvider({ children }) {
     let active = true
     api.get('/auth/profile')
       .then(r => { if (active) setUser(r.data.user) })
-      .catch(() => { localStorage.removeItem('esk-token') })
+      // Only a server that rejects the session ends it — a slow start or a dropped connection keeps
+      // the saved sign-in, so the next try works without signing in again
+      .catch((err) => { if (err.response?.status === 401) localStorage.removeItem('esk-token') })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [])
@@ -40,11 +43,21 @@ export function AuthProvider({ children }) {
   const resetPassword  = useCallback(async (email, code, newPassword) => (await api.post('/auth/reset-password', { email, code, newPassword })).data, [])
 
   const logout = useCallback(() => {
-    localStorage.removeItem('esk-token')
-    localStorage.removeItem('esk-theme')
+    localStorage.removeItem('esk-token')   // the light/dark choice is the device's, so it stays
     queryClient.clear()          // wipe cached queries so nothing bleeds into the next login
     setUser(null)
   }, [])
+
+  // The server ended the session mid-use (expired, password changed, account deactivated)
+  useEffect(() => {
+    const ended = (e) => {
+      if (!localStorage.getItem('esk-token')) return
+      logout()
+      toast.error(e.detail && /deactivated/i.test(e.detail) ? e.detail : 'Your session has ended. Please sign in again.', { id: 'session-ended' })
+    }
+    window.addEventListener('esk:session-ended', ended)
+    return () => window.removeEventListener('esk:session-ended', ended)
+  }, [logout])
 
   return (
     <AuthContext.Provider value={{

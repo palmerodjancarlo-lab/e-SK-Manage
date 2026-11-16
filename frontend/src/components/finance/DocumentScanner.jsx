@@ -14,6 +14,7 @@ import {
   Sparkles, AlertTriangle, ExternalLink, ImageOff, PencilLine, Upload,
 } from 'lucide-react';
 import api from '../../lib/api';
+import { useConfirm } from '../../context/confirm-store';
 import { scanDocument, isPdfFile } from '../../lib/scanDocument';
 import { Modal, Button, Input, Select, Textarea } from '../ui';
 import { cn, localDateInput } from '../../lib/utils';
@@ -48,13 +49,16 @@ function FieldLabel({ children, read, confidence }) {
     <span className="flex items-center gap-2">
       {children}
       {read && (confidence === 'high'
-        ? <span className="inline-flex items-center gap-1 rounded bg-success/10 px-1.5 py-0.5 text-[10px] font-semibold normal-case text-success"><Sparkles aria-hidden="true" className="h-3 w-3" />Read</span>
-        : <span className="inline-flex items-center gap-1 rounded bg-warning/10 px-1.5 py-0.5 text-[10px] font-semibold normal-case text-warning"><AlertTriangle aria-hidden="true" className="h-3 w-3" />Check this</span>)}
+        ? <span className="inline-flex items-center gap-1 rounded bg-success/10 px-1.5 py-0.5 text-xs font-semibold normal-case text-success"><Sparkles aria-hidden="true" className="h-3 w-3" />Read</span>
+        : <span className="inline-flex items-center gap-1 rounded bg-warning/10 px-1.5 py-0.5 text-xs font-semibold normal-case text-warning"><AlertTriangle aria-hidden="true" className="h-3 w-3" />Check this</span>)}
     </span>
   );
 }
 
-export default function DocumentScanner({ open, kind = 'expense', onClose, onDone }) {
+// `initial` (funds only): open straight on the typed-in form with these values filled in —
+// used by "Record the SK Fund" on Funds & Expenses.
+export default function DocumentScanner({ open, kind = 'expense', onClose, onDone, initial = null }) {
+  const confirm = useConfirm();
   const copy = COPY[kind];
   const fileRef = useRef(null);
   const videoRef = useRef(null);
@@ -144,6 +148,15 @@ export default function DocumentScanner({ open, kind = 'expense', onClose, onDon
 
   const startManual = () => { prefill({}); setManual(true); setStep('review'); };
 
+  // Pre-filled start (e.g. the SK Fund from the Annual Budget): typed-in form, values ready to check
+  const [seeded, setSeeded] = useState(false);
+  if (open && initial && !seeded) {
+    setSeeded(true);
+    setForm({ source: '', sourceType: 'barangay_allocation', amount: '', referenceNumber: '', dateReceived: todayInput(), purpose: '', notes: '', ...initial });
+    setManual(true);
+    setStep('review');
+  }
+
   const readFile = async (file) => {
     if (!file) return;
     const typed = manual;
@@ -226,11 +239,19 @@ export default function DocumentScanner({ open, kind = 'expense', onClose, onDon
         if (!(amount > 0)) return toast.error('Enter the amount received.');
         if (!form.dateReceived) return toast.error('Enter the date received.');
         setSaving(true);
-        await api.post('/finance/funds', {
+        const body = {
           source: form.source.trim(), sourceType: form.sourceType, amount,
           referenceNumber: form.referenceNumber.trim(), dateReceived: form.dateReceived,
           purpose: form.purpose.trim(), notes: form.notes.trim(), receiptPhoto: doc?.url || '',
-        });
+        };
+        try {
+          await api.post('/finance/funds', body);
+        } catch (err) {
+          if (err.response?.status !== 409 || !err.response?.data?.duplicate) throw err;
+          const again = await confirm({ title: 'Already recorded?', message: err.response.data.message, confirmLabel: 'Record it again', cancelLabel: 'Don’t record' });
+          if (!again) { setSaving(false); toast('Nothing was recorded.'); close(); return; }
+          await api.post('/finance/funds', { ...body, allowDuplicate: true });
+        }
         toast.success('Fund recorded.');
       }
       onDone?.();
@@ -260,7 +281,7 @@ export default function DocumentScanner({ open, kind = 'expense', onClose, onDon
   return (
     <Modal open={open} onClose={step === 'reading' ? undefined : close} title={titles[step]} size="xl" footer={footer}
       description={step === 'pick' ? `Add the ${copy.proof} and the details are filled in for you — works with ${copy.what}. You can check and edit everything before saving.` : undefined}>
-      <input ref={fileRef} type="file" accept="image/*,.heic,.heif,application/pdf" className="sr-only" tabIndex={-1} onChange={onFileInput} />
+      <input ref={fileRef} type="file" accept="image/*,.heic,.heif,application/pdf" className="sr-only" aria-label="Choose a receipt photo or PDF" tabIndex={-1} onChange={onFileInput} />
 
       {step === 'pick' && (
         <div className="space-y-4">
@@ -413,7 +434,7 @@ export default function DocumentScanner({ open, kind = 'expense', onClose, onDon
                 <Button size="sm" variant="outline" className="mt-3" onClick={() => fileRef.current?.click()}>
                   <Upload className="h-4 w-4" /> Add {copy.proof}
                 </Button>
-                <p className="mt-2 text-[11px] text-subtle">Empty fields are filled from it; what you typed stays.</p>
+                <p className="mt-2 text-xs text-subtle">Empty fields are filled from it; what you typed stays.</p>
               </div>
             ) : doc.previewUrl && !previewBroken ? (
               <a href={doc.url} target="_blank" rel="noreferrer" className="group relative block overflow-hidden rounded-xl border border-border bg-surface2">
@@ -430,7 +451,7 @@ export default function DocumentScanner({ open, kind = 'expense', onClose, onDon
             {ocr.rawText && (
               <details className="rounded-lg border border-border px-3 py-2">
                 <summary className="cursor-pointer text-xs font-semibold text-muted">Text we read</summary>
-                <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap text-[11px] leading-relaxed text-subtle">{ocr.rawText}</pre>
+                <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap text-xs leading-relaxed text-subtle">{ocr.rawText}</pre>
               </details>
             )}
           </aside>

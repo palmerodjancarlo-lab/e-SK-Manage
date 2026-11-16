@@ -1,78 +1,91 @@
-/* Atkinson Hyperlegible Next — designed for legibility (Braille Institute); variable 200–800.
-   Chosen via the UI UX Pro Max design system: design-system/e-sk-manage/MASTER.md */
-@import url('https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@200..800&display=swap');
+/* Premium Light (see DESIGN.md): Bricolage Grotesque for display, Manrope for text, Instrument
+   Serif italics for a single emphasised word or a quote. Only the weights in use are requested. */
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=Manrope:wght@400..800&family=Instrument+Serif:ital@0;1&display=swap');
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/* One world for every surface: white and warm off-white grounds, ink text, the SK logo's royal
+   blue for actions, sun-yellow as a FILL (text on it is --gold-fg), red only for dates.
+   Night blue carries the landing hero, the closing band and the console rail.
+   Every text pair passes WCAG AA (body 4.5:1). */
 :root {
-  /* neutrals */
-  --bg: 248 250 252;        /* slate-50  */
-  --surface: 255 255 255;   /* white     */
-  --surface2: 241 245 249;  /* slate-100 */
-  --border: 226 232 240;    /* slate-200 */
-  --fg: 15 23 42;           /* slate-900 */
-  --muted: 71 85 105;       /* slate-600 — 7.5:1 on white */
-  --subtle: 100 116 139;    /* slate-500 — 4.8:1 on white (was slate-400, failed AA) */
+  --flag-blue: 0 56 168;    /* #0038A8 */
+  --flag-red: 206 17 38;    /* #CE1126 */
+  --flag-yellow: 252 209 22;/* #FCD116 */
 
-  /* brand */
-  --brand: 15 39 64;        /* SK navy #0F2740 — identity surfaces */
+  --bg: 246 246 243;        /* #F6F6F3 */
+  --surface: 255 255 255;
+  --surface2: 240 240 236;  /* #F0F0EC */
+  --border: 228 229 234;    /* #E4E5EA */
+  --fg: 15 20 36;           /* #0F1424 — ink */
+  --muted: 82 90 110;       /* #525A6E — 6.9:1 on white */
+  --subtle: 98 106 126;     /* #626A7E — 5.3:1, 4.8:1 on surface2 */
+
+  --brand: 7 13 34;         /* #070D22 — night blue */
   --brand-fg: 255 255 255;
-  --sidebar: 15 39 64;      /* console sidebar — SK navy */
+  --sidebar: 7 13 34;
   --sidebar-line: 255 255 255;
-  --gold: 251 191 36;       /* amber-400 — SK gold on navy (active marker, badges) */
-  --primary: 29 78 216;     /* blue-700 — actions & links, 6.7:1 on white */
+  --gold: 252 209 22;       /* sun-yellow — a FILL */
+  --gold-fg: 15 20 36;
+  --primary: 0 56 168;      /* #0038A8 — 9.9:1 on white */
   --primary-fg: 255 255 255;
-  --accent: 180 83 9;       /* amber-700 — SK gold that still passes AA as text */
+  --accent: 138 90 0;       /* #8A5A00 — reward gold as text, 5.9:1 */
   --accent-fg: 255 255 255;
 
-  /* status — every tone readable as text on white (WCAG AA) */
-  --success: 21 128 61;     /* green-700 */
+  --success: 22 101 52;
   --success-fg: 255 255 255;
-  --warning: 180 83 9;      /* amber-700 */
+  --warning: 154 52 18;
   --warning-fg: 255 255 255;
-  --danger: 185 28 28;      /* red-700 */
+  --danger: 185 28 28;
   --danger-fg: 255 255 255;
-  --info: 3 105 161;        /* sky-700 */
+  --info: 7 89 133;
   --info-fg: 255 255 255;
 
-  /* single-series chart marks — validated with the dataviz palette checker (light surface) */
-  --chart-1: 29 78 216;     /* blue-700 */
-  --chart-2: 235 104 52;    /* orange — pair passes CVD ΔE 30 vs chart-1 */
+  --chart-1: 0 56 168;
+  --chart-2: 235 104 52;
+  /* categorical series, checked for colour-blind separation (dataviz validator) */
+  --series-1: 42 120 214;   /* #2A78D6 */
+  --series-2: 235 104 52;   /* #EB6834 */
+  --series-3: 27 175 122;   /* #1BAF7A */
+  --shadow: 15 20 36;
 }
 
 .dark {
-  --bg: 15 23 42;           /* slate-900 */
-  --surface: 30 41 59;      /* slate-800 */
-  --surface2: 51 65 85;     /* slate-700 */
-  --border: 51 65 85;       /* slate-700 */
-  --fg: 241 245 249;        /* slate-100 */
-  --muted: 203 213 225;     /* slate-300 */
-  --subtle: 148 163 184;    /* slate-400 */
+  --bg: 7 13 34;            /* #070D22 */
+  --surface: 13 21 46;      /* #0D152E */
+  --surface2: 21 31 62;     /* #151F3E */
+  --border: 36 48 86;       /* #243056 */
+  --fg: 238 241 248;
+  --muted: 190 198 218;
+  --subtle: 156 166 192;
 
-  --brand: 15 39 64;
+  --brand: 14 24 58;        /* #0E183A — bands stay visible against the dark page */
   --brand-fg: 255 255 255;
-  --sidebar: 11 18 32;      /* darker than the slate-900 page so the frame still reads */
-  --sidebar-line: 255 255 255;
-  --gold: 251 191 36;
+  --sidebar: 5 10 27;       /* #050A1B — a step darker than the page */
+  --gold: 252 209 22;
+  --gold-fg: 15 20 36;
+  --primary: 138 172 255;   /* #8AACFF */
+  --primary-fg: 7 13 34;
+  --accent: 252 209 22;
+  --accent-fg: 15 20 36;
 
-  --primary: 96 165 250;    /* blue-400  */
-  --primary-fg: 15 23 42;
-  --accent: 234 179 8;      /* amber-500 */
-  --accent-fg: 15 23 42;
-
-  --success: 34 197 94;
-  --success-fg: 15 23 42;
-  --warning: 234 179 8;
-  --warning-fg: 15 23 42;
+  --success: 74 222 128;
+  --success-fg: 7 13 34;
+  --warning: 251 146 60;
+  --warning-fg: 7 13 34;
   --danger: 248 113 113;
-  --danger-fg: 15 23 42;
-  --info: 56 189 248;
-  --info-fg: 15 23 42;
+  --danger-fg: 7 13 34;
+  --info: 125 211 252;
+  --info-fg: 7 13 34;
 
-  --chart-1: 59 130 246;    /* blue-500 — blue-400 fails the dark lightness band for marks */
+  --chart-1: 110 150 255;
   --chart-2: 217 89 38;
+  --series-1: 57 135 229;   /* #3987E5 */
+  --series-2: 217 89 38;    /* #D95926 */
+  --series-3: 25 158 112;   /* #199E70 */
+  --shadow: 0 0 0;
 }
 
 @layer base {
@@ -81,13 +94,26 @@
   }
   html {
     -webkit-text-size-adjust: 100%;
+    color-scheme: light;
+    -webkit-tap-highlight-color: transparent;
   }
+  html.dark { color-scheme: dark; }
+  /* the landing page's phone Register bar must never cover a focused field */
+  @media (max-width: 1023px) { html { scroll-padding-bottom: 6rem; } }
+  a, button, [role="button"], label, summary { touch-action: manipulation; }
   @media (prefers-reduced-motion: no-preference) {
     html { scroll-behavior: smooth; }
   }
   body {
     @apply bg-bg text-fg font-sans antialiased;
+    caret-color: rgb(var(--primary));
+    scrollbar-color: rgb(var(--subtle) / 0.45) transparent;
   }
+  ::selection { background: rgb(var(--gold) / 0.6); color: rgb(var(--gold-fg)); }
+  h1, h2, h3, .font-display { font-family: theme('fontFamily.display'); letter-spacing: -0.03em; }
+  .font-serif-i { font-family: theme('fontFamily.serif'); font-style: italic; font-weight: 400; letter-spacing: 0; }
+  a { text-underline-offset: 3px; }
+  .tabular, td { font-variant-numeric: tabular-nums; }
   /* Visible focus for keyboard users on every control (WCAG 2.4.7) */
   :focus-visible {
     @apply outline-none ring-2 ring-primary ring-offset-2 ring-offset-bg;
@@ -104,18 +130,18 @@
 
 @layer components {
   .card {
-    @apply bg-surface border border-border rounded-2xl shadow-card;
+    @apply bg-surface border border-border/80 rounded-3xl shadow-card;
   }
   .label {
     @apply block text-sm font-medium text-muted mb-1.5;
   }
   .input {
-    @apply w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-base text-fg sm:text-sm
+    @apply w-full min-h-[48px] rounded-xl border border-border bg-surface px-4 py-3 text-base text-fg sm:text-sm
            placeholder:text-subtle transition
            focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/30;
   }
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-bold
            transition disabled:opacity-50 disabled:cursor-not-allowed;
   }
   .btn-primary {
@@ -152,7 +178,9 @@
            px-2.5 py-1 text-xs font-medium text-muted;
   }
 }
-/* Thin, low-contrast scrollbar for the navy sidebar */
-.sidebar-scroll { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.18) transparent; }
+/* Thin, low-contrast scrollbar for the night-blue sidebar */
+.sidebar-scroll { scrollbar-width: thin; scrollbar-color: rgb(var(--subtle) / 0.35) transparent; }
 .sidebar-scroll::-webkit-scrollbar { width: 6px; }
-.sidebar-scroll::-webkit-scrollbar-thumb { background: rgb(255 255 255 / 0.18); border-radius: 9999px; }
+.sidebar-scroll::-webkit-scrollbar-thumb { background: rgb(var(--subtle) / 0.35); border-radius: 9999px; }
+.dark .sidebar-scroll { scrollbar-color: rgb(255 255 255 / 0.18) transparent; }
+.dark .sidebar-scroll::-webkit-scrollbar-thumb { background: rgb(255 255 255 / 0.18); }

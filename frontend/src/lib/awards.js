@@ -18,7 +18,7 @@ export const perLabel = (c) => `${c.points} / ${c.per}`;
 // Level chip colours. The level name is always written out, so colour is never the only cue.
 export const LEVEL_STYLE = {
   platinum: 'bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900',
-  gold: 'bg-gold text-[#0F2740]',
+  gold: 'bg-gold text-gold-fg',
   silver: 'bg-slate-300 text-slate-900',
   bronze: 'bg-orange-300 text-orange-950',
 };

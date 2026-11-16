@@ -11,6 +11,7 @@ const Announcement = require('../models/Announcement')
 const Points       = require('../models/Points')
 const Activity     = require('../models/Activity')
 const User         = require('../models/User')
+const { archiveDoc } = require('../utils/archivable')
 const AuditLog     = require('../models/AuditLog')
 const crypto       = require('crypto')
 const { pointsEligibility } = require('../config/pointsPolicy')
@@ -175,15 +176,18 @@ const updateMeeting = async (req, res) => {
 // Deleting a meeting also removes its linked announcement(s).
 const deleteMeeting = async (req, res) => {
   try {
-    const meeting = await Meeting.findByIdAndDelete(req.params.id)
+    const meeting = await Meeting.findById(req.params.id)
     if (!meeting) return res.status(404).json({ message: 'Meeting not found' })
-    await Announcement.deleteMany({ sourceType: 'meeting', sourceId: req.params.id }).catch(() => {})
+    // To the Archive with its auto-announcement; check-ins and points are kept for a restore
+    meeting.qrActive = false
+    await archiveDoc(meeting, req.user, typeof req.body?.reason === 'string' ? req.body.reason : '')
+    await Announcement.updateMany({ sourceType: 'meeting', sourceId: String(meeting._id) }, { $set: { archivedAt: new Date(), archivedBy: req.user._id } }).catch(() => {})
     await AuditLog.create({
-      user: req.user._id, action: 'DELETE_MEETING',
-      details: `Deleted ${meeting.type}: ${meeting.title}`,
+      user: req.user._id, action: 'ARCHIVE_MEETING',
+      details: `Moved ${meeting.type} to the Archive: ${meeting.title}`,
     })
     if (isUpcoming(meeting)) await notifyEventCancelled(meeting)
-    res.json({ message: 'Meeting deleted' })
+    res.json({ message: 'Event moved to the Archive. You can restore it from there.' })
   } catch (error) {
     serverError(res, error)
   }

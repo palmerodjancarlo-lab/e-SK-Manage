@@ -34,7 +34,7 @@ export default function ReportToolbar({
 
         <div className="flex flex-wrap items-end gap-2">
           {saved ? (
-            <span className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-border bg-surface2/60 px-3 text-sm font-semibold text-fg" title="A saved report keeps its period. Generate a new one from Plans & Reports for another period.">
+            <span className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-border bg-surface2/60 px-3 text-sm font-semibold text-fg" title="A saved report keeps its period. Generate a new one from Plans & Reports for another period.">
               <Lock aria-hidden="true" className="h-3.5 w-3.5 text-subtle" /> {periodOptions.find((o) => o.value === periodValue)?.label || periodValue}
             </span>
           ) : (
