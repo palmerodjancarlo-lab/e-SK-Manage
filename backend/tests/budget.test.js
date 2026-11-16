@@ -18,6 +18,7 @@ jest.mock('../models/AnnualBudget')
 jest.mock('../models/AuditLog')
 jest.mock('../models/Announcement')
 jest.mock('../models/Committee')
+jest.mock('../models/Setting')
 
 const Program = require('../models/Program')
 const Project = require('../models/Project')
@@ -28,6 +29,7 @@ const AnnualBudget = require('../models/AnnualBudget')
 const AuditLog = require('../models/AuditLog')
 const Announcement = require('../models/Announcement')
 const Committee = require('../models/Committee')
+const Setting = require('../models/Setting')
 
 const budget = require('../config/budget')
 const ledger = require('../utils/budgetLedger')
@@ -275,6 +277,7 @@ describe('programs', () => {
   })
 
   test('kabataan only get programs that are under way', async () => {
+    Setting.findOne = jest.fn(() => q(null))
     Program.find = jest.fn(() => q([]))
     Project.find = jest.fn(() => q([]))
     Activity.find = jest.fn(() => q([]))
@@ -282,6 +285,54 @@ describe('programs', () => {
     await programs.getPublicPrograms(makeReq(), makeRes())
     expect(Program.find.mock.calls[0][0]).toEqual(expect.objectContaining({ status: { $in: budget.PUBLIC_STAGES } }))
     expect(budget.PUBLIC_STAGES).not.toContain('proposed')
+  })
+})
+
+describe('kabataan see each program’s budget (objective 3c), unless the Chairperson hides it', () => {
+  const G = '64b0000000000000000000a1'
+  const PR = '64b0000000000000000000b1'
+  const AC = '64b0000000000000000000d1'
+  const load = async (setting) => {
+    Setting.findOne = jest.fn(() => q(setting))
+    Program.find = jest.fn(() => q([{ _id: G, title: 'Sports', status: 'ongoing', budget: { mooe: 40000, capitalOutlay: 10000 }, totalBudget: 50000 }]))
+    Project.find = jest.fn(() => q([{ _id: PR, program: G, title: 'Basketball league', allocatedBudget: 30000 }]))
+    Activity.find = jest.fn(() => q([{ _id: AC, project: PR, program: G, title: 'Opening', estimatedCost: 5000 }]))
+    Expense.find = jest.fn(() => q([{ amount: 1200, activity: AC }]))
+    const res = makeRes()
+    await programs.getPublicPrograms(makeReq(), res)
+    return res._json
+  }
+
+  test('shown by default: budget, project allocation and activity estimate', async () => {
+    const out = await load(null)
+    expect(out.showBudgets).toBe(true)
+    const g = out.programs[0]
+    expect(g.budget).toBe(50000)
+    expect(g.spent).toBe(1200)
+    expect(g.projects[0].budget).toBe(30000)
+    expect(g.projects[0].activities[0].budget).toBe(5000)
+  })
+
+  test('hidden when the Chairperson turns it off: only what was used', async () => {
+    const out = await load({ showProgramBudgets: false })
+    expect(out.showBudgets).toBe(false)
+    const g = out.programs[0]
+    expect(g.budget).toBeUndefined()
+    expect(g.projects[0].budget).toBeUndefined()
+    expect(g.spent).toBe(1200)
+  })
+
+  test('the switch must be a yes or no, and every change is logged', async () => {
+    Setting.findOneAndUpdate = jest.fn().mockResolvedValue({})
+    AuditLog.create = jest.fn().mockResolvedValue({})
+    const bad = makeRes()
+    await budgetCtrl.setKabataanView(makeReq({ showProgramBudgets: 'no' }), bad)
+    expect(bad._status).toBe(400)
+    const res = makeRes()
+    await budgetCtrl.setKabataanView(makeReq({ showProgramBudgets: false }), res)
+    expect(Setting.findOneAndUpdate.mock.calls[0][1].$set.showProgramBudgets).toBe(false)
+    expect(AuditLog.create).toHaveBeenCalledWith(expect.objectContaining({ action: 'KABATAAN_PROGRAM_BUDGETS' }))
+    expect(res._json.showProgramBudgets).toBe(false)
   })
 })
 

@@ -23,6 +23,7 @@ import AdminMembers from './pages/admin/Members';
 import CreateSK from './pages/admin/CreateSK';
 import AdminAudit from './pages/admin/Audit';
 import Archive from './pages/shared/Archive';
+import UtilizationReport from './pages/sk/UtilizationReport';
 import AdminSettings from './pages/admin/Settings';
 import BudgetBreakdown from './pages/admin/BudgetBreakdown';
 
@@ -90,6 +91,7 @@ export default function App() {
         <Route path="reports" element={<ReportsHub />} />
         <Route path="reports/abyip" element={<AbyipReport />} />
         <Route path="reports/annual-budget" element={<AnnualBudgetReport />} />
+        <Route path="reports/utilization" element={<UtilizationReport />} />
         <Route path="reports/cbydp" element={<CbydpReport />} />
         {/* The Financial report was replaced by the Annual Budget document */}
         <Route path="reports/financial" element={<Navigate to="/admin/reports/annual-budget" replace />} />
@@ -111,6 +113,7 @@ export default function App() {
         <Route path="reports" element={<ReportsHub />} />
         <Route path="reports/abyip" element={<AbyipReport />} />
         <Route path="reports/annual-budget" element={<AnnualBudgetReport />} />
+        <Route path="reports/utilization" element={<UtilizationReport />} />
         <Route path="reports/cbydp" element={<CbydpReport />} />
         {/* The Financial report was replaced by the Annual Budget document */}
         <Route path="reports/financial" element={<Navigate to="/sk/reports/annual-budget" replace />} />

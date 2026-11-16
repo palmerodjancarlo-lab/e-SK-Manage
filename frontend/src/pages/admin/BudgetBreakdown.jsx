@@ -3,9 +3,10 @@
 // Program → Project → Activity. "Spent" is approved, non-voided expenses only.
 // cspell:words kabataan kagawad Tawiran
 import { Fragment, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import toast from 'react-hot-toast';
 import { Link, useLocation } from 'react-router-dom';
-import { ChevronLeft, FolderKanban, ClipboardList, Layers, AlertTriangle, Printer } from 'lucide-react';
+import { ChevronLeft, FolderKanban, ClipboardList, Layers, AlertTriangle, Printer, PieChart, Eye, EyeOff } from 'lucide-react';
 import api from '../../lib/api';
 import { Card, CardContent, Spinner, EmptyState, PageHeader } from '../../components/ui';
 import AnnualBudgetPanel from '../../components/finance/AnnualBudgetPanel';
@@ -192,6 +193,36 @@ function Detail({ id, onBack }) {
   );
 }
 
+// The Chairperson decides whether kabataan see each program's budget and what is left
+// (manuscript objective 3c). Everyone else sees which way it is set.
+function KabataanBudgetSwitch({ canChange }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['kabataan-view'], queryFn: async () => (await api.get('/budget/kabataan-view')).data });
+  const m = useMutation({
+    mutationFn: (show) => api.put('/budget/kabataan-view', { showProgramBudgets: show }),
+    onSuccess: (r) => { toast.success(r.data.message); qc.invalidateQueries({ queryKey: ['kabataan-view'] }); },
+    onError: (e) => toast.error(e.response?.data?.message || 'Could not change it.'),
+  });
+  if (q.isLoading || !q.data) return null;
+  const on = q.data.showProgramBudgets;
+  const Icon = on ? Eye : EyeOff;
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-3 sm:flex-row sm:items-center sm:justify-between">
+      <p className="flex items-start gap-2 text-sm text-fg">
+        <Icon aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+        <span>{on ? 'Kabataan see each public program’s budget, what was used and what is left.' : 'Kabataan see only what each program used, not its budget.'}</span>
+      </p>
+      {canChange && (
+        <label className="inline-flex shrink-0 cursor-pointer items-center gap-2 text-sm font-semibold text-fg">
+          <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--primary))]" checked={on} disabled={m.isPending}
+            onChange={(e) => m.mutate(e.target.checked)} />
+          Show program budgets to kabataan
+        </label>
+      )}
+    </div>
+  );
+}
+
 export default function BudgetBreakdown() {
   const { user } = useAuth();
   const [openId, setOpenId] = useState(null);
@@ -203,10 +234,16 @@ export default function BudgetBreakdown() {
     <div className="space-y-6">
       <PageHeader className="mb-0" title="Annual Budget"
         actions={canEdit ? (
-          <Link to={`${base}/reports/annual-budget?year=${year}`}
-            className="inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap rounded-full border border-border bg-surface px-4 text-sm font-semibold text-fg transition-colors hover:border-primary/40 hover:text-primary">
-            <Printer aria-hidden="true" className="h-4 w-4" /> Print the Annual Budget
-          </Link>
+          <>
+            <Link to={`${base}/reports/utilization?year=${year}`}
+              className="inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap rounded-full border border-border bg-surface px-4 text-sm font-semibold text-fg transition-colors hover:border-primary/40 hover:text-primary">
+              <PieChart aria-hidden="true" className="h-4 w-4" /> Utilization report
+            </Link>
+            <Link to={`${base}/reports/annual-budget?year=${year}`}
+              className="inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap rounded-full border border-border bg-surface px-4 text-sm font-semibold text-fg transition-colors hover:border-primary/40 hover:text-primary">
+              <Printer aria-hidden="true" className="h-4 w-4" /> Print the Annual Budget
+            </Link>
+          </>
         ) : null}
         description="The year’s plan: the funds available, each PPA’s appropriation by class (PS, MOOE, CO), and what has been spent from it. Money received and spent day to day is in Funds & Expenses." />
       {openId ? <Detail id={openId} onBack={() => setOpenId(null)} /> : (
@@ -214,8 +251,9 @@ export default function BudgetBreakdown() {
           <AnnualBudgetPanel canEdit={canEdit} canApprove={isHead(user?.role)} year={year} onYearChange={setYear} />
           <div>
             <h2 className="font-bold text-fg">FY {year} utilization by PPA</h2>
-            <p className="text-sm text-muted">Spent is approved expenses only. Each expense is charged to its PPA’s PS, MOOE or CO.</p>
+            <p className="text-sm text-muted">Spent is approved expenses only. Each expense is charged to its PPA’s PS, MOOE or CO.{canEdit && ' Print it with Utilization report above.'}</p>
           </div>
+          <KabataanBudgetSwitch canChange={isHead(user?.role)} />
           <Overview year={year} onOpen={setOpenId} />
         </>
       )}

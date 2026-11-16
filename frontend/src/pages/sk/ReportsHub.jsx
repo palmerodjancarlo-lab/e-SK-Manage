@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { FileSpreadsheet, FileText, Trash2, ScrollText, ChevronRight, FolderOpen, Landmark } from 'lucide-react';
+import { FileSpreadsheet, FileText, Trash2, ScrollText, ChevronRight, FolderOpen, Landmark, PieChart } from 'lucide-react';
 import api from '../../lib/api';
 import {
   PageHeader, Spinner, Badge, Button, EmptyState, Modal, IconButton,
@@ -16,13 +16,14 @@ import { REPORT_STATUS_LABEL, REPORT_STATUS_TONE, REPORT_TYPE_LABEL, reportTitle
 import ArchiveLink from '../../components/ui/ArchiveLink';
 
 const fmt = (d) => (d ? new Date(d).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }) : '—');
-const routeFor = (type) => ({ cbydp: 'cbydp', annual_budget: 'annual-budget' }[type] || 'abyip');
+const routeFor = (type) => ({ cbydp: 'cbydp', annual_budget: 'annual-budget', utilization: 'utilization' }[type] || 'abyip');
 // Financial reports (stored type 'accomplishment') were replaced by the Annual Budget document.
 // Ones saved before stay listed for the record and can be deleted, but no longer open.
 const RETIRED = ['accomplishment'];
 
 const KINDS = [
   { to: 'annual-budget', title: 'Annual Budget', icon: Landmark, text: 'The SK Annual Budget in its official four-part form (portrait), from the year’s Annual Budget and PPAs.' },
+  { to: 'utilization', title: 'Fund Utilization', icon: PieChart, text: 'What was actually received and spent against the Annual Budget: each PPA’s appropriation, spending, balance and % used. Also the accomplishment report for the MYDO.' },
   { to: 'abyip', title: 'ABYIP', icon: FileSpreadsheet, text: 'Annual Barangay Youth Investment Program — the yearly plan built from your PPAs and funds.' },
   { to: 'cbydp', title: 'CBYDP', icon: FileText, text: '3-year Comprehensive Barangay Youth Development Plan, grouped by Center of Participation.' },
 ];
@@ -49,7 +50,7 @@ export default function ReportsHub() {
     <>
       <PageHeader title="Plans & Reports" description="Prepare the SK’s official documents — Annual Budget, ABYIP and CBYDP — then print or export them." actions={<ArchiveLink tab="reports" />} />
 
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {KINDS.map((k) => {
           const Icon = k.icon;
           return (

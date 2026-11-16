@@ -4,7 +4,7 @@ import api from './api';
 export const REPORT_STATUS_LABEL = { draft: 'Draft', finalized: 'Finalized', submitted: 'Submitted' };
 export const REPORT_STATUS_TONE = { draft: 'default', finalized: 'info', submitted: 'success' };
 // 'accomplishment' is the stored type of the old Financial report (replaced by the Annual Budget document)
-export const REPORT_TYPE_LABEL = { abyip: 'ABYIP', cbydp: 'CBYDP', accomplishment: 'Financial report', annual_budget: 'Annual Budget' };
+export const REPORT_TYPE_LABEL = { abyip: 'ABYIP', cbydp: 'CBYDP', accomplishment: 'Financial report', annual_budget: 'Annual Budget', utilization: 'Fund Utilization' };
 // Reports saved before the rename are titled "Accomplishment Report FY …" — show the new name
 export const reportTitle = (r) => String(r?.title || '').replace(/^Accomplishment Report/i, 'Financial Report');
 

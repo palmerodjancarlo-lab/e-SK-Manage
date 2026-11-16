@@ -25,4 +25,7 @@ redemptionSchema.virtual('code').get(function () {
 })
 redemptionSchema.set('toJSON', { virtuals: true })
 
+// Who created / last changed each record (stamped from the signed-in user)
+redemptionSchema.plugin(require('../utils/auditFields').auditFields)
+
 module.exports = mongoose.model('Redemption', redemptionSchema)

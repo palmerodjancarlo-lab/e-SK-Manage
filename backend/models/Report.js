@@ -7,7 +7,7 @@ const reportSchema = new mongoose.Schema({
   title: { type: String, required: true, trim: true },
   type: {
     type: String,
-    enum: ['abyip', 'cbydp', 'financial', 'ppa', 'accomplishment', 'attendance', 'annual_budget', 'custom'],
+    enum: ['abyip', 'cbydp', 'financial', 'ppa', 'accomplishment', 'attendance', 'annual_budget', 'utilization', 'custom'],
     default: 'abyip',
   },
   fiscalYear: { type: Number },              // for ABYIP (single year)

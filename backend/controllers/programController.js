@@ -9,6 +9,7 @@ const Activity = require('../models/Activity')
 const Points = require('../models/Points')
 const User = require('../models/User')
 const { archiveDoc } = require('../utils/archivable')
+const Setting = require('../models/Setting')
 const AuditLog = require('../models/AuditLog')
 const { pointsEligibility } = require('../config/pointsPolicy')
 const { eventCriterion, criterionOf } = require('../config/awardMatrix')
@@ -686,11 +687,15 @@ const deleteDocument = async (req, res) => {
 
 const getPublicPrograms = async (req, res) => {
   try {
-    const [programs, projects, activities] = await Promise.all([
+    const [programs, projects, activities, site] = await Promise.all([
       Program.find({ ...VISIBLE, status: { $in: PUBLIC_STAGES } }).populate('organizer', 'firstName lastName').sort({ createdAt: -1 }).lean(),
       Project.find().lean(),
       Activity.find().lean(),
+      Setting.findOne({ key: 'site' }).select('showProgramBudgets').lean(),
     ])
+    // The SK Chairperson decides whether kabataan see each program's budget (default: yes)
+    const showBudgets = site?.showProgramBudgets !== false
+    const money = (v) => Math.round((Number(v) || 0) * 100) / 100
 
     // lookup maps
     const projToProg = {}, actToProj = {}, actToProg = {}
@@ -725,6 +730,7 @@ const getPublicPrograms = async (req, res) => {
         startDate: a.startDate, endDate: a.endDate, venue: a.venue,
         points: a.totalPoints || 0,
         spent: spentAct[a._id.toString()] || 0,
+        ...(showBudgets ? { budget: money(a.estimatedCost) } : {}),
         photos: safePhotos(a.photos),
       })
     })
@@ -737,6 +743,7 @@ const getPublicPrograms = async (req, res) => {
         _id: p._id, title: p.title, description: p.description, status: p.status,
         startDate: p.startDate, endDate: p.endDate,
         spent: spentProj[p._id.toString()] || 0,
+        ...(showBudgets ? { budget: money(p.allocatedBudget) } : {}),
         photos: safePhotos(p.photos),
         activities: actByProject[p._id.toString()] || [],
       })
@@ -751,11 +758,12 @@ const getPublicPrograms = async (req, res) => {
       // progress log, newest first (documents stay with the officers)
       updates: (g.progressUpdates || []).map((u) => ({ _id: u._id, note: u.note, status: u.status ? normalizeStage(u.status) : '', postedAt: u.postedAt })).reverse(),
       spent: spentProg[g._id.toString()] || 0,
+      ...(showBudgets ? { budget: appropriationOf(g).total || money(g.totalBudget) } : {}),
       photos: safePhotos(g.photos),
       projects: projByProgram[g._id.toString()] || [],
     }))
 
-    res.json({ programs: result })
+    res.json({ programs: result, showBudgets })
   } catch (e) {
     serverError(res, e)
   }

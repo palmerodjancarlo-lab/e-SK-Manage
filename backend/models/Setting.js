@@ -18,6 +18,9 @@ const SettingSchema = new mongoose.Schema({
     updatedAt: { type: Date, default: null },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   },
+  // Kabataan see each public program's budget (appropriation) and what is left, next to what was
+  // used (manuscript objective 3c). The SK Chairperson can turn it off; changes are audit-logged.
+  showProgramBudgets: { type: Boolean, default: true },
   // What each recognition level receives, in the SK's words. Empty = the matrix default.
   recognition: {
     platinum: { type: String, default: '', trim: true, maxlength: 120 },

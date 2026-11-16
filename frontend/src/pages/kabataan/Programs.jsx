@@ -31,6 +31,33 @@ function Photos({ photos }) {
   );
 }
 
+// "₱X used of ₱Y allocated · ₱Z left" when the SK shows budgets; just "₱X used" otherwise
+const usedLine = (spent, budget, word) => {
+  if (budget == null || !(budget > 0)) return `${peso(spent)} used`;
+  const left = budget - spent;
+  return `${peso(spent)} used of ${peso(budget)} ${word} · ${left >= 0 ? `${peso(left)} left` : `${peso(-left)} over`}`;
+};
+
+// A program's budget (appropriation), what was used and what is left, with a bar
+function BudgetUse({ budget, spent, className }) {
+  const pct = budget > 0 ? Math.round((spent / budget) * 100) : 0;
+  const left = budget - spent;
+  return (
+    <div className={cn('rounded-xl border border-border p-3', className)}>
+      <dl className="grid grid-cols-3 gap-2 text-xs">
+        <div><dt className="text-subtle">Budget</dt><dd className="mt-0.5 text-sm font-bold tabular-nums text-fg">{peso(budget)}</dd></div>
+        <div><dt className="text-subtle">Used</dt><dd className="mt-0.5 text-sm font-bold tabular-nums text-fg">{peso(spent)}</dd></div>
+        <div><dt className="text-subtle">{left >= 0 ? 'Remaining' : 'Over budget'}</dt><dd className={cn('mt-0.5 text-sm font-bold tabular-nums', left >= 0 ? 'text-fg' : 'text-danger')}>{peso(Math.abs(left))}</dd></div>
+      </dl>
+      {budget > 0 && (
+        <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-surface2" role="progressbar" aria-valuenow={Math.min(100, pct)} aria-valuemin={0} aria-valuemax={100} aria-label={`${pct}% of the budget used`}>
+          <div className={cn('h-full rounded-full', left >= 0 ? 'bg-primary' : 'bg-danger')} style={{ width: `${Math.min(100, pct)}%` }} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function KabPrograms() {
   const { data: programs = [], isLoading } = useQuery({
     queryKey: ['public-programs'],
@@ -87,8 +114,9 @@ export default function KabPrograms() {
                           </div>
                         </div>
 
+                        {g.budget != null && <BudgetUse budget={g.budget} spent={g.spent} className="mt-4" />}
                         <dl className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-surface2/60 p-3 text-xs sm:grid-cols-3">
-                          <div>
+                          <div className={g.budget != null ? 'hidden' : undefined}>
                             <dt className="text-subtle">Used so far</dt>
                             <dd className="mt-0.5 text-sm font-bold tabular-nums text-fg">{peso(g.spent)}</dd>
                           </div>
@@ -142,7 +170,7 @@ export default function KabPrograms() {
                                   <StatusPill status={p.status} />
                                 </div>
                                 {p.description && <p className="mt-0.5 text-sm text-muted">{p.description}</p>}
-                                <p className="mt-1 text-xs font-semibold tabular-nums text-fg">{peso(p.spent)} used</p>
+                                <p className="mt-1 text-xs font-semibold tabular-nums text-fg">{usedLine(p.spent, p.budget, 'allocated')}</p>
                                 <Photos photos={p.photos} />
 
                                 {p.activities?.length > 0 && (
@@ -156,7 +184,7 @@ export default function KabPrograms() {
                                         </div>
                                         {a.venue && <p className="mt-0.5 flex items-center gap-1 text-xs text-subtle"><MapPin aria-hidden="true" className="h-3 w-3" /> {a.venue}</p>}
                                         {a.description && <p className="mt-0.5 text-xs text-muted">{a.description}</p>}
-                                        <p className="mt-1 text-xs font-semibold tabular-nums text-fg">{peso(a.spent)} used</p>
+                                        <p className="mt-1 text-xs font-semibold tabular-nums text-fg">{usedLine(a.spent, a.budget, 'estimated')}</p>
                                         <Photos photos={a.photos} />
                                       </li>
                                     ))}

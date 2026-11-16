@@ -14,4 +14,7 @@ const rewardSchema = new mongoose.Schema({
   createdBy:    { type:mongoose.Schema.Types.ObjectId, ref:'User', default:null }, // null = starter set
 }, { timestamps:true })
 
+// Who created / last changed each record (stamped from the signed-in user)
+rewardSchema.plugin(require('../utils/auditFields').auditFields)
+
 module.exports = mongoose.model('Reward', rewardSchema)

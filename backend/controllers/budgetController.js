@@ -9,6 +9,7 @@ const Activity = require('../models/Activity')
 const Expense  = require('../models/Expense')
 const AnnualBudget = require('../models/AnnualBudget')
 const AuditLog = require('../models/AuditLog')
+const Setting = require('../models/Setting')
 const serverError = require('../utils/serverError')
 const {
   CLASSES, CLASS_KEYS, ACCOUNTS, AREAS, STAGES, BENEFICIARY_GROUPS, OFFICER_RESPONSIBLE, PS_CAP,
@@ -201,4 +202,24 @@ const getKabataanBudget = async (req, res) => {
   } catch (error) { serverError(res, error) }
 }
 
-module.exports = { getReference, getAnnual, saveAnnual, getProgramBreakdown, getBudgetOverview, getKabataanBudget }
+// GET /api/budget/kabataan-view — do kabataan see each program's budget?
+const getKabataanView = async (req, res) => {
+  try {
+    const s = await Setting.findOne({ key: 'site' }).select('showProgramBudgets').lean()
+    res.json({ showProgramBudgets: s?.showProgramBudgets !== false })
+  } catch (e) { serverError(res, e) }
+}
+
+// PUT /api/budget/kabataan-view { showProgramBudgets } — SK Chairperson only, audit-logged
+const setKabataanView = async (req, res) => {
+  try {
+    if (typeof req.body?.showProgramBudgets !== 'boolean') return res.status(400).json({ message: 'Choose to show or hide program budgets.' })
+    const show = req.body.showProgramBudgets
+    await Setting.findOneAndUpdate({ key: 'site' }, { $set: { showProgramBudgets: show, updatedBy: req.user._id } }, { upsert: true, setDefaultsOnInsert: true })
+    await AuditLog.create({ user: req.user._id, action: 'KABATAAN_PROGRAM_BUDGETS', details: `${req.user.firstName} ${req.user.lastName} ${show ? 'showed' : 'hid'} each program's budget on the kabataan Programs page` })
+    res.json({ message: show ? 'Kabataan now see each program’s budget and what is left.' : 'Kabataan now see only what each program used.', showProgramBudgets: show })
+  } catch (e) { serverError(res, e) }
+}
+
+module.exports = {
+  getKabataanView, setKabataanView, getReference, getAnnual, saveAnnual, getProgramBreakdown, getBudgetOverview, getKabataanBudget }
