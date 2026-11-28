@@ -128,7 +128,7 @@ const claimRedemption = async (req, res) => {
     if (!r) return res.status(404).json({ message: 'Request not found or already handled.' })
 
     await AuditLog.create({ user: req.user._id, action: 'CLAIM_REDEMPTION', details: `${name(req.user)} handed "${r.rewardTitle}" to ${name(r.user)} (${r.code}).` })
-    notify({ user: r.user._id, type: 'REWARD_CLAIMED', link: '/kabataan/rewards?tab=history', title: 'Reward claimed', message: `You received "${r.rewardTitle}". Enjoy!` })
+    await notify({ user: r.user._id, type: 'REWARD_CLAIMED', link: '/kabataan/rewards?tab=history', title: 'Reward claimed', message: `You received "${r.rewardTitle}". Enjoy!` })
     res.json({ message: `Marked as claimed — ${r.rewardTitle} for ${name(r.user)}.`, redemption: r })
   } catch (e) { serverError(res, e) }
 }
@@ -148,7 +148,7 @@ const rejectRedemption = async (req, res) => {
 
     await refund(r)
     await AuditLog.create({ user: req.user._id, action: 'REJECT_REDEMPTION', details: `${name(req.user)} rejected "${r.rewardTitle}" for ${name(r.user)} (${r.code}); ${r.points} pts returned. Reason: ${reason}` })
-    notify({ user: r.user._id, type: 'REWARD_REJECTED', link: '/kabataan/rewards?tab=history', title: 'Reward request not approved', message: `Your ${r.points} points for "${r.rewardTitle}" were returned. Reason: ${reason}` })
+    await notify({ user: r.user._id, type: 'REWARD_REJECTED', link: '/kabataan/rewards?tab=history', title: 'Reward request not approved', message: `Your ${r.points} points for "${r.rewardTitle}" were returned. Reason: ${reason}` })
     res.json({ message: `Request rejected; ${r.points} points returned.`, redemption: r })
   } catch (e) { serverError(res, e) }
 }

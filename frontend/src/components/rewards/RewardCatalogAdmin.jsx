@@ -77,7 +77,7 @@ export default function RewardCatalogAdmin() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h2 className="font-display text-xl font-bold text-fg">Reward catalog</h2>
-          <p className="mt-1 max-w-2xl text-sm text-muted">What members can redeem with their points. Redeeming spends points but never lowers a member’s yearly total or recognition level.</p>
+          <p className="mt-1 text-sm text-muted">What members can redeem with their points. Redeeming spends points but never lowers a member’s yearly total or recognition level.</p>
         </div>
         <div className="flex flex-wrap gap-2"><ArchiveLink tab="rewards" /><Button onClick={() => setEditing({})}><Plus className="h-4 w-4" /> Add reward</Button></div>
       </div>

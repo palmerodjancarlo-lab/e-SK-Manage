@@ -5,12 +5,14 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Star, Trophy, TrendingUp, Crown, History as HistoryIcon, CalendarCheck, CalendarX, Hourglass, ListChecks, BookOpen, Check, Gift } from 'lucide-react';
+import { Star, Trophy, TrendingUp, Crown, History as HistoryIcon, CalendarCheck, CalendarX, Hourglass, ListChecks, BookOpen, Check, Gift, Award } from 'lucide-react';
 import RewardShop from '../../components/rewards/RewardShop';
 import api from '../../lib/api';
 import HeldPointsNote from '../../components/points/HeldPointsNote';
 import { CriteriaTable, LevelsTable, LevelBadge, AssemblyRule } from '../../components/points/MatrixTables';
-import { Card, CardContent, Spinner, Avatar, EmptyState, PageHeader, AnimatedNumber } from '../../components/ui';
+import { Card, CardContent, Spinner, EmptyState, PageHeader, AnimatedNumber } from '../../components/ui';
+import GameAvatar from '../../components/gamify/GameAvatar';
+import BadgesGrid from '../../components/gamify/BadgesGrid';
 import { useAuth } from '../../context/auth-store';
 import { useMatrix, criterionLabel } from '../../lib/awards';
 import { cn } from '../../lib/utils';
@@ -22,6 +24,7 @@ const TABS = [
   { k: 'rewards', label: 'Rewards', short: 'Rewards', icon: Gift },
   { k: 'rules', label: 'How to earn', short: 'Rules', icon: BookOpen },
   { k: 'leaderboard', label: 'Leaderboard', short: 'Ranks', icon: Trophy },
+  { k: 'badges', label: 'Badges', short: 'Badges', icon: Award },
 ];
 const OLD_TABS = { history: 'rewards' }; // reward notifications link to ?tab=history
 
@@ -92,7 +95,7 @@ export default function KabRewards() {
       <Card>
         <CardContent className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] lg:items-center">
           <div className="flex items-center gap-4">
-            <Avatar name={fullName} src={p?.photo} size="xl" />
+            <GameAvatar name={fullName} photo={p?.photo} avatar={p?.avatar} size="xl" />
             <div className="min-w-0 flex-1">
               <p className="truncate text-xl font-bold text-fg">{fullName}</p>
               <p className="mt-1 flex flex-wrap items-center gap-2 text-sm">
@@ -126,13 +129,13 @@ export default function KabRewards() {
 
       <HeldPointsNote held={me?.held} />
 
-      <div className="grid grid-cols-4 gap-1 rounded-full bg-surface2 p-1 sm:inline-flex" role="tablist" aria-label="Points and rewards">
+      <div className="flex max-w-full gap-1 overflow-x-auto rounded-full bg-surface2 p-1 [scrollbar-width:none] sm:inline-flex" role="tablist" aria-label="Points and rewards">
         {TABS.map((t) => (
           <button key={t.k} type="button" role="tab" aria-selected={tab === t.k} onClick={() => setTab(t.k)}
-            className={cn('inline-flex min-h-[40px] min-w-0 items-center justify-center gap-1.5 rounded-full px-2 text-sm font-semibold transition-colors sm:flex-none sm:px-4',
+            className={cn('inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-sm font-semibold transition-colors sm:px-4',
               tab === t.k ? 'bg-surface text-fg shadow-card' : 'text-muted hover:text-fg')}>
-            <t.icon aria-hidden="true" className="h-4 w-4 shrink-0" />
-            <span className="truncate sm:hidden">{t.short || t.label}</span>
+            <t.icon aria-hidden="true" className="hidden h-4 w-4 shrink-0 sm:block" />
+            <span className="sm:hidden">{t.short || t.label}</span>
             <span className="hidden sm:inline">{t.label}</span>
           </button>
         ))}
@@ -170,7 +173,7 @@ export default function KabRewards() {
               <div className="mt-1 flex items-center justify-between gap-3 border-t border-border px-3 py-3">
                 <div>
                   <p className="text-sm font-bold text-fg">Total for {year}</p>
-                  <p className="text-xs text-muted">{me?.qualified ? `Qualified — ${me.levelLabel}` : me?.level ? 'KK Assembly still needed' : 'Below 30 points'}</p>
+                  <p className="text-xs text-muted">{me?.qualified ? `Qualified: ${me.levelLabel}` : me?.level ? 'KK Assembly still needed' : 'Below 30 points'}</p>
                 </div>
                 <span className="text-xl font-extrabold tabular-nums text-fg">{total}</span>
               </div>
@@ -198,6 +201,7 @@ export default function KabRewards() {
       )}
 
       {/* LEADERBOARD */}
+      {tab === 'badges' && <BadgesGrid />}
       {tab === 'leaderboard' && (
         board.isLoading ? <Center />
           : list.length === 0 ? <EmptyState icon={Trophy} title="No rankings yet" description="Once verified members earn points, they'll appear here." />
@@ -216,7 +220,7 @@ export default function KabRewards() {
                             <span className="sr-only">Place </span>{place}
                           </span>
                         </span>
-                        <Avatar name={`${u.firstName} ${u.lastName}`} src={u.photo} size={place === 1 ? 'xl' : 'lg'} />
+                        <GameAvatar name={`${u.firstName} ${u.lastName}`} avatar={u.avatar} size={place === 1 ? 'xl' : 'lg'} />
                         <p className="mt-2 w-full truncate text-sm font-bold text-fg">{isMe ? 'You' : u.firstName}</p>
                         <p className="inline-flex items-center gap-1 text-xs font-bold text-accent"><Star aria-hidden="true" className="h-3 w-3" />{(u.points ?? 0).toLocaleString()}</p>
                       </li>
@@ -233,7 +237,7 @@ export default function KabRewards() {
                       return (
                         <li key={u._id} className={cn('flex items-center gap-3 rounded-lg px-3 py-2.5', isMe && 'bg-primary/10')}>
                           <span className="w-8 text-center text-sm font-bold tabular-nums text-subtle">#{rowStart + i}</span>
-                          <Avatar name={`${u.firstName} ${u.lastName}`} src={u.photo} size="sm" />
+                          <GameAvatar name={`${u.firstName} ${u.lastName}`} avatar={u.avatar} size="sm" />
                           <span className={cn('flex-1 truncate text-sm font-semibold', isMe ? 'text-primary' : 'text-fg')}>{isMe ? 'You' : `${u.firstName} ${u.lastName}`}</span>
                           <span className="inline-flex items-center gap-1 text-sm font-bold tabular-nums text-accent"><Star aria-hidden="true" className="h-3.5 w-3.5" />{(u.points ?? 0).toLocaleString()}</span>
                         </li>
@@ -242,7 +246,7 @@ export default function KabRewards() {
                   </ol>
                 </CardContent></Card>
               )}
-              {myRank < 0 && <p className="text-center text-sm text-muted">You're not on the board yet — check in at an event to start climbing.</p>}
+              {myRank < 0 && <p className="text-center text-sm text-muted">You're not on the board yet. Check in at an event to get on it.</p>}
             </div>
           )
       )}

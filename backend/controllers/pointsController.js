@@ -5,11 +5,13 @@
 const mongoose = require('mongoose')
 const Points = require('../models/Points')
 const serverError = require('../utils/serverError')
+const Registration = require('../models/Registration')
 const User   = require('../models/User')
 const Setting = require('../models/Setting')
 const AuditLog = require('../models/AuditLog')
 const { pointsEligibility } = require('../config/pointsPolicy')
 const { ledgerBalance } = require('./redemptionController')
+const { lookOf } = require('./gamificationController')
 const {
   CRITERIA, LEVELS, KEYS, ASSEMBLY, criterionOf, pointsFor, classify, currentYear, periodOf, parseYear,
 } = require('../config/awardMatrix')
@@ -125,12 +127,12 @@ const getHistory = async (req, res) => {
 // Verified, active kabataan with their standing for the year, highest first
 const standingsFor = async (year) => {
   const [members, totals] = await Promise.all([
-    User.find({ role: 'kabataan', isActive: true }).select('firstName lastName purok sex birthDate idVerified').lean(),
+    User.find({ role: 'kabataan', isActive: true }).select('firstName lastName purok sex birthDate idVerified photo avatar').lean(),
     totalsFor(year),
   ])
   return members.map((m) => {
     const t = totals[String(m._id)] || { total: 0, attendedAssembly: false }
-    return { _id: m._id, firstName: m.firstName, lastName: m.lastName, purok: m.purok || '', idVerified: !!m.idVerified, ...classify(t.total, t.attendedAssembly), points: t.total }
+    return { _id: m._id, firstName: m.firstName, lastName: m.lastName, purok: m.purok || '', idVerified: !!m.idVerified, photo: m.photo || '', avatar: m.avatar || null, ...classify(t.total, t.attendedAssembly), points: t.total }
   }).sort((a, b) => b.total - a.total || a.lastName.localeCompare(b.lastName))
 }
 
@@ -144,7 +146,7 @@ const getLeaderboard = async (req, res) => {
     const leaderboard = all
       .filter((m) => m.idVerified && m.total >= MIN_LEADERBOARD_POINTS)
       .slice(0, 20)
-      .map((m) => ({ _id: m._id, firstName: m.firstName, lastName: m.lastName, points: m.total, level: m.level, levelLabel: m.levelLabel }))
+      .map((m) => ({ _id: m._id, firstName: m.firstName, lastName: m.lastName, points: m.total, level: m.level, levelLabel: m.levelLabel, avatar: lookOf(m) })) // the character avatar, never the photo
     res.json({ year, leaderboard })
   } catch (error) {
     serverError(res, error)
@@ -197,7 +199,7 @@ const awardPoints = async (req, res) => {
 
     const kab = await User.findById(userId)
     if (!kab) return res.status(404).json({ message: 'User not found.' })
-    const elig = pointsEligibility(kab)
+    const elig = pointsEligibility(kab, { earning: true })
     if (!elig.eligible) return res.status(400).json({ message: elig.reason })
 
     const points = await giveAward(kab, a.criterion, a.reason)
@@ -220,16 +222,37 @@ const bulkAward = async (req, res) => {
     const a = readAward(req.body)
     if (a.error) return res.status(400).json({ message: a.error })
 
+    // From an announcement's registration list (e.g. the Liga): only members on that list, and never
+    // twice from the same list (no double counting)
+    const fromList = mongoose.isValidObjectId(req.body.announcementId) ? String(req.body.announcementId) : ''
+    let ids = userIds
+    let alreadyGiven = 0
+    if (fromList) {
+      const regs = await Registration.find({ announcement: fromList, user: { $in: userIds } }).select('user pointsAwardedAt').lean()
+      alreadyGiven = regs.filter((r) => r.pointsAwardedAt).length
+      ids = regs.filter((r) => !r.pointsAwardedAt).map((r) => String(r.user))
+      if (!ids.length) return res.status(400).json({ message: alreadyGiven ? 'Points were already given to everyone selected from this list.' : 'None of the selected members are on this registration list.' })
+    }
+
     // Only eligible kabataan (active, residency verified)
-    const kabs = (await User.find({ _id: { $in: userIds }, role: 'kabataan' })).filter((k) => pointsEligibility(k).eligible)
+    const kabs = (await User.find({ _id: { $in: ids }, role: 'kabataan' })).filter((k) => pointsEligibility(k, { earning: true }).eligible)
     let totalPts = 0
     for (const k of kabs) totalPts += await giveAward(k, a.criterion, a.reason)
+    if (fromList && kabs.length) {
+      await Registration.updateMany({ announcement: fromList, user: { $in: kabs.map((k) => k._id) } }, { $set: { pointsAwardedAt: new Date(), pointsCriterion: a.criterion } })
+    }
+    const skipped = ids.length - kabs.length
+    if (!kabs.length) {
+      const why = [skipped ? `${skipped} not yet verified or inactive (verify their residency first)` : '', alreadyGiven ? `${alreadyGiven} already given from this list` : ''].filter(Boolean).join('; ')
+      return res.status(400).json({ message: `No points were given${why ? `: ${why}` : ''}.` })
+    }
 
     await AuditLog.create({
       user: req.user._id, action: 'BULK_AWARD_POINTS',
       details: `${req.user.firstName} ${req.user.lastName} awarded ${pointsFor(a.criterion)} pts each to ${kabs.length} kabataan (total ${totalPts} pts) — ${criterionOf(a.criterion).label}: ${a.reason}`,
     }).catch(() => {})
-    res.json({ message: `Awarded points to ${kabs.length} kabataan.`, count: kabs.length, totalPoints: totalPts })
+    const notes = [skipped ? `${skipped} not yet verified or inactive (no points)` : '', alreadyGiven ? `${alreadyGiven} already given from this list` : ''].filter(Boolean)
+    res.json({ message: `Awarded points to ${kabs.length} kabataan.${notes.length ? ` Skipped: ${notes.join('; ')}.` : ''}`, count: kabs.length, totalPoints: totalPts, skipped, alreadyGiven })
   } catch (e) { serverError(res, e) }
 }
 

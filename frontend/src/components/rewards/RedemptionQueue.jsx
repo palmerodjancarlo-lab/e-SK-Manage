@@ -60,10 +60,10 @@ export default function RedemptionQueue() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <h2 className="flex items-center gap-2 font-bold text-fg">
-              <Ticket aria-hidden="true" className="h-5 w-5 text-primary" /> Reward pickups
+              <Ticket aria-hidden="true" className="h-5 w-5 text-primary" /> Redeem
               {waiting > 0 && <Badge variant="warning">{waiting} waiting</Badge>}
             </h2>
-            <p className="mt-0.5 text-sm text-muted">First come, first served. Points are already deducted — mark “Claimed” when you hand the reward over.</p>
+            <p className="mt-0.5 text-sm text-muted">First come, first served. Points are already deducted. Mark “Claimed” when you hand the reward over.</p>
           </div>
           <div className="w-full sm:w-60">
             <Input aria-label="Find by code or name" placeholder="Code (R-…) or name" leftIcon={<Search aria-hidden="true" className="h-4 w-4" />} value={q} onChange={(e) => setQ(e.target.value)} />

@@ -28,7 +28,7 @@ export const standingText = (s) => {
   if (!s) return '';
   if (s.qualified) return `Qualified as ${s.levelLabel}`;
   if (s.level && !s.attendedAssembly) return `Has the points for ${s.levelLabel}, but has not attended a KK Assembly`;
-  return 'Below 30 points — no recognition yet';
+  return 'Below 30 points: no recognition yet';
 };
 
 const standingsHtml = ({ year, standings, levels }) => {
@@ -38,7 +38,7 @@ const standingsHtml = ({ year, standings, levels }) => {
   const rows = standings.map((s, i) => `<tr>${td(i + 1, 'center')}${td(esc(`${s.lastName}, ${s.firstName}`))}${td(esc(s.purok || ''))}${td(s.total, 'right')}${td(s.attendedAssembly ? 'Complied' : 'Not yet', 'center')}${td(esc(s.qualified ? s.levelLabel : s.level ? `${s.levelLabel} (not qualified)` : 'Non-Qualifying'))}${td('')}</tr>`).join('');
   const key = levels.map((l) => `<tr>${td(esc(l.label))}${td(`${l.min}${l.key === 'platinum' ? ' and above' : ''}`, 'center')}${td(esc(l.recognition))}</tr>`).join('');
   return `<div style="font-family:Arial,sans-serif;font-size:11px;color:#111;">
-    ${letterhead(`KK MEMBER RECOGNITION — ${year}`)}
+    ${letterhead(`KK MEMBER RECOGNITION ${year}`)}
     <p style="text-align:center;margin:-4px 0 10px;">Aktibong Kabataan: KK Member Incentive and Reward Program · January 1 – December 31, ${year}</p>
     <table style="border-collapse:collapse;width:100%;"><thead><tr>${th('No.', 'center')}${th('Name')}${th('Sitio')}${th('Points', 'right')}${th('KK Assembly', 'center')}${th('Classification')}${th('Signature')}</tr></thead>
     <tbody>${rows || `<tr><td colspan="7" style="${B}">No members.</td></tr>`}</tbody></table>

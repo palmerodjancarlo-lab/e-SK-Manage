@@ -2,7 +2,7 @@
 const express = require('express')
 const router  = express.Router()
 const { protect } = require('../middleware/authMiddleware')
-const authorize   = require('../middleware/authorize')
+const { can } = require('../middleware/authorize') // who may do what: config/permissions.js
 const { getRewards, createReward, updateReward, deleteReward } = require('../controllers/rewardController')
 
 const {
@@ -10,20 +10,18 @@ const {
 } = require('../controllers/redemptionController')
 
 // The reward catalog and reward pickups: SK Chairperson and SK Secretary only.
-// Points themselves are given through /points/award (the SK's award matrix).
-const SK_MANAGE = ['admin','sk_chairperson','sk_secretary']
 
 // Redemptions — named paths before /:id
-router.get('/redemptions/mine',        protect, authorize('kabataan'), myRedemptions)
-router.put('/redemptions/:id/cancel',  protect, authorize('kabataan'), cancelRedemption)
-router.get('/redemptions',             protect, authorize(...SK_MANAGE), listRedemptions)
-router.put('/redemptions/:id/claim',   protect, authorize(...SK_MANAGE), claimRedemption)
-router.put('/redemptions/:id/reject',  protect, authorize(...SK_MANAGE), rejectRedemption)
-router.post('/:id/redeem',             protect, authorize('kabataan'), requestRedemption)
+router.get('/redemptions/mine',        protect, can('rewards.redeem'), myRedemptions)
+router.put('/redemptions/:id/cancel',  protect, can('rewards.redeem'), cancelRedemption)
+router.get('/redemptions',             protect, can('rewards.manage'), listRedemptions)
+router.put('/redemptions/:id/claim',   protect, can('rewards.manage'), claimRedemption)
+router.put('/redemptions/:id/reject',  protect, can('rewards.manage'), rejectRedemption)
+router.post('/:id/redeem',             protect, can('rewards.redeem'), requestRedemption)
 
 router.get('/',      protect, getRewards)                       // everyone can view rewards
-router.post('/',     protect, authorize(...SK_MANAGE), createReward)
-router.put('/:id',   protect, authorize(...SK_MANAGE), updateReward)
-router.delete('/:id',protect, authorize(...SK_MANAGE), deleteReward)
+router.post('/',     protect, can('rewards.manage'), createReward)
+router.put('/:id',   protect, can('rewards.manage'), updateReward)
+router.delete('/:id',protect, can('rewards.manage'), deleteReward)
 
 module.exports = router

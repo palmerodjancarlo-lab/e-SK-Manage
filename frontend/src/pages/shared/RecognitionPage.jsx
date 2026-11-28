@@ -3,6 +3,7 @@
 // places them in a recognition level, and a KK Assembly attendance is required to qualify.
 // Officers see the standings, give points that need a written reason, and word the recognition.
 // They also keep the reward catalog members redeem points for, and hand out the rewards (pickups).
+import ListAwardCard from '../../components/rewards/ListAwardCard';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -13,15 +14,16 @@ import { PageHeader, Card, CardContent, Spinner, Button, Input, Select, EmptySta
 import { CriteriaTable, LevelsTable, LevelBadge, AssemblyRule } from '../../components/points/MatrixTables';
 import { useMatrix, printStandings, downloadStandings, standingText } from '../../lib/awards';
 import { cn } from '../../lib/utils';
+import AvatarItemsAdmin from '../../components/gamify/AvatarItemsAdmin';
 import RewardCatalogAdmin from '../../components/rewards/RewardCatalogAdmin';
 import RedemptionQueue from '../../components/rewards/RedemptionQueue';
 
 const TABS = [
-  { k: 'standings', label: 'Standings', icon: ListOrdered },
+  { k: 'standings', label: 'Leaderboard', icon: ListOrdered },
   { k: 'award', label: 'Give points', icon: Award },
-  { k: 'matrix', label: 'Point matrix', icon: BookOpen },
-  { k: 'rewards', label: 'Reward catalog', icon: Gift },
-  { k: 'pickups', label: 'Reward pickups', icon: Ticket },
+  { k: 'pickups', label: 'Redeem', icon: Ticket },
+  { k: 'rewards', label: 'Reward Catalog', icon: Gift },
+  { k: 'matrix', label: 'Point rules', icon: BookOpen },
 ];
 
 function Center() { return <div className="flex justify-center py-16" role="status"><Spinner className="h-7 w-7 text-primary" /><span className="sr-only">Loading…</span></div>; }
@@ -34,6 +36,8 @@ export default function RecognitionPage() {
   const year = Number(yearSel) || thisYear;
   const [params] = useSearchParams();
   const [tab, setTab] = useState(() => (TABS.some((t) => t.k === params.get('tab')) ? params.get('tab') : 'standings'));
+  // Give points: one member, or a registration list (a link from a list opens that one)
+  const [awardMode, setAwardMode] = useState(() => (params.get('list') ? 'list' : 'one'));
   const [q, setQ] = useState('');
   const [show, setShow] = useState('all');
 
@@ -55,22 +59,24 @@ export default function RecognitionPage() {
     else if (!printStandings(data)) toast.error('Allow pop-ups to print.');
   };
 
+  const levelsTotal = (sum.platinum ?? 0) + (sum.gold ?? 0) + (sum.silver ?? 0) + (sum.bronze ?? 0);
+  const num = (n) => Number(n || 0).toLocaleString('en-PH');
   return (
     <>
       <PageHeader title="Rewards & Points"
-        description="KK members earn points from the SK’s award matrix. The year’s total sets their recognition level."
         actions={tab === 'standings' ? (
           <>
+            <Button onClick={() => setTab('award')}><Award className="h-4 w-4" /> Give points</Button>
             <Button variant="outline" disabled={!all.length} onClick={() => exportList('xls')}><FileSpreadsheet className="h-4 w-4" /> Excel</Button>
             <Button variant="outline" disabled={!all.length} onClick={() => exportList('print')}><Printer className="h-4 w-4" /> Print / PDF</Button>
           </>
         ) : null} />
 
-      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StatCard label={`Qualified in ${year}`} value={sum.qualified ?? 0} icon={ShieldCheck} tone="success" hint={`of ${sum.members ?? 0} members`} />
-        <StatCard label="Platinum · Gold" value={`${sum.platinum ?? 0} · ${sum.gold ?? 0}`} icon={Medal} tone="primary" />
-        <StatCard label="Silver · Bronze" value={`${sum.silver ?? 0} · ${sum.bronze ?? 0}`} icon={Medal} tone="info" />
-        <StatCard label="Points but no assembly" value={sum.noAssembly ?? 0} icon={CalendarX} tone="warning" hint="Not qualified yet" />
+        <StatCard label="Award levels" value={num(levelsTotal)} icon={Medal} tone="primary"
+          hint={levelsTotal ? `Platinum ${sum.platinum ?? 0} · Gold ${sum.gold ?? 0} · Silver ${sum.silver ?? 0} · Bronze ${sum.bronze ?? 0}` : 'No one has reached a level yet'} />
+        <StatCard label="Missed the KK Assembly" value={sum.noAssembly ?? 0} icon={CalendarX} tone="warning" hint="Have points, but need one KK Assembly to get a level" />
       </div>
 
       <div className="mb-5 flex max-w-full gap-1 overflow-x-auto rounded-xl bg-surface2 p-1 [scrollbar-width:thin] [&>*]:shrink-0 [&>*]:whitespace-nowrap sm:inline-flex" role="tablist" aria-label="Rewards and points sections">
@@ -106,7 +112,7 @@ export default function RecognitionPage() {
             : all.length === 0 ? <EmptyState icon={Users} title="No KK members yet" description="Members appear here once they register." />
             : rows.length === 0 ? <EmptyState icon={Search} title="No member matches" description="Try another name or filter." />
             : (
-              <div tabIndex={0} role="region" aria-label="Standings table" className="overflow-x-auto rounded-xl border border-border bg-surface">
+              <div tabIndex={0} role="region" aria-label="Leaderboard" className="overflow-x-auto rounded-xl border border-border bg-surface">
                 <table className="w-full min-w-[640px] text-sm">
                   <thead>
                     <tr className="bg-surface2 text-left text-xs font-bold uppercase tracking-wide text-muted">
@@ -114,7 +120,7 @@ export default function RecognitionPage() {
                       <th scope="col" className="px-3 py-2">Member</th>
                       <th scope="col" className="px-3 py-2 text-right">Points</th>
                       <th scope="col" className="px-3 py-2">KK Assembly</th>
-                      <th scope="col" className="px-3 py-2">Classification</th>
+                      <th scope="col" className="px-3 py-2">Award level</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -133,7 +139,7 @@ export default function RecognitionPage() {
                         </td>
                         <td className="px-3 py-2.5" title={standingText(s)}>
                           <LevelBadge level={s.level} label={s.levelLabel} />
-                          {s.level && !s.qualified && <span className="mt-0.5 block text-xs text-warning">Not qualified — needs a KK Assembly</span>}
+                          {s.level && !s.qualified && <span className="mt-0.5 block text-xs text-warning">Not qualified: needs a KK Assembly</span>}
                         </td>
                       </tr>
                     ))}
@@ -145,18 +151,29 @@ export default function RecognitionPage() {
       )}
 
       {tab === 'award' && (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,26rem)_1fr]">
-          <AwardCard matrix={matrixQ.data} members={all.filter((s) => s.idVerified)} loading={standingsQ.isLoading || matrixQ.isLoading}
-            onDone={() => qc.invalidateQueries({ queryKey: ['standings'] })} />
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,32rem)_1fr]">
+          {/* One form: give points to one member, or to everyone on a registration list */}
+          <div className="space-y-3">
+            <div className="flex gap-1 rounded-xl bg-surface2 p-1" role="tablist" aria-label="Give points to">
+              {[['one', 'One member'], ['list', 'From a registration list']].map(([k, label]) => (
+                <button key={k} type="button" role="tab" aria-selected={awardMode === k} onClick={() => setAwardMode(k)}
+                  className={cn('min-h-[44px] flex-1 rounded-lg px-3 text-sm font-semibold transition-colors', awardMode === k ? 'bg-surface text-fg shadow-card' : 'text-muted hover:text-fg')}>{label}</button>
+              ))}
+            </div>
+            {awardMode === 'one'
+              ? <AwardCard matrix={matrixQ.data} members={all.filter((s) => s.idVerified)} loading={standingsQ.isLoading || matrixQ.isLoading}
+                  onDone={() => qc.invalidateQueries({ queryKey: ['standings'] })} />
+              : <ListAwardCard matrix={matrixQ.data} initialList={params.get('list') || ''} onDone={() => qc.invalidateQueries({ queryKey: ['standings'] })} />}
+          </div>
           <div className="space-y-3 text-sm text-muted">
             <p className="rounded-xl border border-border bg-surface px-4 py-3">
-              <span className="font-semibold text-fg">Attendance points are automatic.</span> A member earns them by scanning the event QR code or by being marked present in <span className="font-medium text-fg">Meetings &amp; Events → Attendance</span>.
+              <span className="font-semibold text-fg">Attendance points are automatic.</span> A member earns them by scanning the event QR code or by being marked present at the event.
             </p>
             <p className="rounded-xl border border-border bg-surface px-4 py-3">
-              <span className="font-semibold text-fg">Use this form for points that need your judgment</span> — volunteering, active participation, leadership — or for attendance taken on paper. The amount comes from the matrix; the reason you write is the record, and it is saved in the Audit Logs.
+              <span className="font-semibold text-fg">Use this for points that need your judgment</span>: volunteering, active participation, leadership, or attendance taken on paper. The amount comes from the point rules; the reason you write is the record, and it is kept in the Audit Logs.
             </p>
             <p className="rounded-xl border border-border bg-surface px-4 py-3">
-              <span className="font-semibold text-fg">No double counting.</span> Give points under a second criterion for the same activity only when that participation is documented separately.
+              <span className="font-semibold text-fg">No double counting.</span> Members on a registration list can’t get points from that list twice.
             </p>
           </div>
         </div>
@@ -166,7 +183,7 @@ export default function RecognitionPage() {
         matrixQ.isLoading ? <Center /> : <MatrixPanel matrix={matrixQ.data} onSaved={() => { qc.invalidateQueries({ queryKey: ['award-matrix'] }); qc.invalidateQueries({ queryKey: ['standings'] }); }} />
       )}
 
-      {tab === 'rewards' && <RewardCatalogAdmin />}
+      {tab === 'rewards' && <div className="space-y-6"><RewardCatalogAdmin /><AvatarItemsAdmin /></div>}
       {tab === 'pickups' && <RedemptionQueue />}
     </>
   );
@@ -196,11 +213,11 @@ function AwardCard({ matrix, members, loading, onDone }) {
         <form onSubmit={submit} className="mt-4 space-y-4">
           <Select label="KK member" value={userId} onChange={(e) => setUserId(e.target.value)}>
             <option value="">{loading ? 'Loading members…' : members.length ? 'Choose a member…' : 'No verified members yet'}</option>
-            {[...members].sort((a, b) => a.lastName.localeCompare(b.lastName)).map((u) => <option key={u._id} value={u._id}>{u.lastName}, {u.firstName}{u.purok ? ` — ${u.purok}` : ''}</option>)}
+            {[...members].sort((a, b) => a.lastName.localeCompare(b.lastName)).map((u) => <option key={u._id} value={u._id}>{u.lastName}, {u.firstName}{u.purok ? ` · ${u.purok}` : ''}</option>)}
           </Select>
           <Select label="Points for" value={criterion} onChange={(e) => setCriterion(e.target.value)}>
             <option value="">Choose a criterion…</option>
-            {(matrix?.criteria || []).map((c) => <option key={c.key} value={c.key}>{c.label} — {c.points} pts</option>)}
+            {(matrix?.criteria || []).map((c) => <option key={c.key} value={c.key}>{c.label} · {c.points} pts</option>)}
           </Select>
           {picked && <p className="-mt-2 text-xs text-muted">{picked.description}. Proof: {picked.verification.toLowerCase()}.</p>}
           <Input label="Reason (saved as the record)" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Led the registration team at the Linis Tawiran clean-up" />

@@ -5,7 +5,7 @@ import { cn } from '../../lib/utils';
 import { LEVEL_STYLE } from '../../lib/awards';
 
 export function LevelBadge({ level, label, className }) {
-  if (!level) return <span className={cn('inline-flex items-center rounded-md bg-surface2 px-2 py-0.5 text-xs font-semibold text-muted', className)}>{label || 'Non-Qualifying'}</span>;
+  if (!level) return <span className={cn('inline-flex items-center rounded-md bg-surface2 px-2 py-0.5 text-xs font-semibold text-muted', className)}>{label && label !== 'Non-Qualifying' ? label : 'No level yet'}</span>;
   return (
     <span className={cn('inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-bold', LEVEL_STYLE[level], className)}>
       <Medal aria-hidden="true" className="h-3.5 w-3.5" />{label}

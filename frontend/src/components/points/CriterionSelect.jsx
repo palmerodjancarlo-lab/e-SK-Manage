@@ -9,9 +9,9 @@ export default function CriterionSelect({ value, onChange, label = 'Counts as (p
   const picked = options.find((c) => c.key === value);
   return (
     <Select label={label} name={name} value={value} onChange={onChange}
-      hint={picked ? `Members who attend earn ${picked.points} points — set by the SK’s award matrix.` : undefined}>
+      hint={picked ? `Members who attend earn ${picked.points} points (set by the SK’s award matrix).` : undefined}>
       {isLoading && <option value={value}>Loading…</option>}
-      {options.map((c) => <option key={c.key} value={c.key}>{c.label} — {c.points} pts</option>)}
+      {options.map((c) => <option key={c.key} value={c.key}>{c.label} · {c.points} pts</option>)}
     </Select>
   );
 }
