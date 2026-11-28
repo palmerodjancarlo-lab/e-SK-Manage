@@ -20,8 +20,8 @@ const activitySchema = new mongoose.Schema({
   venue:      { type:String },
 
   // Budget
-  estimatedCost: { type:Number, default:0 },
-  actualCost:    { type:Number, default:0 },
+  estimatedCost: { type:Number, default:0, set: require('../utils/money').round },
+  actualCost:    { type:Number, default:0, set: require('../utils/money').round },
 
   // Points — from the SK's award matrix: a member who attended earns the criterion's
   // points once for the activity (config/awardMatrix.js). pointsPerDay is no longer used.
@@ -48,6 +48,8 @@ const activitySchema = new mongoose.Schema({
     uploadedBy: { type:mongoose.Schema.Types.ObjectId, ref:'User' },
     uploadedAt: { type:Date, default:Date.now },
   }],
+  // Supporting documents (audit F-14): utils/documentSchema.js
+  documents: [require('../utils/documentSchema').documentSchema],
   createdBy: { type:mongoose.Schema.Types.ObjectId, ref:'User', required:true },
   notes:     { type:String },
 }, { timestamps:true })
@@ -64,5 +66,9 @@ activitySchema.pre('save', function() {
 
 // Who created / last changed each record (stamped from the signed-in user)
 activitySchema.plugin(require('../utils/auditFields').auditFields)
+// Removed activities go to the Archive (restorable), not erased
+activitySchema.plugin(require('../utils/archivable').archivable)
+// Every status change is kept (who, when, why)
+activitySchema.plugin(require('../utils/statusHistory').statusHistory)
 
 module.exports = mongoose.model('Activity', activitySchema)

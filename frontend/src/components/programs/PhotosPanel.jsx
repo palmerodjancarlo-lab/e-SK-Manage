@@ -7,8 +7,8 @@ import { ImagePlus, Trash2, ImageOff } from 'lucide-react';
 import api from '../../lib/api';
 import { Button, Input } from '../ui';
 import { useConfirm } from '../../context/confirm-store';
+import { FILE_RULES, fileRuleText, fileProblem } from '../../lib/fileRules';
 
-const MAX = 10 * 1024 * 1024;
 
 export default function PhotosPanel({ program, canManage, onChanged }) {
   const confirm = useConfirm();
@@ -23,7 +23,7 @@ export default function PhotosPanel({ program, canManage, onChanged }) {
       const { data } = await api.post('/upload/ppa-photo', fd, { timeout: 90000 });
       return api.post(`/programs/program/${program._id}/photos`, { url: data.url, caption: caption.trim() });
     },
-    onSuccess: () => { toast.success('Photo added — kabataan can see it now.'); setCaption(''); onChanged(); },
+    onSuccess: () => { toast.success('Photo added. KK members can see it now.'); setCaption(''); onChanged(); },
     onError: (e) => toast.error(e.response?.data?.message || 'Could not upload the photo.'),
   });
   const delM = useMutation({
@@ -36,7 +36,8 @@ export default function PhotosPanel({ program, canManage, onChanged }) {
     const f = e.target.files?.[0];
     e.target.value = '';
     if (!f) return;
-    if (f.size > MAX) return toast.error('That photo is over 10 MB.');
+    const bad = fileProblem(f, FILE_RULES.photo);
+    if (bad) return toast.error(bad);
     addM.mutate(f);
   };
 
@@ -45,7 +46,8 @@ export default function PhotosPanel({ program, canManage, onChanged }) {
       <div className="grid gap-3 rounded-xl border border-border p-3 sm:grid-cols-[1fr_auto] sm:items-end">
         <Input label="Caption (optional)" value={caption} onChange={(e) => setCaption(e.target.value)} placeholder="e.g. Opening day at the covered court" />
         <Button onClick={() => fileRef.current?.click()} loading={addM.isPending}><ImagePlus className="h-4 w-4" /> Add photo</Button>
-        <input ref={fileRef} type="file" accept="image/*" className="sr-only" aria-label="Add a program photo" onChange={choose} />
+        <input ref={fileRef} type="file" accept={FILE_RULES.photo.accept} className="sr-only" aria-label="Add a program photo" onChange={choose} />
+        <p className="text-xs text-subtle sm:col-span-2">{fileRuleText(FILE_RULES.photo)}</p>
       </div>
 
       {photos.length === 0 ? (

@@ -4,12 +4,13 @@
 // Also carries the planning metadata used to generate the CBYDP / ABYIP forms.
 
 const mongoose = require('mongoose')
-const { STAGE_KEYS, LEGACY_STAGE, BENEFICIARY_GROUPS } = require('../config/budget')
+const { STAGE_KEYS, LEGACY_STAGE, BENEFICIARY_GROUPS, normalizeStage } = require('../config/budget')
 
 const programSchema = new mongoose.Schema({
   title:        { type:String, required:true, trim:true },
   description:  { type:String, trim:true },
   category:     { type:String, enum:['Youth Development','Health','Livelihood','Education','Environment','Sports','Peace and Order','Other'], default:'Other' },
+  categoryOther:{ type:String, default:'', trim:true, maxlength:60 }, // the SK's own wording when the category is Other
   // Stage: proposed → ongoing → implemented → liquidated (or cancelled). Older records may still
   // say planned/completed until the startup migration renames them (utils/migrations.js).
   status:       { type:String, enum:[...STAGE_KEYS, ...Object.keys(LEGACY_STAGE)], default:'proposed' },
@@ -20,17 +21,43 @@ const programSchema = new mongoose.Schema({
   municipality: { type:String },
   barangay:     { type:String },
   organizer:    { type:mongoose.Schema.Types.ObjectId, ref:'User', required:true },
+  // Every change to the appropriation, with who, when and why (the ISO evaluators: each budget
+  // allocation must be traceable). The first entry is the original appropriation.
+  budgetHistory: [{
+    at:     { type:Date, default:Date.now },
+    by:     { type:mongoose.Schema.Types.ObjectId, ref:'User' },
+    from:   { ps:Number, mooe:Number, co:Number, total:Number },
+    to:     { ps:Number, mooe:Number, co:Number, total:Number },
+    reason: { type:String, trim:true, maxlength:300 },
+    _id: false,
+  }],
+  // SK officials the Chairperson assigned to update / remove this PPA (the ISO evaluators).
+  // The stage, budget and publishing stay with the Chairperson.
+  assignedOfficers: [{ type:mongoose.Schema.Types.ObjectId, ref:'User' }],
+  // An officer's request to move the PPA to another stage, waiting for the Chairperson (the ISO
+  // evaluators: officials update the status, approved by the SK Chairman). One at a time.
+  cancelReason: { type:String, default:'', trim:true, maxlength:1000 }, // why it was cancelled (shown with the stage)
+  stageRequest: {
+    to:          { type:String, default:'' },
+    note:        { type:String, default:'', trim:true, maxlength:500 },
+    requestedBy: { type:mongoose.Schema.Types.ObjectId, ref:'User', default:null },
+    requestedAt: { type:Date, default:null },
+  },
+  // Who the PPA is for (the ISO evaluators): particular sitios and/or male or female members only,
+  // matched against what members gave at registration. Empty / 'all' = everyone.
+  sitios:    [{ type:String, trim:true }],
+  openToSex: { type:String, enum:['all','Male','Female'], default:'all' },
 
   // Fund sources — multiple sources allowed (barangay allocation, sponsors, donations)
   fundSources: [{
     source:      { type:String, required:true },
-    amount:      { type:Number, required:true, min:0 },
+    amount:      { type:Number, required:true, min:0, set: require('../utils/money').round },
     description: { type:String },
     receivedAt:  { type:Date, default:Date.now },
   }],
 
-  totalBudget:      { type:Number, default:0 },
-  totalProjectCost: { type:Number, default:0 },
+  totalBudget:      { type:Number, default:0, set: require('../utils/money').round },
+  totalProjectCost: { type:Number, default:0, set: require('../utils/money').round },
 
   // ── ABYIP / CBYDP planning fields ──────────────────────────────────────────
   fiscalYear:           { type:Number },           // ABYIP year this PPA belongs to
@@ -52,10 +79,13 @@ const programSchema = new mongoose.Schema({
 
   // ABYIP budget classification (MOOE / Personnel Services / Capital Outlay)
   budget: {
-    mooe:              { type:Number, default:0 },
-    personnelServices: { type:Number, default:0 },
-    capitalOutlay:     { type:Number, default:0 },
+    mooe:              { type:Number, default:0, set: require('../utils/money').round },
+    personnelServices: { type:Number, default:0, set: require('../utils/money').round },
+    capitalOutlay:     { type:Number, default:0, set: require('../utils/money').round },
   },
+  // Part of the mandatory and continuing training fund: together these may not exceed 15% of the
+  // SK fund (JMC No. 1 s. 2025 §4.3.4.2.4; audit F-12). Set by the Chairperson.
+  trainingFund: { type:Boolean, default:false },
   // ───────────────────────────────────────────────────────────────────────────
 
   photos: [{
@@ -83,13 +113,25 @@ const programSchema = new mongoose.Schema({
     postedAt: { type:Date, default:Date.now },
   }],
 
-  // Supporting files (proposal, resolution, attendance sheet…). Officers only.
-  documents: [{
-    name:       { type:String, required:true, trim:true },
-    url:        { type:String, required:true },
-    uploadedBy: { type:mongoose.Schema.Types.ObjectId, ref:'User' },
-    uploadedAt: { type:Date, default:Date.now },
+  // Physical progress (audit F-31, master prompt 6.5): optional milestones whose weights total 100.
+  // Progress counts only milestones the Chairperson verified; it is never computed from money.
+  milestones: [{
+    title:      { type:String, required:true, trim:true, maxlength:160 },
+    weight:     { type:Number, required:true, min:1, max:100 },
+    // reported done by an official, with evidence
+    doneAt:     { type:Date, default:null },
+    doneBy:     { type:mongoose.Schema.Types.ObjectId, ref:'User', default:null },
+    evidence:   { type:String, default:'', trim:true, maxlength:1000 },  // what shows it is done
+    evidenceUrl:{ type:String, default:'' },                             // a file from /upload/document
+    // checked by the Chairperson
+    verifiedAt: { type:Date, default:null },
+    verifiedBy: { type:mongoose.Schema.Types.ObjectId, ref:'User', default:null },
+    returnedReason: { type:String, default:'', trim:true, maxlength:500 }, // last time it was sent back
   }],
+
+  // Supporting files (proposal, resolution, attendance sheet…). Officers only.
+  // type, date, reference, visibility, verification and versions: utils/documentSchema.js (audit F-14)
+  documents: [require('../utils/documentSchema').documentSchema],
 }, { timestamps:true })
 
 // Virtual: remaining budget
@@ -108,5 +150,7 @@ programSchema.virtual('abyipTotal').get(function() {
 programSchema.plugin(require('../utils/auditFields').auditFields)
 // Removing moves it to the Archive (restorable); archived records are hidden from ordinary reads
 programSchema.plugin(require('../utils/archivable').archivable)
+// Every stage change is kept (who, when, why); the old words planned/completed are the same stages
+programSchema.plugin(require('../utils/statusHistory').statusHistory, { same: (a, b) => normalizeStage(a) === normalizeStage(b) })
 
 module.exports = mongoose.model('Program', programSchema)

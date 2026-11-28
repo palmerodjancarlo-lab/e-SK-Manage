@@ -58,7 +58,7 @@ function Row({ c, officers, onSave, onRemove }) {
       </div>
       <Select label="Head" value={c.head?._id || ''} onChange={(e) => onSave({ head: e.target.value || null })}>
         <option value="">Not yet assigned</option>
-        {officers.map((o) => <option key={o._id} value={o._id}>{o.firstName} {o.lastName} — {roleLabel(o.role)}</option>)}
+        {officers.map((o) => <option key={o._id} value={o._id}>{o.firstName} {o.lastName} · {roleLabel(o.role)}</option>)}
       </Select>
       <IconButton icon={Trash2} tone="danger" label={`Remove ${c.name}`} onClick={onRemove} />
     </li>

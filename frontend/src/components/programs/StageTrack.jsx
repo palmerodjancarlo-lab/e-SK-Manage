@@ -1,4 +1,4 @@
-// A program's stage as a 4-step track: Proposed → Ongoing → Implemented → Liquidated.
+// A program's stage as a 4-step track: Proposed → Ongoing → Completed → Liquidated.
 // Each step is labelled, so the stage never depends on colour alone.
 import { Check, XCircle } from 'lucide-react';
 import { STAGE_FLOW, stageOf, statusLabel } from '../../lib/programs';

@@ -13,13 +13,15 @@ const projectSchema = new mongoose.Schema({
   endDate:      { type:Date },
   adjustedEndDate: { type:Date },   // if timeline was extended
   coordinator:  { type:mongoose.Schema.Types.ObjectId, ref:'User' },
+  // Supporting documents (audit F-14): utils/documentSchema.js
+  documents: [require('../utils/documentSchema').documentSchema],
   createdBy:    { type:mongoose.Schema.Types.ObjectId, ref:'User', required:true },
 
   // Budget allocated to this project from the program
-  allocatedBudget: { type:Number, default:0 },
+  allocatedBudget: { type:Number, default:0, set: require('../utils/money').round },
 
   // Computed from activities
-  totalActivityCost: { type:Number, default:0 },
+  totalActivityCost: { type:Number, default:0, set: require('../utils/money').round },
 
 
   // Progress/proof photos — SK uploads pictures of the actual PPA
@@ -40,5 +42,9 @@ projectSchema.virtual('remainingBudget').get(function() {
 
 // Who created / last changed each record (stamped from the signed-in user)
 projectSchema.plugin(require('../utils/auditFields').auditFields)
+// Removed projects go to the Archive (restorable), not erased
+projectSchema.plugin(require('../utils/archivable').archivable)
+// Every status change is kept (who, when, why)
+projectSchema.plugin(require('../utils/statusHistory').statusHistory)
 
 module.exports = mongoose.model('Project', projectSchema)

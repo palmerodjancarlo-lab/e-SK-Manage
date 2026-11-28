@@ -2,59 +2,68 @@
 const express  = require('express')
 const router   = express.Router()
 const { protect } = require('../middleware/authMiddleware')
-const authorize   = require('../middleware/authorize')
+const { can } = require('../middleware/authorize') // who may do what: config/permissions.js
 const {
   getPrograms, getProgram, createProgram, updateProgram, deleteProgram,
   getProjects, createProject, updateProject, deleteProject,
   getActivities, createActivity, updateActivity, deleteActivity,
   recordAttendance, getAttendance,
   addPhoto, deletePhoto, getPublicPrograms,
-  addProgressUpdate, deleteProgressUpdate, addDocument, deleteDocument,
+  addProgressUpdate, reviewStageRequest, getStageSuggestions, deleteProgressUpdate, addDocument, deleteDocument,
+  saveMilestones, reportMilestone, verifyMilestone,
+  reviewDocument, replaceDocument,
 } = require('../controllers/programController')
 
-// Who can manage programs/projects/activities
-const MANAGE  = ['admin','sk_chairperson']
-const SK_ALL  = ['admin','sk_chairperson','sk_secretary','sk_treasurer','sk_kagawad']
-const ATTEND  = ['admin','sk_chairperson','sk_secretary','sk_treasurer','sk_kagawad']
 
 // ── Public PPA (no login) — used by the landing page AND kabataan.
 // MUST be declared before '/:id' so 'public' isn't matched as an :id.
 // Members only: it carries each program's approved spending (budget figures are not public)
 router.get('/public', protect, getPublicPrograms)
 
+// PPAs whose next stage is due — the Chairperson confirms each (before '/:id')
+router.get('/stage-suggestions', protect, can('ppa.manage'), getStageSuggestions)
+
 // ── Programs
-router.get('/',      protect, authorize(...SK_ALL), getPrograms)       // officers; kabataan use /public (no budgets)
-router.get('/:id',   protect, authorize(...SK_ALL), getProgram)
-router.post('/',     protect, authorize(...MANAGE), createProgram)
-router.put('/:id',   protect, authorize(...MANAGE), updateProgram)
-router.delete('/:id',protect, authorize(...MANAGE), deleteProgram)
+router.get('/',      protect, can('ppa.view'), getPrograms)       // officers; kabataan use /public (no budgets)
+router.get('/:id',   protect, can('ppa.view'), getProgram)
+router.post('/',     protect, can('ppa.manage'), createProgram)
+router.put('/:id',   protect, can('ppa.contribute'), updateProgram)   // Chairperson, or the Secretary (details only; checked in the controller)
+router.delete('/:id',protect, can('ppa.manage'), deleteProgram)   // Chairperson only (moves it to the Archive)
 
 // ── Progress updates + supporting documents: the Chairperson, or the head of the PPA's
 // committee (checked in the controller). Only the Chairperson changes a PPA's stage.
-router.post('/:id/updates',                protect, authorize(...SK_ALL), addProgressUpdate)
-router.delete('/:id/updates/:updateId',    protect, authorize(...SK_ALL), deleteProgressUpdate)
-router.post('/:id/documents',              protect, authorize(...SK_ALL), addDocument)
-router.delete('/:id/documents/:docId',     protect, authorize(...SK_ALL), deleteDocument)
+router.post('/:id/updates',                protect, can('ppa.contribute'), addProgressUpdate)
+// Physical progress: milestones (plan: Chairperson/Secretary; report: responsible official; verify: Chairperson)
+router.put('/:id/milestones',                 protect, can('ppa.contribute'), saveMilestones)
+router.post('/:id/milestones/:mid/done',      protect, can('ppa.contribute'), reportMilestone)
+router.put('/:id/milestones/:mid/verify',     protect, can('ppa.manage'), verifyMilestone)
+// Documents of a project or activity, and reviewing / replacing any document (audit F-14)
+router.post('/:type/:id/documents',                    protect, can('ppa.contribute'), addDocument)
+router.delete('/:type/:id/documents/:docId',           protect, can('ppa.contribute'), deleteDocument)
+router.put('/:type/:id/documents/:docId/verify',       protect, can('ppa.manage'),     reviewDocument)
+router.post('/:type/:id/documents/:docId/replace',     protect, can('ppa.contribute'), replaceDocument)
+router.put('/:id/stage-request',           protect, can('ppa.manage'), reviewStageRequest) // Chairperson approves an officer's stage change
+router.delete('/:id/updates/:updateId',    protect, can('ppa.contribute'), deleteProgressUpdate)
+router.post('/:id/documents',              protect, can('ppa.contribute'), addDocument)
+router.delete('/:id/documents/:docId',     protect, can('ppa.contribute'), deleteDocument)
 
 // ── Projects under a program
-router.get('/:programId/projects',   protect, authorize(...SK_ALL), getProjects)
-router.post('/:programId/projects',  protect, authorize(...MANAGE), createProject)
-router.put('/projects/:id',          protect, authorize(...MANAGE), updateProject)
-router.delete('/projects/:id',       protect, authorize(...MANAGE), deleteProject)
+router.get('/:programId/projects',   protect, can('ppa.view'), getProjects)
+router.post('/:programId/projects',  protect, can('ppa.manage'), createProject)
+router.put('/projects/:id',          protect, can('ppa.manage'), updateProject)
+router.delete('/projects/:id',       protect, can('ppa.manage'), deleteProject)
 
 // ── Activities under a project
-router.get('/projects/:projectId/activities',  protect, authorize(...SK_ALL), getActivities)
-router.post('/projects/:projectId/activities', protect, authorize(...MANAGE), createActivity)
-router.put('/activities/:id',                  protect, authorize(...MANAGE), updateActivity)
-router.delete('/activities/:id',               protect, authorize(...MANAGE), deleteActivity)
+router.get('/projects/:projectId/activities',  protect, can('ppa.view'), getActivities)
+router.post('/projects/:projectId/activities', protect, can('ppa.manage'), createActivity)
+router.put('/activities/:id',                  protect, can('ppa.manage'), updateActivity)
+router.delete('/activities/:id',               protect, can('ppa.manage'), deleteActivity)
 
 // ── Attendance (SK officials record attendance, not kabataan)
-router.get('/activities/:id/attendance',  protect, authorize(...ATTEND), getAttendance)
-router.post('/activities/:id/attendance', protect, authorize(...ATTEND), recordAttendance)
+router.get('/activities/:id/attendance',  protect, can('ppa.attendance'), getAttendance)
+router.post('/activities/:id/attendance', protect, can('ppa.attendance'), recordAttendance)
 
-// ── PPA Photos (Chairperson, Secretary can add — proof/progress) ──
-const PHOTO_ROLES = ['admin','sk_chairperson','sk_secretary','sk_treasurer','sk_kagawad']
-router.post('/:type/:id/photos',            protect, authorize(...PHOTO_ROLES), addPhoto)
-router.delete('/:type/:id/photos/:photoId', protect, authorize(...PHOTO_ROLES), deletePhoto)
+router.post('/:type/:id/photos',            protect, can('ppa.photos'), addPhoto)
+router.delete('/:type/:id/photos/:photoId', protect, can('ppa.photos'), deletePhoto)
 
 module.exports = router

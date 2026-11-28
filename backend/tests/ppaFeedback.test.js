@@ -17,6 +17,12 @@ jest.mock('../models/AuditLog')
 jest.mock('../models/Setting')
 jest.mock('../models/Meeting')
 jest.mock('../models/User')
+jest.mock('../models/Notification')
+const UserModel = require('../models/User')
+const Notification = require('../models/Notification')
+// The budget-fit check has its own tests (budget.test.js); here it passes unless a test says otherwise
+jest.mock('../utils/budgetLedger', () => ({ ...jest.requireActual('../utils/budgetLedger'), checkExpenseFits: jest.fn().mockResolvedValue(null) }))
+const { checkExpenseFits } = require('../utils/budgetLedger')
 
 const Expense  = require('../models/Expense')
 const Fund     = require('../models/Fund')
@@ -48,10 +54,14 @@ beforeEach(() => {
   Fund.aggregate = jest.fn().mockResolvedValue([{ _id: null, total: 100000 }])
   Expense.aggregate = jest.fn().mockResolvedValue([{ _id: null, total: 0 }])
   Expense.create = jest.fn().mockImplementation(async (d) => { const e = { _id: 'e1', ...d }; e.populate = jest.fn().mockResolvedValue(e); return e })
+  Expense.find = jest.fn(() => ({ select: () => ({ lean: async () => [] }), then: (ok, bad) => Promise.resolve([]).then(ok, bad) })) // none found (F-25 duplicate check, activity cost)
+  UserModel.exists = jest.fn().mockResolvedValue(null)                          // no Treasurer account unless a test adds one
+  UserModel.find = jest.fn(() => ({ select: () => ({ lean: async () => [{ _id: 't1' }] }) }))
+  Notification.insertMany = jest.fn().mockResolvedValue([])
 })
 
 describe('recording an expense against a PPA', () => {
-  const body = (ppa) => ({ title: 'Snacks', amount: 500, dateSpent: '2026-10-10', objectCode: '5-02-03-990', ...ppa })
+  const body = (ppa) => ({ title: 'Snacks', amount: 500, dateSpent: '2026-10-10', objectCode: '5-02-03-990', receiptPhoto: 'https://res.cloudinary.com/demo/receipt.jpg', ...ppa })
 
   test('picking an activity also saves its project and program', async () => {
     Activity.findById = jest.fn(() => selectable({ _id: ACT, project: PROJ, program: PROG }))
@@ -75,8 +85,18 @@ describe('recording an expense against a PPA', () => {
     expect(Expense.create).not.toHaveBeenCalled()
   })
 
-  test('the object of expenditure is required — it decides PS, MOOE or CO', async () => {
-    for (const objectCode of [undefined, 'not-an-account', { $ne: '' }]) {
+  test('an expense is not saved without its receipt', async () => {
+    for (const receiptPhoto of [undefined, '', 'not-a-link']) {
+      const res = makeRes()
+      await recordExpense(makeReq(chair, body({ receiptPhoto })), res)
+      expect(res._status).toBe(400)
+      expect(res._json.message).toMatch(/receipt/i)
+    }
+    expect(Expense.create).not.toHaveBeenCalled()
+  })
+
+  test('what was bought must be a real account — anything else is refused', async () => {
+    for (const objectCode of ['not-an-account', { $ne: '' }]) {
       const res = makeRes()
       await recordExpense(makeReq(chair, body({ objectCode })), res)
       expect(res._status).toBe(400)
@@ -84,16 +104,83 @@ describe('recording an expense against a PPA', () => {
     expect(Expense.create).not.toHaveBeenCalled()
   })
 
+  test('what was bought may be left blank when recording; the Chairperson sets it before approving', async () => {
+    const res = makeRes()
+    await recordExpense(makeReq(chair, body({ objectCode: '' })), res)
+    expect(Expense.create).toHaveBeenCalledWith(expect.objectContaining({ objectCode: '', budgetClass: '' }))
+  })
+
   test('an account without a code is chosen by its title (Capital Outlay)', async () => {
     const res = makeRes()
-    await recordExpense(makeReq(chair, body({ objectCode: '1-07-05-080' })), res)
+    await recordExpense(makeReq(chair, body({ objectCode: '1-07-05-080', amount: 65000 })), res)
     expect(Expense.create).toHaveBeenCalledWith(expect.objectContaining({ objectCode: '1-07-05-080', budgetClass: 'co' }))
+  })
+
+  test('Capital Outlay is only for items of ₱50,000 or more', async () => {
+    const res = makeRes()
+    await recordExpense(makeReq(chair, body({ objectCode: '1-07-05-080', amount: 12000 })), res)
+    expect(res._status).toBe(400)
+    expect(res._json.message).toMatch(/₱50,000\.00 or more/)
+    expect(Expense.create).not.toHaveBeenCalled()
+  })
+
+  test('an expense over what is left of its PPA is refused when recorded, not only at approval', async () => {
+    Program.findById = jest.fn(() => selectable({ _id: PROG }))
+    checkExpenseFits.mockResolvedValueOnce('This is ₱2,000.00 but “Tree Planting” has only ₱1,300.00 of Maintenance and Other Operating Expenses left.')
+    const res = makeRes()
+    await recordExpense(makeReq(chair, body({ program: PROG })), res)
+    expect(res._status).toBe(400)
+    expect(res._json.message).toMatch(/only ₱1,300\.00/)
+    expect(checkExpenseFits).toHaveBeenCalledWith(expect.objectContaining({ program: PROG, budgetClass: 'mooe' }))
+    expect(Expense.create).not.toHaveBeenCalled()
   })
 
   test('an expense not for a PPA can still be recorded (it must be charged before approval)', async () => {
     const res = makeRes()
     await recordExpense(makeReq(chair, body({})), res)
     expect(Expense.create).toHaveBeenCalledWith(expect.objectContaining({ program: null, project: null, activity: null }))
+  })
+})
+
+describe('the Chairperson’s own expenses', () => {
+  const body = (over) => ({ title: 'Snacks', amount: 500, dateSpent: '2026-10-10', objectCode: '5-02-03-990', receiptPhoto: 'https://res.cloudinary.com/demo/receipt.jpg', program: PROG, ...over })
+  const treas = { _id: 't1', firstName: 'Cora', lastName: 'Treas', role: 'sk_treasurer' }
+  beforeEach(() => { Program.findById = jest.fn(() => selectable({ _id: PROG })) })
+
+  test('wait for the SK Treasurer, who is told (Phase 5, audit F-10: no one approves their own)', async () => {
+    UserModel.exists = jest.fn().mockResolvedValue({ _id: 't1' })
+    const res = makeRes()
+    await recordExpense(makeReq(chair, body()), res)
+    expect(Expense.create).toHaveBeenCalledWith(expect.objectContaining({ status: 'pending' }))
+    expect(res._json).toMatchObject({ approved: false, message: 'Expense recorded. Waiting for the SK Treasurer to approve it.' })
+    expect(Notification.insertMany.mock.calls[0][0][0]).toMatchObject({ user: 't1', type: 'MONEY_TO_CHECK' })
+  })
+
+  test('with no Treasurer account they are approved on saving when every check passes, and it says why', async () => {
+    const res = makeRes()
+    await recordExpense(makeReq(chair, body()), res)
+    expect(Expense.create).toHaveBeenCalledWith(expect.objectContaining({ status: 'approved', approvedBy: 'c1' }))
+    expect(Expense.create.mock.calls[0][0].statusHistory[1].detail).toMatch(/no active Treasurer account/)
+    expect(res._json).toMatchObject({ approved: true })
+    expect(AuditLog.create).toHaveBeenCalledWith(expect.objectContaining({ action: 'APPROVE_EXPENSE' }))
+  })
+
+  test('wait for approval when a check is not met yet (e.g. what was bought is blank), with the reason', async () => {
+    Program.findById = jest.fn(() => ({ select: () => ({ lean: () => Promise.resolve({ _id: PROG, title: 'Liga', status: 'ongoing' }) }) }))
+    checkExpenseFits.mockResolvedValueOnce('Choose what was bought before approving (Charge to program → What was bought).')
+    const res = makeRes()
+    await recordExpense(makeReq(chair, body({ objectCode: '' })), res)
+    expect(Expense.create).toHaveBeenCalledWith(expect.objectContaining({ status: 'pending' }))
+    expect(res._json.approved).toBe(false)
+    expect(res._json.message).toMatch(/not approved yet: Choose what was bought/)
+  })
+
+  test('the Treasurer’s expenses always wait for the Chairperson', async () => {
+    const res = makeRes()
+    await recordExpense(makeReq(treas, body()), res)
+    expect(Expense.create).toHaveBeenCalledWith(expect.objectContaining({ status: 'pending' }))
+    expect(Expense.create.mock.calls[0][0].approvedBy).toBeUndefined()
+    expect(res._json.approved).toBe(false)
   })
 })
 
@@ -113,6 +200,28 @@ describe('linking an existing expense to a PPA', () => {
     expect(e.save).toHaveBeenCalled()
     expect(AuditLog.create).toHaveBeenCalledWith(expect.objectContaining({ action: 'LINK_EXPENSE_PPA', details: expect.stringContaining('Educational Assistance') }))
     expect(res._json.message).toMatch(/Charged to Educational Assistance/)
+  })
+
+  test('an approved expense keeps its charge: moving it to another program is refused (audit F-09)', async () => {
+    const OTHER = '64b0000000000000000000a2'
+    const e = expenseDoc({ status: 'approved', program: { _id: PROG, title: 'Liga' }, objectCode: '5-02-03-990', budgetClass: 'mooe' })
+    Expense.findById = jest.fn(() => ({ populate: jest.fn().mockResolvedValue(e) }))
+    Program.findById = jest.fn(() => selectable({ _id: OTHER }))
+    const res = makeRes()
+    await linkExpensePpa(makeReq(chair, { program: OTHER, objectCode: '5-02-03-990' }, { id: 'e1' }), res)
+    expect(res._status).toBe(409)
+    expect(e.save).not.toHaveBeenCalled()
+  })
+
+  test('an approved expense with no program yet (approved before programs were required) is charged once', async () => {
+    const e = expenseDoc({ status: 'approved', program: null, objectCode: '', budgetClass: '' })
+    Expense.findById = jest.fn(() => ({ populate: jest.fn().mockResolvedValue(e) }))
+    Program.findById = jest.fn(() => selectable({ _id: PROG }))
+    const res = makeRes()
+    await linkExpensePpa(makeReq(chair, { program: PROG, objectCode: '5-02-03-990' }, { id: 'e1' }), res)
+    expect(res._status).toBeUndefined()
+    expect(e.save).toHaveBeenCalled()
+    expect(e.statusHistory.map((h) => h.action)).toEqual(['charged'])
   })
 
   test('a voided expense cannot be linked', async () => {
@@ -154,12 +263,30 @@ describe('event feedback', () => {
 })
 
 describe('role rules', () => {
-  test('Point awards and member standings are limited to the Chairperson and Secretary', () => {
+  test('Rewards & Points belong to the Chairperson, Secretary and SK Members — never the Treasurer', () => {
     const fs = require('fs')
-    for (const file of ['routes/pointsRoutes.js']) {
+    const { PERMISSIONS } = require('../config/permissions')
+    const officialKeys = new Set()
+    for (const file of ['routes/pointsRoutes.js', 'routes/rewardRoutes.js', 'routes/gamificationRoutes.js']) {
       const src = fs.readFileSync(require.resolve(`../${file}`), 'utf8')
-      expect(src).toMatch(/\['admin','sk_chairperson','sk_secretary'\]/)
-      expect(src).not.toMatch(/sk_treasurer|sk_kagawad/)
+      for (const [, key] of src.matchAll(/can\('([a-z_.]+)'\)/g)) if (!PERMISSIONS[key].includes('kabataan')) officialKeys.add(key)
+    }
+    expect([...officialKeys].sort()).toEqual(['points.award', 'rewards.manage'])
+    for (const key of officialKeys) {
+      expect(PERMISSIONS[key]).toEqual(expect.arrayContaining(['sk_chairperson', 'sk_secretary', 'sk_kagawad']))
+      expect(PERMISSIONS[key]).not.toContain('sk_treasurer')
+    }
+  })
+
+  test('events are run by the Chairperson, Secretary and SK Members; attendance is kept by the Secretary and Chairperson', () => {
+    const src = require('fs').readFileSync(require.resolve('../routes/meetingRoutes.js'), 'utf8')
+    const { PERMISSIONS } = require('../config/permissions')
+    expect([...PERMISSIONS['events.manage']].sort()).toEqual(['admin', 'sk_chairperson', 'sk_kagawad', 'sk_secretary'])
+    expect([...PERMISSIONS['attendance.manage']].sort()).toEqual(['admin', 'sk_chairperson', 'sk_secretary'])
+    for (const [, key] of src.matchAll(/can\('([a-z_.]+)'\)/g)) expect(PERMISSIONS[key]).not.toContain('sk_treasurer')
+    for (const route of ['mark-present', 'mark-present-many', 'attendance-sheet', 'attendance-summary']) {
+      const line = src.split('\n').find((l) => l.includes(`/${route}'`))
+      expect(line).toContain("can('attendance.manage')")
     }
   })
 })

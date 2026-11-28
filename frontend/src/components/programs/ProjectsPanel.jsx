@@ -4,11 +4,12 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { Plus, Pencil, Trash2, CalendarRange, MapPin, Star, ClipboardCheck, ChevronDown, Wallet, FolderOpen, FileSpreadsheet, Printer } from 'lucide-react';
+import { Plus, Pencil, Trash2, CalendarRange, MapPin, Star, ClipboardCheck, ChevronDown, Wallet, FolderOpen, FileSpreadsheet, Printer, Paperclip } from 'lucide-react';
 import api from '../../lib/api';
+import DocumentsPanel from './DocumentsPanel';
 import CriterionSelect from '../points/CriterionSelect';
 import { peso, cn, localDateInput } from '../../lib/utils';
-import { STATUS_DOT, statusLabel, PROGRAM_STATUSES } from '../../lib/programs';
+import { STATUS_DOT, statusLabel, statusChoices, isBackStatus, PROGRAM_STATUSES } from '../../lib/programs';
 import { Button, Input, Textarea, Select, Modal, IconButton, Spinner, Avatar } from '../ui';
 import { downloadActivityAttendanceXlsx, printActivityAttendance } from '../../lib/attendance';
 
@@ -17,7 +18,7 @@ const fmt = (d) => (d ? new Date(d).toLocaleDateString('en-PH', { month: 'short'
 const range = (a, b) => (a ? `${fmt(a)}${b ? ` – ${fmt(b)}` : ''}` : 'Dates not set');
 const errMsg = (e, fallback) => e.response?.data?.message || fallback;
 
-function Status({ status }) {
+export function Status({ status }) {
   return (
     <span className="inline-flex items-center gap-1.5 rounded-md border border-border px-2 py-0.5 text-xs font-semibold text-fg">
       <span aria-hidden="true" className={cn('h-2 w-2 rounded-full', STATUS_DOT[status] || 'bg-subtle')} />{statusLabel(status)}
@@ -25,7 +26,7 @@ function Status({ status }) {
   );
 }
 
-export default function ProjectsPanel({ program, canManage, onChanged }) {
+export default function ProjectsPanel({ program, canManage, canContribute = canManage, userId, onChanged }) {
   const qc = useQueryClient();
   const key = ['program-projects', program._id];
   const { data: projects = [], isLoading } = useQuery({
@@ -36,6 +37,7 @@ export default function ProjectsPanel({ program, canManage, onChanged }) {
   const [actForm, setActForm] = useState(null);    // { project, data }
   const [attendFor, setAttendFor] = useState(null); // activity
   const [confirm, setConfirm] = useState(null);    // { label, url }
+  const [filesFor, setFilesFor] = useState(null);  // { type: 'project'|'activity', owner }
   const refresh = () => { qc.invalidateQueries({ queryKey: key }); qc.invalidateQueries({ queryKey: ['project-activities'] }); onChanged?.(); };
 
   const delM = useMutation({
@@ -63,25 +65,30 @@ export default function ProjectsPanel({ program, canManage, onChanged }) {
       {projects.map((p) => (
         <ProjectCard key={p._id} project={p} canManage={canManage}
           onEdit={() => setProjForm({ data: p })}
-          onDelete={() => setConfirm({ label: `Delete project “${p.title}” and its activities?`, url: `/programs/projects/${p._id}` })}
+          onDelete={() => setConfirm({ label: `Move project “${p.title}” and its activities to the Archive? The Chairperson can restore them from the Archive.`, url: `/programs/projects/${p._id}` })}
           onAddActivity={() => setActForm({ project: p, data: {} })}
           onEditActivity={(a) => setActForm({ project: p, data: a })}
-          onDeleteActivity={(a) => setConfirm({ label: `Delete activity “${a.title}”? Points already earned stay with the members.`, url: `/programs/activities/${a._id}` })}
-          onAttendance={setAttendFor} />
+          onDeleteActivity={(a) => setConfirm({ label: `Move activity “${a.title}” to the Archive? Points already earned stay with the members, and it can be restored from the Archive.`, url: `/programs/activities/${a._id}` })}
+          onAttendance={setAttendFor} onFiles={(type, owner) => setFilesFor({ type, owner })} />
       ))}
 
       {projForm && <ProjectForm program={program} projects={projects} data={projForm.data} onClose={() => setProjForm(null)} onDone={() => { setProjForm(null); refresh(); }} />}
       {actForm && <ActivityForm project={actForm.project} data={actForm.data} onClose={() => setActForm(null)} onDone={() => { setActForm(null); refresh(); }} />}
+      {filesFor && (
+        <Modal open onClose={() => setFilesFor(null)} size="lg" title={`Files: ${filesFor.owner.title}`} footer={<Button variant="outline" onClick={() => setFilesFor(null)}>Close</Button>}>
+          <DocumentsPanel type={filesFor.type} owner={filesFor.owner} canContribute={canContribute} canReview={canManage} userId={userId} onChanged={refresh} />
+        </Modal>
+      )}
       {attendFor && <AttendanceModal activity={attendFor} onClose={() => setAttendFor(null)} onDone={refresh} />}
-      <Modal open={!!confirm} onClose={() => setConfirm(null)} title="Are you sure?"
-        footer={<><Button variant="outline" onClick={() => setConfirm(null)}>Cancel</Button><Button variant="danger" loading={delM.isPending} onClick={() => delM.mutate(confirm.url)}>Delete</Button></>}>
+      <Modal open={!!confirm} onClose={() => setConfirm(null)} title="Move to the Archive?"
+        footer={<><Button variant="outline" onClick={() => setConfirm(null)}>Cancel</Button><Button variant="danger" loading={delM.isPending} onClick={() => delM.mutate(confirm.url)}>Move to Archive</Button></>}>
         <p className="text-sm text-muted">{confirm?.label}</p>
       </Modal>
     </div>
   );
 }
 
-function ProjectCard({ project: p, canManage, onEdit, onDelete, onAddActivity, onEditActivity, onDeleteActivity, onAttendance }) {
+function ProjectCard({ project: p, canManage, onEdit, onDelete, onAddActivity, onEditActivity, onDeleteActivity, onAttendance, onFiles }) {
   const [open, setOpen] = useState(true);
   const { data: activities = [], isLoading } = useQuery({
     queryKey: ['project-activities', p._id],
@@ -113,12 +120,13 @@ function ProjectCard({ project: p, canManage, onEdit, onDelete, onAddActivity, o
           )}
           {p.description && <p className="mt-1.5 text-sm text-muted">{p.description}</p>}
         </div>
-        {canManage && (
-          <div className="flex shrink-0 gap-1">
+        <div className="flex shrink-0 gap-1">
+          <Button size="sm" variant="ghost" onClick={() => onFiles('project', p)} aria-label={`Files of ${p.title}`}><Paperclip className="h-4 w-4" /> Files{(p.documents || []).length > 0 && ` ${(p.documents || []).filter((d) => d.status !== 'superseded').length}`}</Button>
+        {canManage && (<>
             <IconButton icon={Pencil} label={`Edit project ${p.title}`} onClick={onEdit} />
             <IconButton icon={Trash2} tone="danger" label={`Delete project ${p.title}`} onClick={onDelete} />
-          </div>
-        )}
+        </>)}
+        </div>
       </div>
 
       {open && (
@@ -141,6 +149,7 @@ function ProjectCard({ project: p, canManage, onEdit, onDelete, onAddActivity, o
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
                       <Button size="sm" variant="outline" onClick={() => onAttendance(a)}><ClipboardCheck className="h-4 w-4" /> Attendance</Button>
+                      <IconButton icon={Paperclip} label={`Files of ${a.title}`} onClick={() => onFiles('activity', a)} />
                       {canManage && <IconButton icon={Pencil} label={`Edit activity ${a.title}`} onClick={() => onEditActivity(a)} />}
                       {canManage && <IconButton icon={Trash2} tone="danger" label={`Delete activity ${a.title}`} onClick={() => onDeleteActivity(a)} />}
                     </div>
@@ -155,7 +164,7 @@ function ProjectCard({ project: p, canManage, onEdit, onDelete, onAddActivity, o
   );
 }
 
-function ProjectForm({ program, projects = [], data: d, onClose, onDone }) {
+export function ProjectForm({ program, projects = [], data: d, onClose, onDone }) {
   const isEdit = !!d._id;
   // What is left of the program's appropriation for this project
   const appropriation = Number(program.totalBudget) || 0;
@@ -166,6 +175,8 @@ function ProjectForm({ program, projects = [], data: d, onClose, onDone }) {
     startDate: d.startDate ? localDateInput(d.startDate) : '', endDate: d.endDate ? localDateInput(d.endDate) : '',
     allocatedBudget: d.allocatedBudget ?? '', notes: d.notes || '',
   });
+  const [fix, setFix] = useState({ on: false, reason: '' }); // the Chairperson correcting a status set by mistake
+  const back = isEdit && isBackStatus(d.status, form.status);
   const on = (e) => setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
   const m = useMutation({
     mutationFn: (p) => (isEdit ? api.put(`/programs/projects/${d._id}`, p) : api.post(`/programs/${program._id}/projects`, p)),
@@ -176,7 +187,8 @@ function ProjectForm({ program, projects = [], data: d, onClose, onDone }) {
     e.preventDefault();
     if (!form.title.trim()) return toast.error('Give the project a name.');
     if (form.startDate && form.endDate && form.endDate < form.startDate) return toast.error('The end date is before the start date.');
-    m.mutate({ ...form, title: form.title.trim(), allocatedBudget: Number(form.allocatedBudget) || 0 });
+    if (back && fix.reason.trim().length < 10) return toast.error('Write why the status is being corrected (at least 10 characters).');
+    m.mutate({ ...form, title: form.title.trim(), allocatedBudget: Number(form.allocatedBudget) || 0, ...(back ? { correction: true, statusReason: fix.reason.trim() } : {}) });
   };
   return (
     <Modal open onClose={onClose} title={isEdit ? 'Edit project' : 'Add a project'} description={program.title} size="lg"
@@ -185,10 +197,11 @@ function ProjectForm({ program, projects = [], data: d, onClose, onDone }) {
         <Input label="Project name" name="title" value={form.title} onChange={on} placeholder="e.g. Inter-sitio Basketball League" />
         <Textarea label="Description" name="description" rows={2} value={form.description} onChange={on} />
         <div className="grid gap-4 sm:grid-cols-3">
-          <Select label="Status" name="status" value={form.status} onChange={on}>{PROGRAM_STATUSES.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}</Select>
+          <Select label="Status" name="status" value={form.status} onChange={on} hint={isEdit && !fix.on ? 'Can’t be moved back once changed.' : undefined}>{(fix.on ? PROGRAM_STATUSES : statusChoices(d.status)).map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}</Select>
           <Input label="Start date" name="startDate" type="date" value={form.startDate} onChange={on} />
           <Input label="End date" name="endDate" type="date" value={form.endDate} onChange={on} />
         </div>
+        {isEdit && <CorrectStatus fix={fix} setFix={(v) => { setFix(v); if (!v.on) setForm((f) => ({ ...f, status: d.status })); }} back={back} />}
         <Input label="Allocated budget (₱)" name="allocatedBudget" type="number" min="0" step="0.01" value={form.allocatedBudget} onChange={on}
           error={Number(form.allocatedBudget) > left ? `Only ${peso(left)} of the program’s ${peso(appropriation)} is left to allocate.` : undefined}
           hint={`${peso(left)} of the program’s ${peso(appropriation)} appropriation is left to allocate. Its activities’ estimated costs must fit inside this.`} />
@@ -198,7 +211,7 @@ function ProjectForm({ program, projects = [], data: d, onClose, onDone }) {
   );
 }
 
-function ActivityForm({ project, data: d, onClose, onDone }) {
+export function ActivityForm({ project, data: d, onClose, onDone }) {
   const isEdit = !!d._id;
   const qc = useQueryClient();
   // What is left of the project's allocated budget for this activity
@@ -210,6 +223,8 @@ function ActivityForm({ project, data: d, onClose, onDone }) {
     startDate: d.startDate ? localDateInput(d.startDate) : '', endDate: d.endDate ? localDateInput(d.endDate) : '',
     venue: d.venue || '', estimatedCost: d.estimatedCost ?? '', criterion: d.criterion || 'sk_program',
   });
+  const [fix, setFix] = useState({ on: false, reason: '' });
+  const back = isEdit && isBackStatus(d.status, form.status);
   const on = (e) => setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
   const m = useMutation({
     mutationFn: (p) => (isEdit ? api.put(`/programs/activities/${d._id}`, p) : api.post(`/programs/projects/${project._id}/activities`, p)),
@@ -220,7 +235,8 @@ function ActivityForm({ project, data: d, onClose, onDone }) {
     e.preventDefault();
     if (!form.title.trim() || !form.startDate || !form.endDate) return toast.error('Name, start date and end date are required.');
     if (form.endDate < form.startDate) return toast.error('The end date is before the start date.');
-    m.mutate({ ...form, title: form.title.trim(), estimatedCost: Number(form.estimatedCost) || 0 });
+    if (back && fix.reason.trim().length < 10) return toast.error('Write why the status is being corrected (at least 10 characters).');
+    m.mutate({ ...form, title: form.title.trim(), estimatedCost: Number(form.estimatedCost) || 0, ...(back ? { correction: true, statusReason: fix.reason.trim() } : {}) });
   };
   return (
     <Modal open onClose={onClose} title={isEdit ? 'Edit activity' : 'Add an activity'} description={project.title} size="lg"
@@ -229,8 +245,9 @@ function ActivityForm({ project, data: d, onClose, onDone }) {
         <Input label="Activity name" name="title" value={form.title} onChange={on} placeholder="e.g. Elimination games" />
         <div className="grid gap-4 sm:grid-cols-2">
           <Select label="Type" name="type" value={form.type} onChange={on}>{ACTIVITY_TYPES.map((t) => <option key={t}>{t}</option>)}</Select>
-          {isEdit && <Select label="Status" name="status" value={form.status} onChange={on}>{PROGRAM_STATUSES.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}</Select>}
+          {isEdit && <Select label="Status" name="status" value={form.status} onChange={on} hint={fix.on ? undefined : 'Can’t be moved back once changed.'}>{(fix.on ? PROGRAM_STATUSES : statusChoices(d.status)).map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}</Select>}
         </div>
+        {isEdit && <CorrectStatus fix={fix} setFix={(v) => { setFix(v); if (!v.on) setForm((f) => ({ ...f, status: d.status })); }} back={back} />}
         <div className="grid gap-4 sm:grid-cols-2">
           <Input label="Start date" name="startDate" type="date" value={form.startDate} onChange={on} />
           <Input label="End date" name="endDate" type="date" value={form.endDate} onChange={on} />
@@ -248,7 +265,7 @@ function ActivityForm({ project, data: d, onClose, onDone }) {
   );
 }
 
-function AttendanceModal({ activity, onClose, onDone }) {
+export function AttendanceModal({ activity, onClose, onDone }) {
   const qc = useQueryClient();
   const [userId, setUserId] = useState('');
   const [days, setDays] = useState('');
@@ -269,7 +286,7 @@ function AttendanceModal({ activity, onClose, onDone }) {
     mutationFn: () => api.post(`/programs/activities/${activity._id}/attendance`, { userId, daysAttended: Number(days) }),
     onSuccess: (r) => {
       const bonus = r.data.bonusApplied?.length ? ` (with ${r.data.bonusApplied.join(', ')} bonus)` : '';
-      toast.success(`${r.data.message} ${r.data.pointsEarned} pts${bonus}${r.data.pointsHeld ? ' — held until their residency is verified' : ''}.`);
+      toast.success(`${r.data.message} ${r.data.pointsEarned} pts${bonus}${r.data.pointsHeld ? '; held until their residency is verified' : ''}.`);
       setUserId(''); setDays('');
       qc.invalidateQueries({ queryKey: ['activity-attendance', activity._id] });
       onDone?.();
@@ -309,7 +326,7 @@ function AttendanceModal({ activity, onClose, onDone }) {
           onSubmit={(e) => { e.preventDefault(); if (userId && Number(days) > 0 && !m.isPending) m.mutate(); }}>
           <Select label="Member" value={userId} onChange={(e) => pick(e.target.value)}>
             <option value="">{membersQ.isLoading ? 'Loading members…' : 'Choose a member…'}</option>
-            {eligible.map((u) => <option key={u._id} value={u._id}>{u.lastName}, {u.firstName}{u.purok ? ` — ${u.purok}` : ''}{u.idVerified ? '' : ' (not yet verified)'}</option>)}
+            {eligible.map((u) => <option key={u._id} value={u._id}>{u.lastName}, {u.firstName}{u.purok ? ` · ${u.purok}` : ''}{u.idVerified ? '' : ' (not yet verified)'}</option>)}
           </Select>
           <Input label="Days attended" type="number" min="1" max={totalDays} value={days} onChange={(e) => setDays(e.target.value)} />
           <Button type="submit" loading={m.isPending} disabled={!userId || !(Number(days) > 0) || Number(days) > totalDays}>Record</Button>
@@ -335,5 +352,22 @@ function AttendanceModal({ activity, onClose, onDone }) {
         )}
       </div>
     </Modal>
+  );
+}
+
+// The SK Chairperson correcting a status set by mistake: tick, pick the earlier status, give the reason.
+// Kept in the status history as a correction and in the Audit Logs (the server checks the same).
+function CorrectStatus({ fix, setFix, back }) {
+  return (
+    <div className="rounded-xl border border-border bg-surface2/50 p-3">
+      <label className="flex cursor-pointer items-start gap-2.5 text-sm">
+        <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[rgb(var(--primary))]" checked={fix.on} onChange={(e) => setFix({ ...fix, on: e.target.checked })} />
+        <span><span className="font-semibold text-fg">Correct a mistake</span><span className="block text-xs text-muted">Lets you move the status back to an earlier one. A reason is required and is kept in the record.</span></span>
+      </label>
+      {fix.on && (
+        <Textarea className="mt-3" label={back ? 'Why it is being corrected (required)' : 'Why it is being corrected'} rows={2} value={fix.reason} onChange={(e) => setFix({ ...fix, reason: e.target.value })}
+          placeholder="e.g. Marked Completed by mistake; the second clean-up is still to be held." hint="At least 10 characters." />
+      )}
+    </div>
   );
 }
