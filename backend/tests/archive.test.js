@@ -2,7 +2,7 @@
 // File:    archive.test.js
 // Test:    Removing a record moves it to the Archive. Archived records are hidden from ordinary
 //          reads, can be restored by whoever could remove them, and only the SK Chairperson can
-//          delete them permanently (money needs a reason, and the audit log keeps a copy).
+//          delete them permanently; money records are never deleted (they keep their history).
 // ============================================================
 require('./setup')
 const mongoose = require('mongoose')
@@ -97,23 +97,35 @@ describe('who can do what', () => {
 })
 
 describe('money records', () => {
-  test('deleting a voided fund for good needs a reason', async () => {
-    const res = makeRes()
-    await purgeArchived(req(head, { type: 'funds', id: ID }, { reason: '' }), res)
-    expect(res._status).toBe(400)
+  test('money records are never deleted permanently, even by the Chairperson with a reason (audit F-02)', async () => {
+    for (const type of ['funds', 'expenses']) {
+      const res = makeRes()
+      await purgeArchived(req(head, { type, id: ID }, { reason: 'Duplicate entry' }), res)
+      expect(res._status).toBe(400)
+      expect(res._json.message).toMatch(/never deleted/)
+    }
+    expect(Fund.findOne).not.toHaveBeenCalled()
+    expect(Expense.findOne).not.toHaveBeenCalled()
+    expect(AuditLog.create).not.toHaveBeenCalled()
   })
 
-  test('a deleted fund leaves a full copy in the audit log', async () => {
-    const doc = { source: 'SK Fund', amount: 100, deleteOne: jest.fn().mockResolvedValue({}), toObject: () => ({ _id: ID, source: 'SK Fund', amount: 100 }) }
-    Fund.findOne = jest.fn().mockResolvedValue(doc)
+  test('the money archive offers no permanent delete', async () => {
+    Fund.find = jest.fn(() => ({ sort: () => ({ limit: () => ({ populate: () => Promise.resolve([]) }) }) }))
     const res = makeRes()
-    await purgeArchived(req(head, { type: 'funds', id: ID }, { reason: 'Duplicate entry' }), res)
-    expect(Fund.findOne).toHaveBeenCalledWith({ _id: ID, isVoided: true }) // only voided funds can go
-    expect(doc.deleteOne).toHaveBeenCalled()
-    const log = AuditLog.create.mock.calls[0][0]
-    expect(log.action).toBe('PURGE_FUND')
-    expect(log.details).toMatch(/Duplicate entry/)
-    expect(log.details).toMatch(/"amount":100/)
+    await listArchived(req(head, { type: 'funds' }), res)
+    expect(res._json).toMatchObject({ money: true, canPurge: false })
+  })
+
+  test('restoring keeps the void in the record history and adds the restore (audit F-03)', async () => {
+    const voided = { action: 'voided', by: head._id, at: new Date(), reason: 'Wrong amount', detail: '' }
+    const doc = { title: 'Snacks', amount: 500, isVoided: true, status: 'voided', approvedBy: head._id, approvedAt: new Date(), rejectedBy: null,
+      statusHistory: [{ action: 'recorded' }, { action: 'approved' }, voided], save: jest.fn().mockResolvedValue({}) }
+    Expense.findOne = jest.fn().mockResolvedValue(doc)
+    const res = makeRes()
+    await restoreArchived(req(head, { type: 'expenses', id: ID }), res)
+    expect(doc.statusHistory.map((h) => h.action)).toEqual(['recorded', 'approved', 'voided', 'restored'])
+    expect(doc.statusHistory[2].reason).toBe('Wrong amount')
+    expect(String(doc.statusHistory[3].by)).toBe(head._id)
   })
 
   test('a restored approved expense goes back to Pending so it is checked again', async () => {

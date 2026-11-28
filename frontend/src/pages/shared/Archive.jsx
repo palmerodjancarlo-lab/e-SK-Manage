@@ -1,13 +1,13 @@
 // src/pages/shared/Archive.jsx — everything removed in the system, one tab per type.
 // Removing (or voiding money) never erases a record; it lands here. Whoever could remove it can
-// restore it. Deleting for good is the SK Chairperson's call only, and money needs a reason.
+// restore it. Deleting for good is the SK Chairperson's call only, and never for money records.
 // Each type's own page links straight to its tab: /admin/archive?tab=funds
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import {
-  Archive as ArchiveIcon, Wallet, Receipt, FolderKanban, CalendarDays, Megaphone, Gift, FileText, Users2, Users, RotateCcw, Trash2, Search,
+  Archive as ArchiveIcon, Wallet, Receipt, FolderKanban, CalendarDays, Megaphone, Gift, FileText, Users2, Users, RotateCcw, Trash2, Search, History,
 } from 'lucide-react';
 import api from '../../lib/api';
 import { cn, peso } from '../../lib/utils';
@@ -18,6 +18,8 @@ const ARCHIVE_TABS = [
   { key: 'funds', label: 'Funds', icon: Wallet, what: 'Voided fund receipts' },
   { key: 'expenses', label: 'Expenses', icon: Receipt, what: 'Voided expenses' },
   { key: 'programs', label: 'Programs', icon: FolderKanban, what: 'Removed programs, with their projects and activities' },
+  { key: 'projects', label: 'Projects', icon: FolderKanban, what: 'Removed projects, with their activities' },
+  { key: 'activities', label: 'Activities', icon: CalendarDays, what: 'Removed activities' },
   { key: 'meetings', label: 'Events', icon: CalendarDays, what: 'Removed meetings and events' },
   { key: 'announcements', label: 'Announcements', icon: Megaphone, what: 'Removed announcements' },
   { key: 'rewards', label: 'Rewards', icon: Gift, what: 'Rewards taken out of the catalog' },
@@ -28,13 +30,69 @@ const ARCHIVE_TABS = [
 
 const when = (d) => (d ? new Date(d).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
 
+// Chairperson: move a finished year's events and completed PPAs to the Archive at once
+// (the ISO evaluators: archive projects and events after the year). All restorable.
+function YearEnd({ onDone }) {
+  const confirm = useConfirm();
+  const last = new Date().getFullYear() - 1;
+  const [year, setYear] = useState(last);
+  const m = useMutation({
+    mutationFn: () => api.post('/archive/year-end', { year }),
+    onSuccess: (r) => { toast.success(r.data.message); onDone(); },
+    onError: (e) => toast.error(e.response?.data?.message || 'Could not archive.'),
+  });
+  const ask = async () => {
+    if (await confirm({ title: `Archive ${year} and before?`, message: `Events dated ${year} or earlier, and that year’s PPAs that are completed, liquidated or cancelled, move to the Archive. PPAs still under way stay. Everything can be restored.`, confirmLabel: 'Archive' })) m.mutate();
+  };
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="flex-1 text-sm">
+          <p className="font-semibold text-fg">Year-end archive</p>
+          <p className="text-muted">Clear finished events and PPAs of a past year from the everyday lists. They stay in the Archive, restorable.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <select aria-label="Year" className="h-10 rounded-lg border border-border bg-surface px-3 text-sm text-fg" value={year} onChange={(e) => setYear(Number(e.target.value))}>
+            {[last, last - 1, last - 2].map((y) => <option key={y} value={y}>{y}</option>)}
+          </select>
+          <Button variant="outline" loading={m.isPending} onClick={ask}><ArchiveIcon className="h-4 w-4" /> Archive {year}</Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+// What happened to a record before it was archived (the ISO evaluators: archive with history)
+function RecordHistory({ type, item, onClose }) {
+  const q = useQuery({ queryKey: ['archive-history', type, item._id], queryFn: async () => (await api.get(`/archive/${type}/${item._id}/history`)).data });
+  const fmt = (d) => new Date(d).toLocaleString('en-PH', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return (
+    <Modal open onClose={onClose} size="md" title={`History: ${item.title}`} footer={<Button variant="outline" onClick={onClose}>Close</Button>}>
+      {q.isLoading ? <div className="grid place-items-center py-10"><Spinner /></div>
+        : q.isError ? <p className="text-sm text-danger">{q.error.response?.data?.message || 'Could not load the history.'}</p>
+        : !(q.data.events || []).length ? <p className="text-sm text-muted">No history recorded for this record.</p>
+        : (
+          <ol className="relative space-y-4 border-l-2 border-border pl-5">
+            {q.data.events.map((e, i) => (
+              <li key={i} className="relative">
+                <span aria-hidden="true" className={cn('absolute -left-[27px] top-1 h-3 w-3 rounded-full ring-4 ring-surface', e.log ? 'bg-subtle' : 'bg-primary')} />
+                <p className="text-sm font-semibold text-fg">{e.what}</p>
+                <p className="text-xs text-muted">{fmt(e.at)}{e.by ? ` · ${e.by}` : ''}{e.log ? ' · Audit Log' : ''}</p>
+                {e.detail && <p className="mt-0.5 text-sm text-fg">{e.detail}</p>}
+              </li>
+            ))}
+          </ol>
+        )}
+    </Modal>
+  );
+}
+
 export default function Archive() {
   const qc = useQueryClient();
   const confirm = useConfirm();
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState('');
-  const [purging, setPurging] = useState(null); // money record waiting for a reason
-  const [reason, setReason] = useState('');
+  const [historyOf, setHistoryOf] = useState(null); // record whose history is open
 
   const summary = useQuery({ queryKey: ['archive-summary'], queryFn: async () => (await api.get('/archive/summary')).data, staleTime: 0 });
   const tabs = useMemo(() => ARCHIVE_TABS.filter((t) => summary.data?.counts && t.key in summary.data.counts), [summary.data]);
@@ -61,7 +119,7 @@ export default function Archive() {
   });
   const purge = useMutation({
     mutationFn: ({ item, why }) => api.delete(`/archive/${tab}/${item._id}`, { data: { reason: why } }),
-    onSuccess: (r) => { setPurging(null); setReason(''); afterChange(r.data.message); },
+    onSuccess: (r) => afterChange(r.data.message),
     onError: (e) => toast.error(e.response?.data?.message || 'Could not delete.'),
   });
 
@@ -69,7 +127,6 @@ export default function Archive() {
     if (await confirm({ title: `Restore “${item.title}”?`, message: 'It goes back to where it was removed from.', confirmLabel: 'Restore' })) restore.mutate(item);
   };
   const askPurge = async (item) => {
-    if (list.data?.money) { setReason(''); setPurging(item); return; }
     if (await confirm({ title: `Delete “${item.title}” for good?`, message: 'This can’t be undone. A copy is kept in the Audit Logs.', confirmLabel: 'Delete permanently', danger: true })) purge.mutate({ item, why: '' });
   };
 
@@ -82,6 +139,8 @@ export default function Archive() {
         title="Archive"
         description="Everything removed or voided stays here. Restore it, or (SK Chairperson only) delete it for good."
       />
+
+      {canPurge && <YearEnd onDone={() => qc.invalidateQueries()} />}
 
       {summary.isLoading ? (
         <div className="grid place-items-center py-16"><Spinner /></div>
@@ -145,10 +204,14 @@ export default function Archive() {
                         <TD label="Reason" className="max-w-xs text-sm text-muted">{i.reason || '—'}</TD>
                         <TD className="text-right">
                           <div className="flex flex-wrap justify-end gap-2">
+                            <Button size="sm" variant="ghost" onClick={() => setHistoryOf(i)}>
+                              <History className="h-3.5 w-3.5" aria-hidden="true" /> History
+                            </Button>
                             <Button size="sm" variant="outline" onClick={() => askRestore(i)} disabled={restore.isPending}>
                               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Restore
                             </Button>
-                            {canPurge && (
+                            {/* money records are never deleted; they stay voided with their history */}
+                            {canPurge && !list.data?.money && (
                               <Button size="sm" variant="subtle" className="text-danger hover:text-danger" onClick={() => askPurge(i)} disabled={purge.isPending}>
                                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Delete for good
                               </Button>
@@ -165,28 +228,7 @@ export default function Archive() {
         </>
       )}
 
-      {/* Money is deleted for good only with a reason; the audit log keeps it with a copy of the record */}
-      <Modal
-        open={!!purging}
-        onClose={() => setPurging(null)}
-        title="Delete this money record for good?"
-        description={purging ? `${purging.title} · ${peso(purging.amount)}` : ''}
-        footer={(
-          <>
-            <Button variant="ghost" onClick={() => setPurging(null)}>Cancel</Button>
-            <Button variant="danger" loading={purge.isPending} disabled={reason.trim().length < 5}
-              onClick={() => purge.mutate({ item: purging, why: reason.trim() })}>
-              Delete permanently
-            </Button>
-          </>
-        )}
-      >
-        <div className="space-y-3">
-          <p className="text-sm text-muted">This can’t be undone. The Audit Logs keep a copy of the record with your reason.</p>
-          <Textarea label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} rows={3}
-            placeholder="e.g. Duplicate entry of the same receipt" />
-        </div>
-      </Modal>
+      {historyOf && <RecordHistory type={tab} item={historyOf} onClose={() => setHistoryOf(null)} />}
     </div>
   );
 }

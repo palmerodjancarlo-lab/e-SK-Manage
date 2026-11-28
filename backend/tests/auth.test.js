@@ -62,8 +62,8 @@ beforeEach(() => {
 describe('register', () => {
   // A valid Tawiran registration (age 20)
   const valid = (over = {}) => ({
-    firstName:'Mhervin', lastName:'Mabuti', email:'Mhervin@ESKmanage.com', password:'pass123',
-    purok:'Purok 2', address:'Purok 2, Barangay Tawiran', sex:'Male',
+    firstName:'Mhervin', lastName:'Mabuti', email:'Mhervin@ESKmanage.com', password:'pass123-long-enough',
+    purok:'Ilaya', address:'House 12, near the chapel', sex:'Male',
     birthDate: new Date(Date.now() - 20 * 365.25 * 864e5).toISOString().slice(0, 10),
     ...over,
   })
@@ -198,15 +198,15 @@ describe('getProfile', () => {
 describe('updateProfile', () => {
 
   test('updates and returns the updated user', async () => {
-    const updated = fakeUser({ firstName:'Updated', municipality:'Gasan' })
+    const updated = fakeUser({ contactNumber:'09171234567' })
     // Real controller: User.findByIdAndUpdate(...).select('-password')
     User.findByIdAndUpdate = jest.fn().mockReturnValue({
       select: jest.fn().mockResolvedValue(updated)
     })
-    const req = makeReq({ firstName:'Updated', municipality:'Gasan' }, fakeUser())
+    const req = makeReq({ contactNumber:'09171234567' }, fakeUser())
     const res = makeRes()
     await updateProfile(req, res)
-    expect(res._json.user.firstName).toBe('Updated')
+    expect(res._json.user.contactNumber).toBe('09171234567')
   })
 })
 
@@ -238,7 +238,7 @@ describe('changePassword', () => {
     User.findById = jest.fn().mockReturnValue({
       select: jest.fn().mockResolvedValue(user)
     })
-    const req = makeReq({ currentPassword:'wrong', newPassword:'newpass123' }, user)
+    const req = makeReq({ currentPassword:'wrong', newPassword:'newpass-123456' }, user)
     const res = makeRes()
     await changePassword(req, res)
     expect(res.status).toHaveBeenCalledWith(400)
@@ -252,7 +252,7 @@ describe('changePassword', () => {
     User.findById = jest.fn().mockReturnValue({
       select: jest.fn().mockResolvedValue(user)
     })
-    const req = makeReq({ currentPassword:'oldpass', newPassword:'newpass123' }, user)
+    const req = makeReq({ currentPassword:'oldpass', newPassword:'newpass-123456' }, user)
     const res = makeRes()
     await changePassword(req, res)
     expect(user.save).toHaveBeenCalled()

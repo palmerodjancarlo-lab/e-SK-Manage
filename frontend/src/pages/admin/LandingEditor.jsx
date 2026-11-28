@@ -12,6 +12,7 @@ import { PageHeader, Button, Input, Textarea, Spinner } from '../../components/u
 import Landing from '../Landing';
 import { cn } from '../../lib/utils';
 import { useConfirm } from '../../context/confirm-store';
+import { FILE_RULES, fileRuleText, fileProblem } from '../../lib/fileRules';
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
@@ -20,7 +21,7 @@ function Section({ title, hint, open, onToggle, show, onShow, children }) {
     <section className="rounded-2xl border border-border bg-surface">
       <div className="flex items-center gap-2 px-4 py-3">
         <button type="button" onClick={onToggle} aria-expanded={open}
-          className="flex min-h-[40px] flex-1 items-center gap-2 text-left">
+          className="flex min-h-[40px] min-w-0 flex-1 items-center gap-2 text-left">
           <ChevronDown aria-hidden="true" className={cn('h-4 w-4 shrink-0 text-subtle transition-transform', !open && '-rotate-90')} />
           <span className="min-w-0">
             <span className="block text-sm font-bold text-fg">{title}</span>
@@ -29,7 +30,7 @@ function Section({ title, hint, open, onToggle, show, onShow, children }) {
         </button>
         {onShow && (
           <button type="button" onClick={() => onShow(!show)} aria-pressed={show}
-            className={cn('inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors',
+            className={cn('inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors',
               show ? 'bg-success/12 text-success hover:bg-success/20' : 'bg-surface2 text-muted hover:text-fg')}>
             {show ? <Eye aria-hidden="true" className="h-3.5 w-3.5" /> : <EyeOff aria-hidden="true" className="h-3.5 w-3.5" />}
             {show ? 'Shown' : 'Hidden'}
@@ -153,8 +154,8 @@ export default function LandingEditor() {
     const f = e.target.files?.[0];
     e.target.value = '';
     if (!f) return;
-    if (!/^image\/(jpe?g|png|webp)$/i.test(f.type)) { toast.error('Choose a JPG, PNG or WebP photo.'); return; }
-    if (f.size > 10 * 1024 * 1024) { toast.error('The photo is larger than 10 MB. Choose a smaller one.'); return; }
+    const bad = fileProblem(f, FILE_RULES.landingPhoto);
+    if (bad) { toast.error(bad); return; }
     photoM.mutate(f);
   };
 
@@ -184,7 +185,7 @@ export default function LandingEditor() {
           </>
         )} />
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
         <div className="space-y-3">
           {dirty && <p role="status" className="rounded-xl border border-warning/30 bg-warning/10 px-4 py-2.5 text-sm text-fg">You have unsaved changes. Visitors still see the last saved version.</p>}
 
@@ -200,10 +201,11 @@ export default function LandingEditor() {
                 <p className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted">No photo: the section uses the night-blue background.</p>
               )}
               <div className="mt-2 flex flex-wrap gap-2">
-                <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" aria-label="Upload a background photo" onChange={choosePhoto} tabIndex={-1} />
+                <input ref={fileRef} type="file" accept={FILE_RULES.landingPhoto.accept} className="sr-only" aria-label="Upload a background photo" onChange={choosePhoto} tabIndex={-1} />
                 <Button variant="outline" size="sm" className="h-10" loading={photoM.isPending} onClick={() => fileRef.current?.click()}>
                   <ImagePlus className="h-4 w-4" /> {d.hero.image ? 'Replace photo' : 'Upload photo'}
                 </Button>
+                <p className="basis-full text-xs text-subtle">{fileRuleText(FILE_RULES.landingPhoto)}</p>
                 {d.hero.image && (
                   <Button variant="subtle" size="sm" className="h-10 text-danger hover:bg-danger/10 hover:text-danger" onClick={() => set('hero', 'image')('')}>
                     <Trash2 className="h-4 w-4" /> Remove

@@ -8,6 +8,7 @@
 // Amount & User are read from real fields, falling back to the details text
 // (e.g. "Juan Dela Cruz recorded fund receipt: ₱5000 from ...").
 // cspell:words kabataan kagawad UNVERIFY ALLOCAT RECEIV DISBURSE
+import { roleLabel } from '../../lib/roles';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -62,10 +63,10 @@ function directionOf(action = '') {
 const SIGN = { in: '+', returned: '+', out: '−', reversed: '−' };
 const FLOW_BADGE = {
   in: { label: 'In', cls: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400', icon: 'in', tip: 'Money received' },
-  returned: { label: 'Returned', cls: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400', icon: 'in', tip: 'A voided expense — the money is back in the balance' },
-  out: { label: 'Out', cls: 'bg-rose-500/12 text-rose-700 dark:text-rose-400', icon: 'out', tip: 'Money spent — deducted from the balance' },
-  reversed: { label: 'Reversed', cls: 'bg-rose-500/12 text-rose-700 dark:text-rose-400', icon: 'out', tip: 'A voided fund — removed from the balance' },
-  pending: { label: 'Pending', cls: 'bg-surface2 text-muted', icon: 'pending', tip: 'Waiting for approval — not deducted yet' },
+  returned: { label: 'Returned', cls: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400', icon: 'in', tip: 'A voided expense: the money is back in the balance' },
+  out: { label: 'Out', cls: 'bg-rose-500/12 text-rose-700 dark:text-rose-400', icon: 'out', tip: 'Money spent: deducted from the balance' },
+  reversed: { label: 'Reversed', cls: 'bg-rose-500/12 text-rose-700 dark:text-rose-400', icon: 'out', tip: 'A voided fund: removed from the balance' },
+  pending: { label: 'Pending', cls: 'bg-surface2 text-muted', icon: 'pending', tip: 'Waiting for approval: not deducted yet' },
 };
 const labelOf = (a = '') => a.toString().replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
 
@@ -202,6 +203,7 @@ export default function SecurityCenter() {
       _ip: l.ip || l.ipAddress || '—',
       _device: l.device || l.userAgent || '—',
       _actor: nameOf(l),
+      _role: l.user?.role ? roleLabel(l.user.role) : '',
       _when: l.createdAt || l.timestamp || l.date,
     };
   }), [logs]);
@@ -226,7 +228,7 @@ export default function SecurityCenter() {
       if (actionFilter !== 'all' && l._label !== actionFilter) return false;
       if (cutoff && l._when && new Date(l._when).getTime() < cutoff) return false;
       if (!t) return true;
-      return `${l._actor} ${l._label} ${l._module} ${l._ip} ${shortId(l._id)}`.toLowerCase().includes(t);
+      return `${l._actor} ${l._role} ${l._label} ${l._module} ${l._ip} ${shortId(l._id)}`.toLowerCase().includes(t);
     });
   };
 
@@ -311,7 +313,7 @@ export default function SecurityCenter() {
           <div className="space-y-4">
             <p className="flex items-start gap-2 rounded-xl border border-border bg-surface px-4 py-3 text-sm text-muted">
               <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-              <span>Only <b className="text-fg">recorded funds</b> (In) and <b className="text-fg">approved expenses</b> (Out) change the balance. A recorded expense is a request — it shows as <b className="text-fg">Pending</b> in grey and is deducted once, when approved.</span>
+              <span>Only <b className="text-fg">recorded funds</b> (In) and <b className="text-fg">approved expenses</b> (Out) change the balance. A recorded expense is a request. It shows as <b className="text-fg">Pending</b> in grey and is deducted once, when approved.</span>
             </p>
             <Table label="Financial audit records" stack>
                 <THead><TR>
@@ -322,7 +324,7 @@ export default function SecurityCenter() {
                   {paged(financeRows).map((l) => (
                     <TR key={l._id} onClick={() => setSelected(l)} className="cursor-pointer">
                       <TD label="Record" className="whitespace-nowrap font-mono text-xs text-muted">{shortId(l._id)}</TD>
-                      <TD label="User" className="font-semibold">{l._actor}</TD>
+                      <TD label="User"><span className="font-semibold">{l._actor}</span>{l._role && <span className="block text-xs text-muted">{l._role}</span>}</TD>
                       <TD label="Action">{l._label}</TD>
                       <TD label="Flow">
                         {FLOW_BADGE[l._dir] ? (
@@ -360,7 +362,7 @@ export default function SecurityCenter() {
                 <TBody>
                   {paged(authRows).map((l) => (
                     <TR key={l._id} onClick={() => setSelected(l)} className="cursor-pointer">
-                      <TD label="User" className="font-semibold">{l._actor}</TD>
+                      <TD label="User"><span className="font-semibold">{l._actor}</span>{l._role && <span className="block text-xs text-muted">{l._role}</span>}</TD>
                       <TD label="Event">{l._label}</TD>
                       <TD label="When" className="whitespace-nowrap text-xs text-subtle">{fmtFull(l._when)}</TD>
                       <TD label="IP" className="text-muted">{l._ip}</TD>
@@ -439,7 +441,7 @@ export default function SecurityCenter() {
               <RiskBadge risk={selected._risk} />
               <div className="flex items-center gap-3">
                 <Avatar name={selected._actor} src={selected.user?.photo} size="md" />
-                <div className="min-w-0"><p className="text-sm font-bold text-fg">{selected._actor}</p><p className="text-xs text-muted">{shortId(selected._id)}</p></div>
+                <div className="min-w-0"><p className="text-sm font-bold text-fg">{selected._actor}</p><p className="text-xs text-muted">{selected._role ? `${selected._role} · ` : ''}{shortId(selected._id)}</p></div>
               </div>
               <dl className="space-y-3 text-sm">
                 {[

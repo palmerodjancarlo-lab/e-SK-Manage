@@ -8,6 +8,10 @@ import PasswordField from '../../components/auth/PasswordField';
 import { Button, Input, Select } from '../../components/ui';
 import { useAuth } from '../../context/auth-store';
 import { cn, localDateInput } from '../../lib/utils';
+import { SITIOS, SEXES, MIN_PASSWORD } from '../../lib/barangay';
+
+// The full text of the law, from the National Privacy Commission (the ISO evaluator asked for the real link)
+const DATA_PRIVACY_ACT_URL = 'https://privacy.gov.ph/data-privacy-act/';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const TODAY = localDateInput();
@@ -71,8 +75,8 @@ function SexToggle({ value, onChange, error }) {
   return (
     <fieldset className="w-full">
       <legend className="label">Sex</legend>
-      <div className="grid grid-cols-3 gap-2" role="radiogroup">
-        {['Male', 'Female', 'Prefer not to say'].map((opt) => (
+      <div className="grid grid-cols-2 gap-2" role="radiogroup">
+        {SEXES.map((opt) => (
           <label
             key={opt}
             className={cn(
@@ -112,7 +116,7 @@ export default function Register() {
       if (!form.firstName.trim()) er.firstName = 'Enter your first name';
       if (!form.lastName.trim()) er.lastName = 'Enter your last name';
       if (!EMAIL_RE.test(form.email.trim())) er.email = 'Enter a valid email address';
-      if (form.password.length < 6) er.password = 'Use at least 6 characters';
+      if (form.password.length < MIN_PASSWORD) er.password = `Use at least ${MIN_PASSWORD} characters`;
       if (!form.confirm) er.confirm = 'Re-enter your password';
       else if (form.confirm !== form.password) er.confirm = 'Passwords do not match';
     }
@@ -125,8 +129,8 @@ export default function Register() {
       }
     }
     if (s === 3) {
-      if (!form.purok.trim()) er.purok = 'Enter your sitio';
-      if (!form.address.trim()) er.address = 'Enter your address';
+      if (!SITIOS.includes(form.purok)) er.purok = 'Choose your sitio';
+      if (!form.address.trim()) er.address = 'Enter your house no. or a landmark';
       if (!form.consent) er.consent = 'Please agree to continue';
     }
     return er;
@@ -185,7 +189,7 @@ export default function Register() {
     <AuthLayout
       wide
       title="Register as a member"
-      subtitle="For residents of Barangay Tawiran aged 15 to 30. It only takes a few minutes."
+      subtitle="For residents of Barangay Tawiran aged 15 to 30."
       footer={
         <>
           Already have an account?{' '}
@@ -211,7 +215,7 @@ export default function Register() {
               hint="We'll send a verification code to this address."
             />
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-              <PasswordField label="Password" name="password" value={form.password} onChange={onChange} error={errors.password} autoComplete="new-password" placeholder="At least 6 characters" showStrength />
+              <PasswordField label="Password" name="password" value={form.password} onChange={onChange} error={errors.password} autoComplete="new-password" placeholder={`At least ${MIN_PASSWORD} characters`} showStrength />
               <PasswordField label="Confirm password" name="confirm" value={form.confirm} onChange={onChange} error={errors.confirm} autoComplete="new-password" placeholder="Re-enter password" />
             </div>
           </div>
@@ -254,8 +258,12 @@ export default function Register() {
         {/* STEP 3 — Address */}
         {step === 3 && (
           <div className="space-y-5">
-            <Input label="Sitio" name="purok" value={form.purok} onChange={onChange} error={errors.purok} placeholder="Your sitio in Tawiran" leftIcon={<MapPin className="h-4 w-4" />} />
-            <Input label="Complete address" name="address" value={form.address} onChange={onChange} error={errors.address} placeholder="House no., street" autoComplete="street-address" />
+            <Select label="Sitio" name="purok" value={form.purok} onChange={onChange} error={errors.purok}>
+              <option value="">Choose your sitio…</option>
+              {SITIOS.map((s) => <option key={s} value={s}>{s}</option>)}
+            </Select>
+            <Input label="House no. / landmark" name="address" value={form.address} onChange={onChange} error={errors.address}
+              placeholder="e.g. House 12, near the chapel" hint="Your house number, or a landmark near your house." leftIcon={<MapPin className="h-4 w-4" />} />
 
             <div className="flex gap-3 rounded-xl bg-surface2 px-4 py-3.5 text-sm text-muted">
               <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
@@ -267,8 +275,11 @@ export default function Register() {
                 <input type="checkbox" name="consent" checked={form.consent} onChange={onChange} className="mt-0.5 h-4 w-4 shrink-0 rounded border-border accent-[rgb(var(--primary))]" />
                 <span className="text-sm leading-relaxed text-muted">
                   I agree that the Sangguniang Kabataan of Barangay Tawiran may collect and process my personal
-                  information for membership and youth program purposes, in accordance with the Data Privacy Act
-                  of 2012 (RA 10173).
+                  information for membership and youth program purposes, in accordance with the{' '}
+                  <a href={DATA_PRIVACY_ACT_URL} target="_blank" rel="noreferrer"
+                    className="font-semibold text-primary underline underline-offset-2 hover:no-underline">
+                    Data Privacy Act of 2012 (RA 10173)<span className="sr-only"> (opens in a new tab)</span>
+                  </a>.
                 </span>
               </label>
               {errors.consent && <p className="mt-1.5 text-xs font-medium text-danger">{errors.consent}</p>}

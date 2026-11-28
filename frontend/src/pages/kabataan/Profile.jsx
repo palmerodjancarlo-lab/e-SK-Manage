@@ -10,7 +10,7 @@ import api from '../../lib/api';
 import { Spinner, Button, Input, Select, Modal, AnimatedNumber } from '../../components/ui';
 import { useAuth } from '../../context/auth-store';
 import { cn } from '../../lib/utils';
-import { ID_TYPES, OTHER_ID, ID_FILE_ACCEPT, hasSubmittedId } from '../../lib/residency';
+import { ID_TYPES, OTHER_ID, hasSubmittedId } from '../../lib/residency';
 import IdDocumentViewer from '../../components/account/IdDocumentViewer';
 import ChangeEmailCard from '../../components/account/ChangeEmailCard';
 import SettingsShell from '../../components/account/SettingsShell';
@@ -19,6 +19,7 @@ import ProfileForm from '../../components/account/ProfileForm';
 import PasswordCard from '../../components/account/PasswordCard';
 import AppearanceCard from '../../components/account/AppearanceCard';
 import AccountCard from '../../components/account/AccountCard';
+import { FILE_RULES, fileRuleText, fileProblem } from '../../lib/fileRules';
 
 const fmt = (d) => new Date(d).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
 
@@ -83,7 +84,7 @@ function PointsHistory({ standing }) {
         <SettingsCard icon={History} title="Points & activity" description="Points from the SK activities you joined. They add up each year and decide your recognition level.">
             <dl className="grid grid-cols-3 gap-3">
                 {[[`Points in ${year}`, <AnimatedNumber key="p" value={standing?.total ?? 0} />, Star, 'text-accent'],
-                  ['Level', standing?.levelLabel?.replace(' KK Member', '') || '—', TrendingUp, 'text-success'],
+                  ['Level', standing?.level ? standing.levelLabel.replace(' KK Member', '') : 'No level yet', TrendingUp, 'text-success'],
                   ['KK Assembly', standing?.attendedAssembly ? 'Attended' : 'Not yet', Gift, standing?.attendedAssembly ? 'text-success' : 'text-warning']].map(([label, value, icon, tone]) => {
                     const Icon = icon;
                     return (
@@ -97,7 +98,7 @@ function PointsHistory({ standing }) {
             {waiting > 0 && (
                 <p className="mt-3 flex items-start gap-2 rounded-lg bg-warning/10 px-3 py-2 text-xs text-fg">
                     <Hourglass aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
-                    {waiting} point{waiting === 1 ? ' is' : 's are'} waiting for your residency verification — they’ll be added automatically.
+                    {waiting} point{waiting === 1 ? ' is' : 's are'} waiting for your residency verification. They’ll be added automatically.
                 </p>
             )}
             <div className="mt-5">
@@ -150,6 +151,8 @@ function ResidencyCard({ p, onSaved }) {
 
     const submit = async (file) => {
         if (!file || !ensureType()) return;
+        const bad = fileProblem(file, FILE_RULES.id);
+        if (bad) { toast.error(bad); return; }
         setBusy(true);
         try {
             const fd = new FormData();
@@ -166,13 +169,13 @@ function ResidencyCard({ p, onSaved }) {
     const showUploader = !p.idVerified && (!submitted || replacing);
 
     return (
-        <SettingsCard icon={IdCard} title="Residency verification" description="Any valid ID or proof that you live in Barangay Tawiran is accepted — a school ID, barangay certificate, birth certificate, or a government ID.">
+        <SettingsCard icon={IdCard} title="Residency verification" description="Any valid ID or proof that you live in Barangay Tawiran is accepted: a school ID, barangay certificate, birth certificate, or a government ID.">
           <div className="space-y-5">
 
             {p.idVerified ? (
                 <div className="flex items-center gap-2 rounded-xl bg-success/10 px-3 py-2 text-sm font-semibold text-success"><ShieldCheck className="h-4 w-4" /> Verified resident</div>
             ) : submitted ? (
-                <div className="flex items-center gap-2 rounded-xl bg-warning/10 px-3 py-2 text-sm font-semibold text-warning"><ShieldAlert className="h-4 w-4" /> Submitted — waiting for review by the SK Chairperson</div>
+                <div className="flex items-center gap-2 rounded-xl bg-warning/10 px-3 py-2 text-sm font-semibold text-warning"><ShieldAlert className="h-4 w-4" /> Submitted. Waiting for review by the SK Chairperson.</div>
             ) : null}
 
             {submitted && (
@@ -209,12 +212,12 @@ function ResidencyCard({ p, onSaved }) {
                         </button>
                         <label className={cn('flex min-h-[44px] cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border py-3 text-xs font-semibold text-primary transition hover:bg-surface2 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary/40', busy && 'pointer-events-none opacity-50')}>
                             {busy ? <Spinner className="h-4 w-4" /> : <Upload className="h-4 w-4" />} Upload photo or PDF
-                            <input type="file" accept={ID_FILE_ACCEPT} className="sr-only" aria-label="Upload your ID or residency document" disabled={busy}
+                            <input type="file" accept={FILE_RULES.id.accept} className="sr-only" aria-label="Upload your ID or residency document" disabled={busy}
                                 onClick={(e) => { if (!ensureType()) e.preventDefault(); }}
                                 onChange={(e) => { submit(e.target.files?.[0]); e.target.value = ''; }} />
                         </label>
                     </div>
-                    <p className="text-xs text-subtle">Photos (JPG, PNG, HEIC) or PDF, up to 10 MB. Make sure your name and address are readable.</p>
+                    <p className="text-xs text-subtle">{fileRuleText(FILE_RULES.id)}. Make sure your name and address are readable.</p>
                     {replacing && <Button variant="ghost" size="sm" onClick={() => setReplacing(false)}>Keep current document</Button>}
                 </div>
             )}

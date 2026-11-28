@@ -23,7 +23,7 @@ export default function PasswordCard() {
     e.preventDefault();
     const er = {};
     if (!form.currentPassword) er.currentPassword = 'Enter your current password';
-    if (form.newPassword.length < 6) er.newPassword = 'Use at least 6 characters';
+    if (form.newPassword.length < 12) er.newPassword = 'Use at least 12 characters';
     else if (form.newPassword === form.currentPassword) er.newPassword = 'Choose a password different from the current one';
     if (form.confirm !== form.newPassword) er.confirm = 'Passwords do not match';
     setErrors(er);
@@ -56,7 +56,7 @@ export default function PasswordCard() {
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_220px]">
           <div className="space-y-5">
             <PasswordField label="Current password" name="currentPassword" value={form.currentPassword} onChange={on} error={errors.currentPassword} autoComplete="current-password" placeholder="Current password" />
-            <PasswordField label="New password" name="newPassword" value={form.newPassword} onChange={on} error={errors.newPassword} autoComplete="new-password" placeholder="At least 6 characters" showStrength />
+            <PasswordField label="New password" name="newPassword" value={form.newPassword} onChange={on} error={errors.newPassword} autoComplete="new-password" placeholder="At least 12 characters" showStrength />
             <PasswordField label="Confirm new password" name="confirm" value={form.confirm} onChange={on} error={errors.confirm} autoComplete="new-password" placeholder="Type it again" />
           </div>
           <div className="rounded-lg bg-surface2/60 p-4 text-sm text-muted">

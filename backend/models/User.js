@@ -21,41 +21,9 @@ const ROLES = [
   'sk_treasurer',
   'sk_kagawad',
   'kabataan',
+  'system_admin',     // technical administrator (accounts, terms, handover, audit); not an SK position
 ]
 
-const ROLE_PERMISSIONS = {
-  // Chairperson = full head (SK duties + the old admin duties)
-  sk_chairperson: [
-    'manage_users', 'create_sk_accounts', 'view_audit_logs', 'view_all',
-    'manage_programs', 'manage_projects', 'manage_activities',
-    'manage_announcements', 'manage_meetings',
-    'manage_finances', 'approve_expenses',
-    'record_attendance', 'award_points', 'view_all_sk',
-  ],
-  // legacy admin kept identical to chairperson
-  admin: [
-    'manage_users', 'create_sk_accounts', 'view_audit_logs', 'view_all',
-    'manage_programs', 'manage_projects', 'manage_activities',
-    'manage_announcements', 'manage_meetings',
-    'manage_finances', 'approve_expenses',
-    'record_attendance', 'award_points', 'view_all_sk',
-  ],
-  sk_secretary: [
-    'manage_announcements', 'manage_meetings', 'manage_documents',
-    'record_attendance', 'view_all_sk',
-  ],
-  sk_treasurer: [
-    'manage_finances', 'manage_budget', 'record_expenses',
-    'view_all_sk',
-  ],
-  sk_kagawad: [
-    'view_all_sk', 'record_attendance',
-  ],
-  kabataan: [
-    'view_announcements', 'view_meetings', 'view_programs',
-    'view_points', 'edit_own_profile',
-  ],
-}
 
 const UserSchema = new mongoose.Schema({
   firstName: { type:String, required:[true,'First name is required'], trim:true },
@@ -71,7 +39,7 @@ const UserSchema = new mongoose.Schema({
   password: {
     type:      String,
     required:  [true,'Password is required'],
-    minlength: [6,'Password must be at least 6 characters'],
+    minlength: [12,'Password must be at least 12 characters'],
     select:    false,
   },
   role: {
@@ -86,6 +54,27 @@ const UserSchema = new mongoose.Schema({
 
   // SK-specific
   position:      { type:String, trim:true, default:'' },  // committee / assigned role
+  // SK officials: the years of their term (e.g. 2023–2026). After termEnd they show as "Term ended".
+  termStart:     { type:Number, default:null, min:1990, max:2100 },
+  termEnd:       { type:Number, default:null, min:1990, max:2100 },
+  // KK members' character avatar (config/gamification.js): the parts and colours they chose,
+  // and the parts they bought with points
+  avatar: {
+    skin:      { type:String, default:'' },
+    hair:      { type:String, default:'' },
+    hairColor: { type:String, default:'' },
+    eyes:      { type:String, default:'' },
+    eyebrows:  { type:String, default:'' },
+    mouth:     { type:String, default:'' },
+    top:       { type:String, default:'' },
+    topColor:  { type:String, default:'' },
+    graphic:   { type:String, default:'' },
+    accessory: { type:String, default:'' },
+    facialHair:{ type:String, default:'' },
+    hatColor:  { type:String, default:'' },
+    bg:        { type:String, default:'' },
+    owned:     [{ type:String }],
+  },
   contactNumber: { type:String, trim:true, default:'' },
   showContact:   { type:Boolean, default:true }, // officials: show email/phone in the kabataan directory
   photo:         { type:String, default:'' },
@@ -182,7 +171,6 @@ UserSchema.methods.isHead = function() {
 }
 
 UserSchema.statics.ROLES            = ROLES
-UserSchema.statics.ROLE_PERMISSIONS = ROLE_PERMISSIONS
 UserSchema.statics.MUNICIPALITY     = MUNICIPALITY
 UserSchema.statics.BARANGAY         = BARANGAY
 

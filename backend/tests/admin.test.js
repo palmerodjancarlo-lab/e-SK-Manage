@@ -17,7 +17,7 @@ const AuditLog = require('../models/AuditLog')
 
 const {
   getUsers, createSKAccount, bulkCreateSK, updateUser,
-  toggleActive, deleteUser, getStats,
+  toggleActive, deleteUser, getStats, makeKabataan,
 } = require('../controllers/adminController')
 
 const makeReq = (body = {}, params = {}, user = null) =>
@@ -55,21 +55,38 @@ describe('getUsers', () => {
     User.find = jest.fn().mockReturnValue({
       sort:   jest.fn().mockReturnThis(),
       select: jest.fn().mockReturnThis(),
-      populate: jest.fn().mockResolvedValue(users),
+      populate: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockResolvedValue(users),
     })
     const res = makeRes()
-    await getUsers(makeReq(), res)
+    await getUsers(makeReq({}, {}, fakeAdmin()), res)
     expect(res._json.users.length).toBe(2)
+    expect(res._json.users[0].kkStatus).toBe('pending') // KK membership status comes with each account
+  })
+
+  test('the technical administrator gets account fields only: no address, ID or birth date', async () => {
+    const select = jest.fn().mockReturnThis()
+    User.find = jest.fn().mockReturnValue({
+      sort: jest.fn().mockReturnThis(), select, populate: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockResolvedValue([fakeUser({ birthDate: new Date('2000-01-01') })]),
+    })
+    const res = makeRes()
+    await getUsers(makeReq({}, {}, fakeUser({ _id:'64abc0ff', role:'system_admin' })), res)
+    const fields = select.mock.calls[0][0]
+    expect(fields).not.toMatch(/address|idDocument|idPhoto|contactNumber|isPWD|sex|civilStatus|password/)
+    expect(res._json.users[0].birthDate).toBeUndefined()
+    expect(typeof res._json.users[0].age).toBe('number')
   })
 
   test('returns empty array when no users', async () => {
     User.find = jest.fn().mockReturnValue({
       sort:   jest.fn().mockReturnThis(),
       select: jest.fn().mockReturnThis(),
-      populate: jest.fn().mockResolvedValue([]),
+      populate: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockResolvedValue([]),
     })
     const res = makeRes()
-    await getUsers(makeReq(), res)
+    await getUsers(makeReq({}, {}, fakeAdmin()), res)
     expect(res._json.users).toEqual([])
   })
 })
@@ -83,7 +100,7 @@ describe('createSKAccount', () => {
     User.create  = jest.fn().mockImplementation(async (d) => fakeUser({ ...d, _id:'64abc009' }))
     const req = makeReq({
       firstName:'Mhervin', lastName:'Mabuti', email:'  Mhervin@ESKmanage.com ',
-      password:'pass1234', role:'sk_kagawad',
+      password:'pass1234-long', role:'sk_kagawad',
     }, {}, fakeAdmin())
     const res = makeRes()
     await createSKAccount(req, res)
@@ -93,7 +110,7 @@ describe('createSKAccount', () => {
 
   test('returns 400 if email already registered', async () => {
     User.findOne = jest.fn().mockResolvedValue(fakeUser())
-    const req = makeReq({ firstName:'Joyzel', lastName:'Saguid', email:'joyzel@eskmanage.com', password:'pass1234', role:'sk_kagawad' }, {}, fakeAdmin())
+    const req = makeReq({ firstName:'Joyzel', lastName:'Saguid', email:'joyzel@eskmanage.com', password:'pass1234-long', role:'sk_kagawad' }, {}, fakeAdmin())
     const res = makeRes()
     await createSKAccount(req, res)
     expect(res.status).toHaveBeenCalledWith(400)
@@ -101,7 +118,7 @@ describe('createSKAccount', () => {
   })
 
   test('returns 400 for a role that is not an SK role', async () => {
-    const req = makeReq({ firstName:'Angel', lastName:'Dela Torre', email:'angel@eskmanage.com', password:'pass1234', role:'admin' }, {}, fakeAdmin())
+    const req = makeReq({ firstName:'Angel', lastName:'Dela Torre', email:'angel@eskmanage.com', password:'pass1234-long', role:'admin' }, {}, fakeAdmin())
     const res = makeRes()
     await createSKAccount(req, res)
     expect(res.status).toHaveBeenCalledWith(400)
@@ -113,7 +130,7 @@ describe('createSKAccount', () => {
       .mockResolvedValueOnce(null)                              // email is free
       .mockResolvedValueOnce(fakeUser({ role:'sk_treasurer' })) // role already filled
     User.create = jest.fn()
-    const req = makeReq({ firstName:'Ana', lastName:'Reyes', email:'ana2@eskmanage.com', password:'pass1234', role:'sk_treasurer' }, {}, fakeAdmin())
+    const req = makeReq({ firstName:'Ana', lastName:'Reyes', email:'ana2@eskmanage.com', password:'pass1234-long', role:'sk_treasurer' }, {}, fakeAdmin())
     const res = makeRes()
     await createSKAccount(req, res)
     expect(res.status).toHaveBeenCalledWith(400)
@@ -132,8 +149,8 @@ describe('bulkCreateSK', () => {
     const res = makeRes()
     await bulkCreateSK(makeReq({ officers }, {}, fakeAdmin()), res)
     const [a, b] = res._json.created
-    expect(a.tempPassword).toMatch(/^sk-[0-9a-f]{10}$/)
-    expect(b.tempPassword).toMatch(/^sk-[0-9a-f]{10}$/)
+    expect(a.tempPassword).toMatch(/^sk-[0-9a-f]{16}$/)
+    expect(b.tempPassword).toMatch(/^sk-[0-9a-f]{16}$/)
     expect(a.tempPassword).not.toBe(b.tempPassword)
     expect(User.create.mock.calls[0][0].password).toBe(a.tempPassword)
   })
@@ -144,6 +161,7 @@ describe('bulkCreateSK', () => {
 describe('updateUser', () => {
 
   test('updates personal details only — never role, points or verification', async () => {
+    User.findById = jest.fn().mockReturnValue({ select: () => ({ lean: () => Promise.resolve({ role:'kabataan' }) }) })
     User.findByIdAndUpdate = jest.fn().mockReturnValue({ select: jest.fn().mockResolvedValue(fakeUser({ firstName:'Dian' })) })
     const req = makeReq({ firstName:'Dian', role:'sk_chairperson', points:9999, idVerified:true, password:'x' }, { id:'64abc001' }, fakeAdmin())
     const res = makeRes()
@@ -153,6 +171,7 @@ describe('updateUser', () => {
   })
 
   test('returns 404 for an unknown user', async () => {
+    User.findById = jest.fn().mockReturnValue({ select: () => ({ lean: () => Promise.resolve(null) }) })
     User.findByIdAndUpdate = jest.fn().mockReturnValue({ select: jest.fn().mockResolvedValue(null) })
     const res = makeRes()
     await updateUser(makeReq({ firstName:'X' }, { id:'64abc001' }, fakeAdmin()), res)
@@ -256,5 +275,74 @@ describe('getStats', () => {
     expect(res._json.stats.byPurok).toEqual([
       { purok: 'Purok 1', count: 3 }, { purok: 'Purok 2', count: 1 }, { purok: 'Not stated', count: 1 },
     ])
+  })
+})
+
+describe('makeKabataan — ending an official’s position', () => {
+  test('an SK Secretary becomes a KK member; the change is audit-logged', async () => {
+    const sec = fakeUser({ _id: '64abc010', role: 'sk_secretary', position: 'SK Secretary', idVerified: true })
+    User.findById = jest.fn().mockResolvedValue(sec)
+    AuditLog.create = jest.fn().mockResolvedValue({})
+    const res = makeRes()
+    await makeKabataan(makeReq({}, { id: '64abc010' }, fakeAdmin()), res)
+    expect(sec.role).toBe('kabataan')
+    expect(sec.position).toBe('')
+    expect(sec.termEnd).toBe(new Date().getFullYear())
+    expect(sec.save).toHaveBeenCalled()
+    expect(AuditLog.create).toHaveBeenCalledWith(expect.objectContaining({ action: 'END_OFFICIAL' }))
+  })
+
+  test('the Chairperson, a member and oneself are refused', async () => {
+    const admin = fakeAdmin()
+    for (const who of [fakeUser({ _id: '64abc011', role: 'sk_chairperson' }), fakeUser({ _id: '64abc012', role: 'kabataan' }), admin]) {
+      User.findById = jest.fn().mockResolvedValue(who)
+      const res = makeRes()
+      await makeKabataan(makeReq({}, { id: who._id }, admin), res)
+      expect(res._status).toBe(400)
+      expect(who.save).not.toHaveBeenCalled()
+    }
+  })
+
+  test('only the Chairperson (or admin) may call it', () => {
+    const src = require('fs').readFileSync(require.resolve('../routes/adminRoutes.js'), 'utf8')
+    const line = src.split('\n').find((l) => l.includes('/make-kabataan'))
+    expect(line).toContain("can('officials.appoint')")
+  })
+})
+
+// ── TECHNICAL ADMINISTRATOR (Phase 2) ─────────────────────────────────────────
+
+describe('the technical administrator account is protected from the SK', () => {
+  const sysadmin = () => fakeUser({ _id:'64abc0ff', role:'system_admin', email:'it@eskmanage.com' })
+
+  test('the Chairperson cannot deactivate, reset, archive or edit it', async () => {
+    const target = sysadmin()
+    User.findById = jest.fn().mockResolvedValue(target)
+    let res = makeRes()
+    await toggleActive(makeReq({}, { id: target._id }, fakeAdmin()), res)
+    expect(res._status).toBe(403)
+    expect(target.save).not.toHaveBeenCalled()
+
+    User.findOne = jest.fn().mockResolvedValue(target)
+    res = makeRes()
+    await deleteUser(makeReq({ reason: 'Not needed any more' }, { id: target._id }, fakeAdmin()), res)
+    expect(res._status).toBe(403)
+
+    User.findById = jest.fn().mockReturnValue({ select: () => ({ lean: () => Promise.resolve({ role:'system_admin' }) }) })
+    User.findByIdAndUpdate = jest.fn()
+    res = makeRes()
+    await updateUser(makeReq({ firstName:'X' }, { id: target._id }, fakeAdmin()), res)
+    expect(res._status).toBe(403)
+    expect(User.findByIdAndUpdate).not.toHaveBeenCalled()
+  })
+
+  test('another technical administrator can', async () => {
+    const target = sysadmin()
+    target.save = jest.fn().mockResolvedValue(target)
+    User.findById = jest.fn().mockResolvedValue(target)
+    const res = makeRes()
+    await toggleActive(makeReq({}, { id: target._id }, fakeUser({ _id:'64abc0fe', role:'system_admin' })), res)
+    expect(res._status).toBeUndefined()
+    expect(target.isActive).toBe(false)
   })
 })

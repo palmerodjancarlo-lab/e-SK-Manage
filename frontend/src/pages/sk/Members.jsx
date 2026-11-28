@@ -84,22 +84,26 @@ function MemberRow({ member, onClick }) {
           {kab && verified && <BadgeCheck className="h-4 w-4 shrink-0 text-primary" />}
         </div>
         <div className="truncate text-sm text-muted">{member.email}</div>
+        {/* on phones: the role and status in words */}
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs sm:hidden">
+          <span className="font-semibold text-primary">{roleLabel(member.role)}</span>
+          {kab && <span className={verified ? 'text-success' : 'text-warning'}>{verified ? 'Verified resident' : 'Not yet verified'}</span>}
+          {!active && <span className="text-subtle">Inactive</span>}
+        </div>
       </div>
 
       <div className="hidden items-center gap-6 sm:flex">
         <span className="w-32 whitespace-nowrap text-right text-sm font-medium text-primary">
           {roleLabel(member.role)}
         </span>
-        <span className={cn('w-16 text-sm font-medium', active ? 'text-success' : 'text-subtle')}>
-          {active ? 'Active' : 'Inactive'}
-        </span>
+        <span className="w-16 text-sm font-medium text-subtle">{active ? '' : 'Inactive'}</span>
         {/* verification only applies to kabataan (residency) */}
         <span className="flex w-28 justify-start">
           {kab ? (
             <span className={cn('inline-flex items-center gap-1 text-sm font-medium',
               verified ? 'text-success' : 'text-warning')}>
               {verified ? <ShieldCheck className="h-4 w-4" /> : <ShieldAlert className="h-4 w-4" />}
-              {verified ? 'Verified' : 'Pending'}
+              {verified ? 'Verified' : 'Not yet verified'}
             </span>
           ) : (
             <span className="text-sm text-subtle">Official</span>
@@ -107,14 +111,6 @@ function MemberRow({ member, onClick }) {
         </span>
       </div>
 
-      {/* compact status for mobile */}
-      <span className="sm:hidden">
-        {kab
-          ? (verified
-            ? <ShieldCheck className="h-5 w-5 text-success" />
-            : <ShieldAlert className="h-5 w-5 text-warning" />)
-          : <BadgeCheck className="h-5 w-5 text-primary" />}
-      </span>
     </button>
   );
 }
@@ -254,7 +250,6 @@ export default function Members() {
     <div className="space-y-5">
       <PageHeader
         title="Member Registry"
-        description="Kabataan and SK officials of Barangay Tawiran. Select a member to see their profile."
       />
 
       {/* search + count */}
@@ -315,4 +310,4 @@ export default function Members() {
       <MemberDetail member={selected} now={now} onClose={() => setSelected(null)} />
     </div>
   );
-}
+}

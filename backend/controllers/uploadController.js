@@ -165,7 +165,14 @@ const scanReceipt = async (req, res) => {
         const ocr = await ocrUploadedDocument(upload, req.file)
         response.ocr = { ...ocr.parsed, engine: `ocr-${ocr.source}-${ocr.mode}`, ocrConfidence: ocr.confidence }
       }
-      if (!response.ocr.rawText.trim()) response.ocr.error = 'No readable text was found. Try a sharper, well-lit photo, or type the details below.'
+      // Only receipts and money documents are kept (the evaluators): when the document was read but
+      // no amount, date or receipt/reference number is on it, it is refused and the upload removed.
+      // This catches the wrong photo, not a forged receipt; the Chairperson's approval is that check.
+      const o = response.ocr
+      if (o.total == null && !o.date && !o.referenceNumber) {
+        try { await cloudinary.uploader.destroy(upload.public_id, { resource_type: upload.resource_type || 'image' }) } catch { /* removal is best effort */ }
+        return res.status(400).json({ notReceipt: true, message: 'This doesn’t look like a receipt: no amount, date or receipt number could be read on it. Take a clear photo of the whole receipt or deposit slip (flat, well lit, nothing cut off) and try again.' })
+      }
       response.message = 'Document read.'
     } catch (ocrErr) {
       console.error('Receipt OCR failed:', ocrErr.message)
@@ -203,9 +210,9 @@ const uploadId = async (req, res) => {
 
     // Remove the files this one replaces (best effort — never blocks the response)
     if (previous?.publicId) destroyIdAsset(previous)
-    if (legacyUrl) destroyLegacy(legacyUrl)
+    if (legacyUrl) await destroyLegacy(legacyUrl)
 
-    AuditLog.create({
+    await AuditLog.create({
       user: user._id, action: 'UPLOAD_ID',
       details: `${user.firstName} ${user.lastName} submitted a residency document (${idType})`,
     }).catch(() => {})

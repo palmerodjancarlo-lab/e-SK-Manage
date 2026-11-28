@@ -21,8 +21,6 @@ export const ID_TYPES = [
 
 export const OTHER_ID = 'Other';
 
-// File picker filter: phone photos (incl. iPhone HEIC) and PDF scans
-export const ID_FILE_ACCEPT = 'image/*,.heic,.heif,application/pdf';
 
 // A member has submitted something if they have a private document or a legacy photo
 export const hasSubmittedId = (u) => Boolean(u?.idSubmittedAt || u?.idPhoto);

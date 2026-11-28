@@ -1,3 +1,4 @@
+import { useConfirm } from '../../context/confirm-store';
 import { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
@@ -12,7 +13,8 @@ import {
   Table, THead, TBody, TR, TH, TD, SortableTH, TablePagination, EmptyState,
 } from '../../components/ui';
 import useTableData from '../../lib/useTableData';
-import { roleLabel, HEAD_ROLES, ROLES } from '../../lib/roles';
+import { roleLabel, HEAD_ROLES, ROLES, isSysadmin } from '../../lib/roles';
+import { useAuth } from '../../context/auth-store';
 import { hasSubmittedId } from '../../lib/residency';
 import IdDocumentViewer from '../../components/account/IdDocumentViewer';
 import RecordStamp from '../../components/ui/RecordStamp';
@@ -38,8 +40,52 @@ function ageOf(u) {
   return Math.floor((Date.now() - new Date(u.birthDate).getTime()) / 3.15576e10);
 }
 
+function AppointOfficial({ member, onDone }) {
+  const [role, setRole] = useState('');
+  const m = useMutation({
+    mutationFn: () => api.put(`/admin/users/${member._id}/appoint`, { role }),
+    onSuccess: (r) => { toast.success(r.data.message); onDone(); },
+    onError: (e) => toast.error(e.response?.data?.message || 'Could not appoint.'),
+  });
+  return (
+    <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end">
+      <div className="flex-1">
+        <Select label="Make an SK official" value={role} onChange={(e) => setRole(e.target.value)}>
+          <option value="">Choose the position…</option>
+          <option value="sk_kagawad">SK Member (Kagawad)</option>
+          <option value="sk_secretary">SK Secretary</option>
+          <option value="sk_treasurer">SK Treasurer</option>
+        </Select>
+      </div>
+      <Button variant="outline" disabled={!role} loading={m.isPending} onClick={() => m.mutate()}>Appoint</Button>
+    </div>
+  );
+}
+
+// An officer who is no longer an officer becomes a KK member again
+function EndOfficial({ member, onDone }) {
+  const confirm = useConfirm();
+  const m = useMutation({
+    mutationFn: () => api.put(`/admin/users/${member._id}/make-kabataan`),
+    onSuccess: (r) => { toast.success(r.data.message); onDone(); },
+    onError: (e) => toast.error(e.response?.data?.message || 'Could not change the position.'),
+  });
+  return (
+    <div className="mt-4 flex flex-col gap-2 rounded-xl border border-border p-3 sm:flex-row sm:items-center">
+      <p className="flex-1 text-sm text-muted">No longer an SK officer (term ended, resigned or replaced)? Their account becomes a KK member again. Their records stay.</p>
+      <Button variant="outline" loading={m.isPending}
+        onClick={async () => { if (await confirm({ title: `Make ${member.firstName} a KK member?`, message: `${member.firstName} ${member.lastName} will no longer be an SK officer and will use the member portal. Everything they recorded stays.`, confirmLabel: 'Make KK member' })) m.mutate(); }}>
+        Make KK member
+      </Button>
+    </div>
+  );
+}
+
 export default function Members() {
   const qc = useQueryClient();
+  const { user: me } = useAuth();
+  // The technical administrator manages accounts only (no residency, appointments or personal details)
+  const tech = isSysadmin(me?.role);
   // ?tab=pending opens straight to the review queue (dashboard links here)
   const [params] = useSearchParams();
   const [tab, setTab] = useState(() => (TABS.some((t) => t.key === params.get('tab')) ? params.get('tab') : 'all'));
@@ -107,14 +153,14 @@ export default function Members() {
     <>
       <PageHeader
         title="Member Registry"
-        description="Residents and officials of Barangay Tawiran. Verify residency before granting full access."
+        description="Verify a resident’s residency before they get full access."
         actions={<ArchiveLink tab="users" />}
       />
 
-      {pendingCount > 0 && tab !== 'pending' && (
-        <div className="mb-4 flex flex-col gap-3 rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+      {pendingCount > 0 && tab !== 'pending' && !tech && (
+        <div className="mb-4 flex flex-col gap-3 rounded-xl border border-gold/70 bg-gold/15 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="flex items-center gap-3 text-sm font-medium text-fg">
-            <UserCheck aria-hidden="true" className="h-5 w-5 shrink-0 text-warning" />
+            <UserCheck aria-hidden="true" className="h-5 w-5 shrink-0 text-accent" />
             {pendingCount} kabataan {pendingCount === 1 ? 'is' : 'are'} waiting for residency verification.
           </p>
           <Button size="sm" variant="outline" onClick={() => setTab('pending')}>Review now</Button>
@@ -194,8 +240,9 @@ export default function Members() {
                 </TD>
                 <TD label="Status">
                   <div className="flex flex-wrap justify-end gap-1.5 sm:justify-start">
-                    <Badge variant={u.isActive ? 'success' : 'default'}>{u.isActive ? 'Active' : 'Inactive'}</Badge>
-                    {u.role === 'kabataan' && (
+                    {!u.isActive && <Badge variant="default">Inactive</Badge>}
+                    {u.kkStatus === 'former' && <Badge variant="default" title="Over 30: no longer a KK member. The account and earlier points stay.">Former KK member</Badge>}
+                    {u.role === 'kabataan' && u.kkStatus !== 'former' && (
                       <Badge variant={u.idVerified ? 'success' : 'warning'}>
                         {u.idVerified ? 'Verified' : hasSubmittedId(u) ? 'ID submitted' : 'No ID yet'}
                       </Badge>
@@ -224,7 +271,8 @@ export default function Members() {
       >
         {selected && (
           <div className="space-y-6">
-            {/* Details */}
+            {/* Details (personal: not shown to the technical administrator) */}
+            {!tech && <>
             <div className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-3">
               <Detail label="Sex" value={selected.sex || '—'} />
               <Detail label="Age" value={ageOf(selected) ?? '—'} />
@@ -235,9 +283,13 @@ export default function Members() {
               <Detail label="Address" value={selected.address || '—'} className="col-span-2 sm:col-span-3" />
             </div>
             <RecordStamp record={selected} className="-mt-3" />
+            </>}
+            {selected.kkStatus === 'former' && (
+              <p className="rounded-xl border border-border bg-surface2/50 p-3 text-sm text-muted">Over 30, so no longer a KK member. The account, history and earlier points stay; no new points are earned.</p>
+            )}
 
             {/* Residency verification (kabataan only) */}
-            {selected.role === 'kabataan' && (
+            {selected.role === 'kabataan' && !tech && (
               <div className="rounded-xl border border-border bg-surface2/50 p-4">
                 <div className="flex items-center justify-between gap-3">
                   <div>
@@ -263,7 +315,7 @@ export default function Members() {
                 {showId && (
                   <div className="mt-3">
                     <IdDocumentViewer key={selected._id} endpoint={`/admin/users/${selected._id}/id-document`} />
-                    <p className="mt-1.5 text-xs text-subtle">Personal data — each view is recorded in the audit log.</p>
+                    <p className="mt-1.5 text-xs text-subtle">Personal data. Each view is recorded in the Audit Logs.</p>
                   </div>
                 )}
                 <div className="mt-3">
@@ -282,7 +334,10 @@ export default function Members() {
               </div>
             )}
 
-            {/* Account actions */}
+            {/* Account actions (the technical account is changed only by a technical administrator) */}
+            {selected.role === 'system_admin' && !tech ? (
+              <p className="rounded-xl border border-border p-4 text-sm text-muted">This is the technical administrator account. Only a technical administrator can change it.</p>
+            ) : (
             <div className="rounded-xl border border-border p-4">
               <p className="mb-3 text-sm font-semibold text-fg">Account</p>
               <div className="flex flex-wrap gap-2">
@@ -300,20 +355,27 @@ export default function Members() {
                 )}
               </div>
 
-              {/* Reset password */}
+              {/* A verified KK member elected or appointed to the SK becomes an official (ISO evaluators) */}
+              {!tech && selected.role === 'kabataan' && selected.idVerified && <AppointOfficial member={selected} onDone={() => { setSelected(null); refresh(); }} />}
+              {!tech && ['sk_secretary', 'sk_treasurer', 'sk_kagawad'].includes(selected.role) && <EndOfficial member={selected} onDone={() => { setSelected(null); refresh(); }} />}
+
+              {/* Reset password — kabataan only; SK officials change their own (ISO evaluators) */}
+              {selected.role === 'kabataan' && (
               <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end">
                 <div className="flex-1">
-                  <Input label="Reset password" type="text" placeholder="New password (min 6 chars)"
+                  <Input label="Reset password" type="text" placeholder="New password (min 12 characters)"
                     value={newPass} onChange={(e) => setNewPass(e.target.value)}
                     leftIcon={<KeyRound className="h-4 w-4" />} />
                 </div>
                 <Button variant="outline" loading={resetM.isPending}
-                  disabled={newPass.length < 6}
+                  disabled={newPass.length < 12}
                   onClick={() => resetM.mutate({ id: selected._id, newPassword: newPass })}>
                   Set password
                 </Button>
               </div>
+              )}
             </div>
+            )}
           </div>
         )}
       </Modal>

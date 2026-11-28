@@ -1,15 +1,6 @@
-const authorize = (...roles) => {
-  return (req, res, next) => {
-    if (!req.user) {
-      return res.status(401).json({ message: 'Not authorized' })
-    }
-    if (!roles.includes(req.user.role)) {
-      return res.status(403).json({
-        message: `Access denied. Your role '${req.user.role}' cannot access this.`
-      })
-    }
-    next()
-  }
-}
+// middleware/roleMiddleware.js
+// Kept so existing route files keep working: it is the same check as middleware/authorize.js
+// (one implementation, so the two can never behave differently; audit F-15).
+const authorize = require('./authorize')
 
 module.exports = { authorize }

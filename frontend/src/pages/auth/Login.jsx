@@ -38,7 +38,7 @@ export default function Login() {
     setSubmitting(true);
     try {
       const data = await login(form.email.trim().toLowerCase(), form.password);
-      toast.success('Welcome back!');
+      toast.success('Signed in.');
       navigate(homePath(data.user.role), { replace: true });
     } catch (err) {
       const res = err.response?.data;
@@ -56,7 +56,6 @@ export default function Login() {
   return (
     <AuthLayout
       title="Sign in"
-      subtitle="Welcome back. Sign in to continue to your account."
       footer={
         <>
           Not a member yet?{' '}

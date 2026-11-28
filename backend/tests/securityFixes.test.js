@@ -6,6 +6,8 @@
 //   M-3  kept by design: the SK Chairperson approves every expense, including their own
 // ============================================================
 require('./setup')
+// a mocked document that works whether the code awaits it directly or calls .populate() first
+const doc = (d) => ({ populate: async () => d, then: (ok, bad) => Promise.resolve(d).then(ok, bad) })
 const jwt = require('jsonwebtoken')
 const httpMocks = require('node-mocks-http')
 jest.mock('../models/User')
@@ -65,21 +67,30 @@ describe('M-2: a password change ends older sessions', () => {
   })
 })
 
-describe('M-3 (by design): the SK Chairperson approves every expense, even one they recorded', () => {
+describe('M-3 replaced in Phase 5 (audit F-10): no one approves their own expense', () => {
   const expense = (recordedBy) => ({ _id: 'e1', title: 'Snacks', amount: 500, status: 'pending', isVoided: false, recordedBy, save: jest.fn().mockResolvedValue({}) })
 
-  test('the Chairperson can approve an expense they recorded', async () => {
-    const e = expense(CHAIR._id)
-    Expense.findById = jest.fn().mockResolvedValue(e)
-    Fund.aggregate = jest.fn().mockResolvedValue([{ _id: null, total: 100000 }])
-    Expense.aggregate = jest.fn().mockResolvedValue([])
-    const res = makeRes()
+  test('the Chairperson cannot approve an expense they recorded; the Treasurer can', async () => {
+    const e = expense({ _id: CHAIR._id, role: 'sk_chairperson' })
+    Expense.findById = jest.fn(() => doc(e))
+    let res = makeRes()
     await approveExpense(httpMocks.createRequest({ user: CHAIR, params: { id: 'e1' } }), res)
+    expect(res._status).toBe(403)
+    expect(e.save).not.toHaveBeenCalled()
+    res = makeRes()
+    await approveExpense(httpMocks.createRequest({ user: TREAS, params: { id: 'e1' } }), res)
     expect(res._status).not.toBe(403)
   })
 
+  test('the Treasurer cannot approve another official’s expense, only the Chairperson’s', async () => {
+    Expense.findById = jest.fn(() => doc(expense({ _id: 'sec1', role: 'sk_secretary' })))
+    const res = makeRes()
+    await approveExpense(httpMocks.createRequest({ user: TREAS, params: { id: 'e1' } }), res)
+    expect(res._status).toBe(403)
+  })
+
   test('a voided expense cannot be rejected', async () => {
-    Expense.findById = jest.fn().mockResolvedValue({ ...expense(TREAS._id), isVoided: true })
+    Expense.findById = jest.fn(() => doc({ ...expense(TREAS._id), isVoided: true }))
     const res = makeRes()
     await rejectExpense(httpMocks.createRequest({ user: CHAIR, params: { id: 'e1' }, body: { reason: 'x' } }), res)
     expect(res._status).toBe(400)

@@ -3,14 +3,15 @@
 const express = require('express')
 const router = express.Router()
 const { protect } = require('../middleware/authMiddleware')
-const authorize = require('../middleware/authorize')
+const { can } = require('../middleware/authorize') // who may do what: config/permissions.js
 const ctrl = require('../controllers/archiveController')
 
-const SK = ['admin', 'sk_chairperson', 'sk_secretary', 'sk_treasurer', 'sk_kagawad']
 
-router.get('/summary',              protect, authorize(...SK), ctrl.getSummary)
-router.get('/:type',                protect, authorize(...SK), ctrl.listArchived)
-router.post('/:type/:id/restore',   protect, authorize(...SK), ctrl.restoreArchived)
-router.delete('/:type/:id',         protect, authorize(...SK), ctrl.purgeArchived)
+router.get('/summary',              protect, can('archive.view'), ctrl.getSummary)
+router.post('/year-end',            protect, can('archive.year_end'), ctrl.yearEnd) // archive a finished year
+router.get('/:type',                protect, can('archive.view'), ctrl.listArchived)
+router.get('/:type/:id/history',    protect, can('archive.view'), ctrl.getHistory) // what happened to it before
+router.post('/:type/:id/restore',   protect, can('archive.view'), ctrl.restoreArchived)
+router.delete('/:type/:id',         protect, can('archive.view'), ctrl.purgeArchived)
 
 module.exports = router

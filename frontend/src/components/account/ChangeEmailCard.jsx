@@ -131,7 +131,7 @@ export default function ChangeEmailCard() {
               <MailCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
               <p>
                 Enter the code we sent to <b className="break-all text-fg">{pending}</b>. Your email stays
-                {' '}<b className="break-all text-fg">{user?.email}</b> until you confirm.
+                {' '}<b className="break-all text-fg">{user?.email}</b> until you confirm. The email comes from “e-SK Manage”; if it isn’t in the inbox, check Spam or Promotions.
               </p>
             </div>
             <OtpInput value={code} onChange={setCode} />

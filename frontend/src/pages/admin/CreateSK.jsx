@@ -12,6 +12,7 @@ import api from '../../lib/api';
 import { Card, CardContent, Button, PageHeader } from '../../components/ui';
 import { cn } from '../../lib/utils';
 import { pdfToLines } from '../../lib/pdfText';
+import { FILE_RULES, fileRuleText, fileProblem } from '../../lib/fileRules';
 
 const ROLES = [
   { value: 'sk_chairperson', label: 'SK Chairperson', note: 'Head of the council', single: true },
@@ -113,7 +114,9 @@ function BulkUpload() {
 
   const pickFile = async (e) => {
     const file = e.target.files?.[0];
-    if (file) await handleFile(file);
+    const bad = fileProblem(file, FILE_RULES.roster);
+    if (bad) toast.error(bad);
+    else if (file) await handleFile(file);
     if (fileRef.current) fileRef.current.value = '';
   };
 
@@ -125,7 +128,7 @@ function BulkUpload() {
       if (name.endsWith('.pdf')) {
         try { parsed = await parsePdf(file); }
         catch { toast.error('Could not read that PDF. Please use the Excel/CSV template instead.'); setParsing(false); return; }
-        if (parsed.length) toast('PDF read is approximate — please review every row.', { icon: '⚠️' });
+        if (parsed.length) toast('Reading a PDF is approximate. Please review every row.', { icon: '⚠️' });
       } else if (/\.(xlsx|xls|csv)$/.test(name)) {
         parsed = await parseWorkbook(file);
       } else {
@@ -178,11 +181,11 @@ function BulkUpload() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-sm font-bold text-fg">Upload a roster file</p>
-            <p className="text-sm text-muted">Excel/CSV is most accurate. PDF is best-effort — review each row.</p>
+            <p className="text-sm text-muted">{fileRuleText(FILE_RULES.roster)}. Excel or CSV is the most accurate; from a PDF, check each row.</p>
           </div>
           <div className="flex gap-2">
             <Button variant="outline" size="sm" onClick={downloadTemplate}><Download className="h-4 w-4" /> Template</Button>
-            <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv,.pdf" className="hidden" aria-label="Choose a file of SK officers to import" onChange={pickFile} />
+            <input ref={fileRef} type="file" accept={FILE_RULES.roster.accept} className="hidden" aria-label="Choose a file of SK officers to import" onChange={pickFile} />
             <Button size="sm" onClick={() => fileRef.current?.click()} disabled={parsing}>
               {parsing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />} Upload file
             </Button>
@@ -259,7 +262,7 @@ function BulkUpload() {
             {(result.created || []).some((c) => c.tempPassword) && (
               <div className="rounded-lg border border-warning/30 bg-warning/10 p-3">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs font-semibold text-fg">Temporary passwords — shown only now. Give each officer theirs; they change it in Settings.</p>
+                  <p className="text-xs font-semibold text-fg">Temporary passwords, shown only now. Give each officer theirs; they change it in Settings.</p>
                   <Button variant="outline" size="sm" onClick={() => {
                     const text = result.created.filter((c) => c.tempPassword).map((c) => `${c.email}\t${c.tempPassword}`).join('\n');
                     navigator.clipboard?.writeText(text).then(() => toast.success('Copied.'), () => toast.error('Could not copy.'));
@@ -277,7 +280,7 @@ function BulkUpload() {
                 {result.skipped.map((s, i) => (
                   <li key={i} className="flex items-start gap-2 text-xs text-muted">
                     <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
-                    <span><b className="text-fg">{s.label}</b> — {s.reason}</span>
+                    <span><b className="text-fg">{s.label}</b>: {s.reason}</span>
                   </li>
                 ))}
               </ul>
@@ -319,7 +322,7 @@ function SingleCreate() {
     e.preventDefault();
     if (!form.firstName.trim() || !form.lastName.trim()) return toast.error('Enter the first and last name.');
     if (!/^\S+@\S+\.\S+$/.test(form.email)) return toast.error('Enter a valid email address.');
-    if (form.password.length < 6) return toast.error('Password must be at least 6 characters.');
+    if (form.password.length < 12) return toast.error('Password must be at least 12 characters.');
     createM.mutate({ ...form, firstName: form.firstName.trim(), lastName: form.lastName.trim(), email: form.email.trim().toLowerCase() });
   };
 
@@ -365,7 +368,7 @@ function SingleCreate() {
             <div>
               <label className={labelCls}>Temporary password</label>
               <div className="relative">
-                <input type={showPw ? 'text' : 'password'} className={cn(inputCls, 'pr-10')} value={form.password} onChange={set('password')} placeholder="Min 6 characters" />
+                <input type={showPw ? 'text' : 'password'} className={cn(inputCls, 'pr-10')} value={form.password} onChange={set('password')} placeholder="Min 12 characters" />
                 <button type="button" onClick={() => setShowPw((v) => !v)} aria-label={showPw ? 'Hide password' : 'Show password'} className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-subtle hover:bg-surface2">
                   {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
@@ -397,7 +400,7 @@ export default function CreateSKAccount() {
   return (
     <div className="mx-auto w-full max-w-3xl space-y-5">
       <PageHeader className="mb-0" title="Add SK Officer"
-        description="SK officials can’t self-register — create their sign-in accounts here, one at a time or in bulk." />
+        description="SK officials can’t register themselves. Create their sign-in accounts here, one at a time or in bulk." />
 
       <div className="inline-flex rounded-xl bg-surface2 p-1">
         {[{ k: 'single', label: 'One at a time' }, { k: 'bulk', label: 'Bulk upload' }].map((t) => (

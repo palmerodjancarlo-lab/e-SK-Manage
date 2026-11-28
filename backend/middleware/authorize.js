@@ -26,4 +26,11 @@ authorize.SK_SECRETARY  = ['sk_chairperson','sk_secretary','admin']
 authorize.SK_ATTENDANCE = ['sk_chairperson','sk_secretary','sk_treasurer','sk_kagawad','admin']
 authorize.ALL_SK        = ['sk_chairperson','sk_secretary','sk_treasurer','sk_kagawad','admin']
 
+// can('finance.approve'): the route asks for a permission from config/permissions.js
+authorize.can = (key) => {
+  const { PERMISSIONS } = require('../config/permissions')
+  if (!PERMISSIONS[key]) throw new Error(`Unknown permission: ${key}`) // caught when the server starts
+  return authorize(...PERMISSIONS[key])
+}
+
 module.exports = authorize

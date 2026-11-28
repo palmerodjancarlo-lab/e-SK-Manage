@@ -20,7 +20,9 @@ import ChangeEmailCard from '../../components/account/ChangeEmailCard';
 import AppearanceCard from '../../components/account/AppearanceCard';
 import AccountCard from '../../components/account/AccountCard';
 
-const ROLE_LABEL = { admin: 'Head / Chairperson', sk_chairperson: 'SK Chairperson' };
+const ROLE_LABEL = { admin: 'Head / Chairperson', sk_chairperson: 'SK Chairperson', system_admin: 'Technical administrator' };
+// The technical administrator has only their own account tabs
+const TECH_TABS = ['profile', 'security', 'appearance', 'account'];
 
 const TABS = [
   { key: 'profile', label: 'Profile', icon: UserRound, description: 'Name, contact and address' },
@@ -44,7 +46,8 @@ const ROLES_INFO = [
 export default function AdminSettings() {
   const { user } = useAuth();
   const profileQ = useQuery({ queryKey: ['profile'], queryFn: async () => (await api.get('/auth/profile')).data.user });
-  const sysQ = useQuery({ queryKey: ['system-info'], queryFn: async () => (await api.get('/settings/system')).data, refetchInterval: 60000, retry: false });
+  const tech = user?.role === 'system_admin';
+  const sysQ = useQuery({ queryKey: ['system-info'], queryFn: async () => (await api.get('/settings/system')).data, refetchInterval: 60000, retry: false, enabled: !tech });
   const me = profileQ.data || user || {};
   const pending = sysQ.data?.counts?.pendingVerification || 0;
 
@@ -53,12 +56,12 @@ export default function AdminSettings() {
   }
 
   const roleText = ROLE_LABEL[me.role] || 'Administrator';
-  const tabs = TABS.map((t) => (t.key === 'system' && pending ? { ...t, badge: pending } : t));
+  const tabs = TABS.filter((t) => !tech || TECH_TABS.includes(t.key)).map((t) => (t.key === 'system' && pending ? { ...t, badge: pending } : t));
 
   return (
     <SettingsShell
       me={me}
-      eyebrow="Head Console · Settings"
+      eyebrow={tech ? 'Technical administration · Settings' : 'Head Console · Settings'}
       chips={<span className="rounded-md bg-white/15 px-2.5 py-1 text-xs font-semibold">{roleText}</span>}
       tabs={tabs}
       render={(tab) => ({
@@ -68,7 +71,7 @@ export default function AdminSettings() {
         roles: <Roles />,
         system: <SystemPanel q={sysQ} />,
         appearance: <AppearanceCard />,
-        account: <AccountCard me={me} roleLabel={roleText} note="You hold the highest access level in e-SK Manage." />,
+        account: <AccountCard me={me} roleLabel={roleText} note={tech ? 'You look after accounts, SK terms and the handover. You cannot see or change money, residency documents or points.' : 'You hold the highest access level in e-SK Manage.'} />,
       }[tab])}
     />
   );
@@ -91,7 +94,7 @@ function ContactForm({ initial }) {
 
   const saveM = useMutation({
     mutationFn: (p) => api.put('/settings', p),
-    onSuccess: () => { toast.success('Saved — the landing page now shows this.'); setSaved(form); qc.invalidateQueries({ queryKey: ['public-settings'] }); },
+    onSuccess: () => { toast.success('Saved. The landing page now shows this.'); setSaved(form); qc.invalidateQueries({ queryKey: ['public-settings'] }); },
     onError: (e) => toast.error(e.response?.data?.message || 'Could not save.'),
   });
 
@@ -163,6 +166,7 @@ function Roles() {
           </div>
         ))}
       </div>
+      <Link to="/admin/permissions" className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline">See every action and who may do it <ChevronRight aria-hidden="true" className="h-4 w-4" /></Link>
     </SettingsCard>
   );
 }
@@ -195,7 +199,7 @@ function SystemPanel({ q }) {
       const a = Object.assign(document.createElement('a'), { href: url, download: `esk-backup-${new Date().toISOString().slice(0, 10)}.json` });
       document.body.appendChild(a); a.click(); a.remove();
       URL.revokeObjectURL(url);
-      toast.success('Backup downloaded. It contains personal data — store it securely.');
+      toast.success('Backup downloaded. It contains personal data, so store it securely.');
     } catch {
       toast.error('Export failed. Try again.');
     } finally {

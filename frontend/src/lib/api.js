@@ -48,7 +48,7 @@ api.interceptors.response.use(
 
 // Message for a request that never reached the server (after the retries above)
 export const connectionMessage = (err) => (err?.code === 'ECONNABORTED'
-  ? 'The server is taking long to respond — it may still be starting. Please try again in a moment.'
+  ? 'The server is taking long to respond. It may still be starting. Please try again in a moment.'
   : 'Unable to reach the server. Check your connection and try again.')
 
 export default api

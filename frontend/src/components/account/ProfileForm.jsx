@@ -9,6 +9,7 @@ import { useAuth } from '../../context/auth-store';
 import { Button, Input, Select } from '../ui';
 import { isKabataan } from '../../lib/roles';
 import SettingsCard from './SettingsCard';
+import { SITIOS } from '../../lib/barangay';
 
 const FIELDS = ['firstName', 'lastName', 'sex', 'civilStatus', 'contactNumber', 'purok', 'address'];
 const PH_MOBILE = /^(\+?63|0)9\d{9}$/;
@@ -26,6 +27,10 @@ export default function ProfileForm({ me }) {
   const [busy, setBusy] = useState(false);
 
   const official = me && !isKabataan(me.role);
+  // A KK member corrects their own name until their residency ID is verified; after that, and for
+  // officials, the SK Chairperson corrects it in the Member Registry (the server enforces the same)
+  const nameLocked = !(me?.role === 'kabataan' && !me?.idVerified);
+  const nameHint = !nameLocked ? 'You can correct your name until the SK Chairperson verifies your residency ID. Use the name on your ID.' : me?.idVerified ? 'Verified with your ID. Ask the SK Chairperson to correct it.' : ['admin', 'sk_chairperson'].includes(me?.role) ? 'Correct your name in Member Registry → Manage.' : 'Ask the SK Chairperson to correct it.';
   const dirty = form.showContact !== saved.showContact || FIELDS.some((k) => String(form[k] ?? '').trim() !== String(saved[k] ?? '').trim());
   const on = (e) => {
     setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
@@ -79,20 +84,26 @@ export default function ProfileForm({ me }) {
         }
       >
         <div className="grid gap-5 sm:grid-cols-2">
-          <Input label="First name" name="firstName" value={form.firstName} onChange={on} error={errors.firstName} autoComplete="given-name" />
-          <Input label="Last name" name="lastName" value={form.lastName} onChange={on} error={errors.lastName} autoComplete="family-name" />
+          <Input label="First name" name="firstName" value={form.firstName} onChange={on} error={errors.firstName} autoComplete="given-name"
+            disabled={nameLocked} hint={nameHint} />
+          <Input label="Last name" name="lastName" value={form.lastName} onChange={on} error={errors.lastName} autoComplete="family-name" disabled={nameLocked} />
           <Select label="Sex" name="sex" value={form.sex} onChange={on}>
-            <option value="">Not set</option><option value="Male">Male</option><option value="Female">Female</option><option value="Prefer not to say">Prefer not to say</option>
+            <option value="">Not set</option><option value="Male">Male</option><option value="Female">Female</option>
+            {form.sex && !['Male', 'Female'].includes(form.sex) && <option value={form.sex}>{form.sex}</option>}
           </Select>
           <Select label="Civil status" name="civilStatus" value={form.civilStatus} onChange={on}>
-            <option value="">Prefer not to say</option><option value="Single">Single</option><option value="Married">Married</option>
+            <option value="">Not set</option><option value="Single">Single</option><option value="Married">Married</option>
             <option value="Widowed">Widowed</option><option value="Separated">Separated</option>
           </Select>
           <Input label="Mobile number" name="contactNumber" type="tel" inputMode="tel" autoComplete="tel" value={form.contactNumber} onChange={on}
             error={errors.contactNumber} placeholder="0917 123 4567" leftIcon={<Phone className="h-4 w-4" />} />
-          <Input label="Sitio" name="purok" value={form.purok} onChange={on} placeholder="Your sitio in Tawiran" leftIcon={<MapPin className="h-4 w-4" />} />
+          <Select label="Sitio" name="purok" value={form.purok} onChange={on}>
+            <option value="">Not set</option>
+            {SITIOS.map((s) => <option key={s} value={s}>{s}</option>)}
+            {form.purok && !SITIOS.includes(form.purok) && <option value={form.purok}>{form.purok} (old entry)</option>}
+          </Select>
           <div className="sm:col-span-2">
-            <Input label="Complete address" name="address" value={form.address} onChange={on} placeholder="House no., street — Barangay Tawiran" autoComplete="street-address" />
+            <Input label="House no. / landmark" name="address" value={form.address} onChange={on} placeholder="e.g. House 12, near the chapel" leftIcon={<MapPin className="h-4 w-4" />} />
           </div>
         </div>
         {official && (

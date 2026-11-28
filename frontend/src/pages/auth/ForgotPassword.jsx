@@ -36,7 +36,7 @@ export default function ForgotPassword() {
   const doReset = async (e) => {
     e.preventDefault();
     if (code.trim().length !== 6) return toast.error('Enter the 6-digit code.');
-    if (password.length < 6) return toast.error('Password must be at least 6 characters.');
+    if (password.length < 12) return toast.error('Password must be at least 12 characters.');
     if (password !== confirm) return toast.error('Passwords do not match.');
     setSubmitting(true);
     try {
@@ -56,7 +56,7 @@ export default function ForgotPassword() {
       subtitle={
         step === 1
           ? "Enter your email and we'll send a 6-digit reset code."
-          : `Enter the code sent to ${email} and choose a new password.`
+          : `Enter the code sent to ${email} and choose a new password. It comes from “e-SK Manage”; if it isn’t in your inbox, check Spam or Promotions.`
       }
       footer={<Link to="/login" className="font-semibold text-primary hover:underline">Back to sign in</Link>}
     >

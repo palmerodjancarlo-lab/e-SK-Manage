@@ -1,6 +1,7 @@
 // src/pages/sk/Settings.jsx — SK officer account settings
 // cspell:words kagawad Tawiran
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { UserRound, Lock, Palette, ShieldCheck } from 'lucide-react';
 import api from '../../lib/api';
 import { roleLabel } from '../../lib/roles';
@@ -39,7 +40,7 @@ export default function SKSettings() {
         profile: <ProfileForm key={me._id} me={me} />,
         security: <><ChangeEmailCard /><PasswordCard /></>,
         appearance: <AppearanceCard />,
-        account: <AccountCard me={me} roleLabel={roleLabel(me.role)} note="SK officer accounts are created and managed by the SK Chairperson." />,
+        account: <><AccountCard me={me} roleLabel={roleLabel(me.role)} note="SK officer accounts are created and managed by the SK Chairperson." /><Link to="/sk/permissions" className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline"><ShieldCheck aria-hidden="true" className="h-4 w-4" /> Who can do what</Link></>,
       }[tab])}
     />
   );

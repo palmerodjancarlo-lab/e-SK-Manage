@@ -1,8 +1,8 @@
-// Our SK Council — the council as an organizational chart: the SK Chairperson at the top, the
+// Our SK Officials — the officials as an organizational chart: the SK Chairperson at the top, the
 // Secretary and Treasurer under them, then the SK Members, each with the committee they head.
 // Committees come from the list the SK Chairperson keeps (Programs & Projects → Committees).
 import { useQuery } from '@tanstack/react-query';
-import { Landmark, Crown, Mail, Phone, UsersRound } from 'lucide-react';
+import { Landmark, Crown, Mail, Phone, UsersRound, History } from 'lucide-react';
 import api from '../../lib/api';
 import { Spinner, Avatar, EmptyState } from '../../components/ui';
 import { roleLabel, SK_ROLES, HEAD_ROLES, ROLES } from '../../lib/roles';
@@ -55,6 +55,11 @@ export default function KabSKBoard() {
     queryKey: ['members-roster'],
     queryFn: async () => (await api.get('/auth/members')).data.users,
   });
+  const termsQ = useQuery({
+    queryKey: ['council-terms'],
+    queryFn: async () => (await api.get('/council/terms')).data.terms || [],
+    staleTime: 5 * 60 * 1000,
+  });
   const committeesQ = useQuery({
     queryKey: ['committees'],
     queryFn: async () => (await api.get('/committees')).data.committees || [],
@@ -76,10 +81,13 @@ export default function KabSKBoard() {
         <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-xs font-bold uppercase tracking-wider text-primary">
           <Landmark className="h-3.5 w-3.5" /> Sangguniang Kabataan
         </span>
-        <h1 className="mt-3 text-3xl font-extrabold text-fg">Our SK Council</h1>
+        <h1 className="mt-3 text-3xl font-extrabold text-fg">Our SK Officials</h1>
         <p className="mx-auto mt-2 max-w-xl text-sm text-muted">
           The youth leaders serving Barangay Tawiran, Santa Cruz, Marinduque, and the committee each one heads.
         </p>
+        {head?.termStart && head?.termEnd && (
+          <p className="mt-2 text-sm font-semibold text-fg">Term {head.termStart}–{head.termEnd}</p>
+        )}
       </div>
 
       {roster.isLoading ? (
@@ -97,6 +105,22 @@ export default function KabSKBoard() {
             </p>
           )}
         </div>
+      )}
+
+      {(termsQ.data || []).length > 0 && (
+        <section aria-labelledby="past-councils" className="border-t border-border pt-8">
+          <h2 id="past-councils" className="flex items-center justify-center gap-2 text-center text-lg font-bold text-fg"><History aria-hidden="true" className="h-5 w-5 text-primary" /> Past SK officials</h2>
+          <ul className="mx-auto mt-4 grid max-w-4xl gap-3 sm:grid-cols-2">
+            {termsQ.data.map((t) => (
+              <li key={t._id} className="rounded-xl border border-border bg-surface p-4">
+                <p className="font-bold text-fg">{t.startYear}–{t.endYear}</p>
+                <ul className="mt-2 space-y-1 text-sm">
+                  {t.officials.map((o, i) => <li key={i} className="flex justify-between gap-3"><span className="text-fg">{o.name}</span><span className="text-muted">{o.position}</span></li>)}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </div>
   );

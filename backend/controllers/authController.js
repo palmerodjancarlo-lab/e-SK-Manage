@@ -8,6 +8,7 @@ const crypto   = require('crypto')
 const { sendVerificationEmail, sendResetEmail, sendEmailChangeCode, sendEmailChangedNotice, CODE_MINUTES } = require('../utils/sendEmail')
 const { streamIdDocument } = require('../utils/idDocuments')
 const cleanupUser = require('../utils/cleanupUser')
+const { SITIOS, SEXES, MIN_PASSWORD, sameName } = require('../config/barangay')
 
 // Generate a 6-digit code from a cryptographically secure source
 const genCode = () => String(crypto.randomInt(100000, 1000000))
@@ -24,10 +25,18 @@ const keepOrNewCode = (current, expires) => (
     : { code: genCode(), fresh: true }
 )
 
-// Send an email without making the person wait for Gmail. The code is already saved,
-// so if delivery is slow or fails they can press "Resend code".
-const sendLater = (label, sending) => {
-  Promise.resolve().then(sending).catch((err) => console.error(`[email] ${label} failed:`, err.message))
+// Email the code BEFORE answering. The API runs on Vercel, which may pause the function as soon
+// as it answers, so an email sent "after" the answer could wait until someone else uses the site
+// (members saw codes arrive very late). Gmail normally accepts it in 1–4 seconds; the code is
+// saved first, so if sending fails the person can still press "Resend code".
+const sendNow = async (label, sending) => {
+  try {
+    await sending()
+    return true
+  } catch (err) {
+    console.error(`[email] ${label} failed:`, err.message)
+    return false
+  }
 }
 
 // A code is thrown away after this many wrong guesses, so it cannot be brute-forced
@@ -75,11 +84,17 @@ const register = async (req, res) => {
     if (!firstName || !lastName || !email || !password) {
       return res.status(400).json({ message: 'Please fill all required fields.' })
     }
-    if (!address || !purok) {
-      return res.status(400).json({ message: 'Please provide your sitio and complete address in Barangay Tawiran.' })
+    if (!purok || !SITIOS.includes(purok)) {
+      return res.status(400).json({ message: 'Choose your sitio in Barangay Tawiran.' })
     }
-    if (!sex || !birthDate) {
-      return res.status(400).json({ message: 'Please provide your sex and birthdate.' })
+    if (!address) {
+      return res.status(400).json({ message: 'Enter your house number or a landmark near your house.' })
+    }
+    if (!SEXES.includes(sex) || !birthDate) {
+      return res.status(400).json({ message: 'Please choose Male or Female and enter your birthdate.' })
+    }
+    if (password.length < MIN_PASSWORD) {
+      return res.status(400).json({ message: `Use a password of at least ${MIN_PASSWORD} characters.` })
     }
     // SK age range 15–30
     const _age = Math.floor((Date.now() - new Date(birthDate).getTime()) / (365.25*24*60*60*1000))
@@ -96,6 +111,15 @@ const register = async (req, res) => {
     const existing = await User.findOne({ email }).select('+verificationCode +verificationExpires')
     if (existing && (existing.isVerified || existing.role !== 'kabataan')) {
       return res.status(400).json({ message: 'Email is already registered.' })
+    }
+    // One account per person: the same full name can't register again (with another email).
+    // An unfinished sign-up with this same email is not a duplicate — it is finished below.
+    const twin = await User.findOne({
+      firstName: sameName(firstName), lastName: sameName(lastName),
+      ...(existing ? { _id: { $ne: existing._id } } : {}),
+    }).select('_id')
+    if (twin) {
+      return res.status(400).json({ message: 'An account with this name already exists. If it is yours, sign in or use "Forgot password". If you are a different person with the same name, ask the SK office to help you register.' })
     }
 
     let user
@@ -125,9 +149,7 @@ const register = async (req, res) => {
       })
     }
 
-    // Send the code in the background: it's saved already, so the person goes straight to
-    // "Enter your code" instead of waiting on Gmail (and can press Resend if it's slow).
-    sendLater('verification code', () => sendVerificationEmail(user.email, user.firstName, user.verificationCode))
+    const sent = await sendNow('verification code', () => sendVerificationEmail(user.email, user.firstName, user.verificationCode))
 
     await AuditLog.create({
       user:    user._id,
@@ -136,9 +158,12 @@ const register = async (req, res) => {
     }).catch(() => {})
 
     res.status(201).json({
-      message: 'Verification code sent! Check your email.',
+      message: sent
+        ? 'Verification code sent. Check your email, including the Spam folder.'
+        : 'Your details are saved, but the email could not be sent just now. Press “Resend code” in a minute.',
       email:   user.email,
       needsVerification: true,
+      emailSent: sent,
     })
   } catch (error) {
     serverError(res, error)
@@ -173,8 +198,8 @@ const login = async (req, res) => {
       })
     }
 
-    // Fire-and-forget — don't make the user wait on the audit write.
-    AuditLog.create({
+    // Awaited: on Vercel a write started after the answer may never finish (a few ms)
+    await AuditLog.create({
       user:    user._id,
       action:  'LOGIN',
       details: `${user.email} logged in as ${user.role}`,
@@ -223,7 +248,33 @@ const updateProfile = async (req, res) => {
       return res.status(400).json({ message: 'To change your email, use "Change email" — we will send a code to the new address.' })
     }
 
-    const updates = { firstName, lastName, contactNumber, address, purok }
+    // Names: a KK member may correct their own name until the SK Chairperson verifies their residency
+    // ID (the ID is what confirms the name). After that, and for officials, the Chairperson corrects
+    // it in the Member Registry. One account per name still holds; every change is logged.
+    const locked = req.user.role !== 'kabataan' || !!req.user.idVerified
+    const nameChanged = (v, cur) => v !== undefined && String(v).trim() !== String(cur || '').trim()
+    const renaming = nameChanged(firstName, req.user.firstName) || nameChanged(lastName, req.user.lastName)
+    if (renaming && locked) {
+      return res.status(400).json({ message: req.user.idVerified
+        ? 'Your name was verified with your ID, so it can’t be changed here. Ask the SK Chairperson to correct it in the Member Registry.'
+        : 'Your name can’t be changed here. Ask the SK Chairperson to correct it in the Member Registry.' })
+    }
+    const newFirst = renaming ? String(firstName ?? req.user.firstName).trim().replace(/\s+/g, ' ') : null
+    const newLast = renaming ? String(lastName ?? req.user.lastName).trim().replace(/\s+/g, ' ') : null
+    if (renaming) {
+      if (!newFirst || !newLast) return res.status(400).json({ message: 'Enter your first and last name.' })
+      if (newFirst.length > 60 || newLast.length > 60) return res.status(400).json({ message: 'Your name is too long.' })
+      const twin = await User.findOne({ firstName: sameName(newFirst), lastName: sameName(newLast), _id: { $ne: req.user._id } }).select('_id')
+      if (twin) return res.status(400).json({ message: 'An account with this name already exists. If you are a different person with the same name, ask the SK office for help.' })
+    }
+    if (purok !== undefined && purok !== '' && purok !== req.user.purok && !SITIOS.includes(purok)) {
+      return res.status(400).json({ message: 'Choose your sitio from the list.' })
+    }
+    if (sex !== undefined && sex !== '' && sex !== req.user.sex && !SEXES.includes(sex)) {
+      return res.status(400).json({ message: 'Choose Male or Female.' })
+    }
+
+    const updates = renaming ? { firstName: newFirst, lastName: newLast, contactNumber, address, purok } : { contactNumber, address, purok }
     if (sex !== undefined) updates.sex = sex
     if (isPWD !== undefined) updates.isPWD = !!isPWD
     if (birthDate) updates.birthDate = birthDate
@@ -237,6 +288,9 @@ const updateProfile = async (req, res) => {
       { new: true, runValidators: true }
     ).select('-password')
 
+    if (renaming) {
+      await AuditLog.create({ user: req.user._id, action: 'CHANGE_OWN_NAME', details: `${req.user.firstName} ${req.user.lastName} corrected their name to ${newFirst} ${newLast} (before ID verification)` }).catch(() => {})
+    }
     res.json({ user, message: 'Profile updated successfully.' })
   } catch (error) {
     serverError(res, error)
@@ -248,8 +302,8 @@ const changePassword = async (req, res) => {
   try {
     const currentPassword = typeof req.body.currentPassword === 'string' ? req.body.currentPassword : ''
     const newPassword     = typeof req.body.newPassword === 'string' ? req.body.newPassword : ''
-    if (!currentPassword || newPassword.length < 6) {
-      return res.status(400).json({ message: 'Enter your current password and a new password of at least 6 characters.' })
+    if (!currentPassword || newPassword.length < MIN_PASSWORD) {
+      return res.status(400).json({ message: `Enter your current password and a new password of at least ${MIN_PASSWORD} characters.` })
     }
     const user = await User.findById(req.user._id).select('+password')
     const isMatch = await user.matchPassword(currentPassword)
@@ -315,7 +369,7 @@ const getMembers = async (req, res) => {
     // members' personal data (address, birthdate, PWD status, etc.).
     if (!OFFICIAL_ROLES.includes(req.user.role)) {
       const officials = await User.find({ role: { $in: OFFICIAL_ROLES }, isActive: true })
-        .select('firstName lastName role position photo email contactNumber isActive showContact')
+        .select('firstName lastName role position photo email contactNumber isActive showContact termStart termEnd')
         .sort({ createdAt: 1 })
         .lean()
       // Contact details only when the official chose to publish them
@@ -334,7 +388,7 @@ const getMembers = async (req, res) => {
         'points', 'isActive', 'isVerified', 'idVerified', 'idVerifiedAt',
         'isPWD', 'sex', 'birthDate', 'civilStatus',
         'municipality', 'barangay', 'photo', 'address', 'purok',
-        'contactNumber', 'createdAt',
+        'contactNumber', 'createdAt', 'termStart', 'termEnd',
       ].join(' '))
       .sort({ createdAt: -1 })
     res.json({ users: members })
@@ -423,7 +477,12 @@ const resendCode = async (req, res) => {
     if (fresh) user.verificationAttempts = 0
     await user.save()
 
-    sendLater('verification code (resend)', () => sendVerificationEmail(user.email, user.firstName, code))
+    const sent = await sendNow('verification code (resend)', () => sendVerificationEmail(user.email, user.firstName, code))
+    if (!sent) {
+      // nothing went out, so let them try again right away
+      await User.updateOne({ _id: user._id }, { $unset: { verificationSentAt: 1 } }).catch(() => {})
+      return res.status(503).json({ message: 'The email could not be sent just now. Please try again in a minute.' })
+    }
 
     res.json({
       message: fresh ? 'A new code is on the way. Check your email.' : 'We sent your code again. It is the same code as before.',
@@ -461,7 +520,7 @@ const forgotPassword = async (req, res) => {
     if (fresh) user.resetAttempts = 0
     await user.save()
 
-    sendLater('password reset code', () => sendResetEmail(user.email, user.firstName, code))
+    await sendNow('password reset code', () => sendResetEmail(user.email, user.firstName, code))
 
     await AuditLog.create({
       user: user._id, action: 'FORGOT_PASSWORD',
@@ -484,8 +543,8 @@ const resetPassword = async (req, res) => {
     if (!email || !code || !newPassword) {
       return res.status(400).json({ message: 'Email, code, and new password are required.' })
     }
-    if (newPassword.length < 6) {
-      return res.status(400).json({ message: 'Password must be at least 6 characters.' })
+    if (newPassword.length < MIN_PASSWORD) {
+      return res.status(400).json({ message: `Password must be at least ${MIN_PASSWORD} characters.` })
     }
 
     const user = await User.findOne({ email }).select('+resetCode +resetExpires +password')
@@ -599,8 +658,8 @@ const confirmEmailChange = async (req, res) => {
     user.emailChangeAttempts = 0
     await user.save()
 
-    sendEmailChangedNotice(oldEmail, user.firstName, user.email).catch(() => {})
-    AuditLog.create({
+    await sendEmailChangedNotice(oldEmail, user.firstName, user.email).catch((e) => console.error('[email] change notice failed:', e.message))
+    await AuditLog.create({
       user: user._id, action: 'CHANGE_EMAIL',
       details: `${user.firstName} ${user.lastName} changed their email from ${oldEmail} to ${user.email}`,
     }).catch(() => {})

@@ -72,7 +72,7 @@ export default function VerifyEmail() {
           <MailCheck aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
           <div>
             {stateEmail ? <>We sent a code to <b className="break-all">{stateEmail}</b>.</> : 'Enter the email you registered with and the code we sent to it.'}
-            <span className="mt-1 block text-muted">It can take a few minutes to arrive, so check Spam or Promotions too. The code works for 15 minutes, and resending sends the <b className="text-fg">same code</b>, so any of the emails will work.</span>
+            <span className="mt-1 block text-muted">It comes from “e-SK Manage” and can take a few minutes to arrive, so check Spam or Promotions too. The code works for 15 minutes, and resending sends the <b className="text-fg">same code</b>, so any of the emails will work.</span>
           </div>
         </div>
 

@@ -2,7 +2,13 @@
 // Admin manages all user accounts
 // Admin creates SK official accounts — they cannot self-register
 
+// The technical administrator keeps the system from being locked out when the SK changes, so the
+// SK cannot switch it off, reset its password or archive it; only another technical administrator can.
+const protectSysadmin = (target, actor) => (target?.role === 'system_admin' && actor?.role !== 'system_admin'
+  ? 'This is the technical administrator account. Only a technical administrator can change it.' : null)
+
 const User     = require('../models/User')
+const { kkStatus, ageFrom } = require('../config/pointsPolicy')
 const serverError = require('../utils/serverError')
 const AuditLog = require('../models/AuditLog')
 const { streamIdDocument } = require('../utils/idDocuments')
@@ -14,16 +20,30 @@ const SK_ROLES = ['sk_chairperson','sk_secretary','sk_treasurer','sk_kagawad']
 const SINGLE_ROLES = ['sk_chairperson','sk_secretary','sk_treasurer']
 // A random temporary password per account (a shared default would let anyone who knows it
 // into every new SK account). Shown once to the Chairperson in the create result.
-const tempPassword = () => `sk-${require('crypto').randomBytes(5).toString('hex')}`
+const { MIN_PASSWORD } = require('../config/barangay')
+const tempPassword = () => `sk-${require('crypto').randomBytes(8).toString('hex')}`
 
 // GET /api/admin/users
+// What the technical administrator sees of an account (Phase 2): who it is and whether it works
+const ACCOUNT_FIELDS = 'firstName lastName email role position isActive isVerified idVerified termStart termEnd createdAt updatedAt createdBy updatedBy birthDate'
+// KK membership status (active, pending, inactive, former, official). The birth date is used for the
+// status only; the technical administrator gets the age, not the date.
+const withStatus = (viewer) => (u) => {
+  // lean() drops the model's virtuals: add back `id` and `age` so the response keeps its shape
+  const out = { ...u, id: String(u._id), age: ageFrom(u.birthDate) ?? null, kkStatus: kkStatus(u) }
+  if (viewer?.role === 'system_admin') delete out.birthDate
+  return out
+}
+
 const getUsers = async (req, res) => {
   try {
     const { role } = req.query
     // archived accounts live in the Archive, not the registry
     const filter = role ? { role, archivedAt: null } : { archivedAt: null }
-    const users = await User.find(filter).sort({ createdAt:-1 }).select('-password').populate('createdBy updatedBy', 'firstName lastName')
-    res.json({ users })
+    // The technical administrator manages accounts only: no personal details or residency documents
+    const fields = req.user?.role === 'system_admin' ? ACCOUNT_FIELDS : '-password'
+    const users = await User.find(filter).sort({ createdAt:-1 }).select(fields).populate('createdBy updatedBy', 'firstName lastName').lean()
+    res.json({ users: users.map(withStatus(req.user)) })
   } catch (error) {
     serverError(res, error)
   }
@@ -32,9 +52,9 @@ const getUsers = async (req, res) => {
 // GET /api/admin/users/:id
 const getUser = async (req, res) => {
   try {
-    const user = await User.findById(req.params.id).select('-password')
+    const user = await User.findById(req.params.id).select(req.user?.role === 'system_admin' ? ACCOUNT_FIELDS : '-password').lean()
     if (!user) return res.status(404).json({ message: 'User not found.' })
-    res.json({ user })
+    res.json({ user: withStatus(req.user)(user) })
   } catch (error) {
     serverError(res, error)
   }
@@ -49,6 +69,9 @@ const createSKAccount = async (req, res) => {
 
     if (!firstName || !lastName || !email || !password || !role) {
       return res.status(400).json({ message: 'All fields are required.' })
+    }
+    if (String(password).length < MIN_PASSWORD) {
+      return res.status(400).json({ message: `The password must be at least ${MIN_PASSWORD} characters.` })
     }
 
     // Only SK roles allowed through this route
@@ -126,7 +149,7 @@ const bulkCreateSK = async (req, res) => {
       const lastName  = String(o.lastName || '').trim()
       const email     = String(o.email || '').trim().toLowerCase()
       const role      = o.role
-      const typed     = (o.password && String(o.password).length >= 6) ? String(o.password) : ''
+      const typed     = (o.password && String(o.password).length >= MIN_PASSWORD) ? String(o.password) : ''
       const password  = typed || tempPassword()
       const label     = email || `${firstName} ${lastName}`.trim() || `Row ${i + 1}`
 
@@ -174,6 +197,8 @@ const updateUser = async (req, res) => {
     // Personal details only — role, points, verification, email and password have their own flows
     const fields = ['firstName', 'lastName', 'contactNumber', 'address', 'purok', 'position', 'sex', 'civilStatus', 'birthDate', 'isPWD']
     const updates = Object.fromEntries(fields.filter((f) => req.body[f] !== undefined).map((f) => [f, req.body[f]]))
+    const lockedTarget = protectSysadmin(await User.findById(req.params.id).select('role').lean(), req.user)
+    if (lockedTarget) return res.status(403).json({ message: lockedTarget })
     const user = await User.findByIdAndUpdate(req.params.id, updates, { new:true, runValidators:true }).select('-password')
     if (!user) return res.status(404).json({ message: 'User not found.' })
 
@@ -195,6 +220,8 @@ const toggleActive = async (req, res) => {
   try {
     const user = await User.findById(req.params.id)
     if (!user) return res.status(404).json({ message: 'User not found.' })
+    const locked = protectSysadmin(user, req.user)
+    if (locked) return res.status(403).json({ message: locked })
 
     user.isActive = !user.isActive
     await user.save()
@@ -215,11 +242,18 @@ const toggleActive = async (req, res) => {
 // Admin resets a user's password
 const resetPassword = async (req, res) => {
   try {
-    const { newPassword } = req.body
-    if (!newPassword) return res.status(400).json({ message: 'New password is required.' })
+    const newPassword = typeof req.body.newPassword === 'string' ? req.body.newPassword : ''
+    if (newPassword.length < MIN_PASSWORD) return res.status(400).json({ message: `The new password must be at least ${MIN_PASSWORD} characters.` })
 
     const user = await User.findById(req.params.id).select('+password')
     if (!user) return res.status(404).json({ message: 'User not found.' })
+    const locked = protectSysadmin(user, req.user)
+    if (locked) return res.status(403).json({ message: locked })
+    // SK officials keep their passwords to themselves (the ISO evaluators): they change it in
+    // their own Settings, or use "Forgot password" with their email.
+    if (user.role !== 'kabataan') {
+      return res.status(403).json({ message: 'The Chairperson can’t change an SK official’s password. They can change it in Settings, or use “Forgot password” on the sign-in page.' })
+    }
 
     user.password = newPassword
     await user.save()
@@ -245,6 +279,8 @@ const deleteUser = async (req, res) => {
     if (String(req.params.id) === String(req.user._id)) return res.status(400).json({ message: 'You can’t remove your own account here.' })
     const user = await User.findOne({ _id: req.params.id, archivedAt: null })
     if (!user) return res.status(404).json({ message: 'User not found.' })
+    const locked = protectSysadmin(user, req.user)
+    if (locked) return res.status(403).json({ message: locked })
     user.archivedWasActive = user.isActive
     user.isActive = false
     user.archivedAt = new Date()
@@ -335,7 +371,7 @@ const verifyResidency = async (req, res) => {
     const released = changed && verified ? await releaseHeldPoints(user._id) : { count: 0, total: 0 }
     // Tell the member (bell + email) only when the status actually changed,
     // so a repeated click doesn't send duplicates. Not awaited: email can be slow.
-    if (changed) notifyResidencyChange(user, verified, released.total)
+    if (changed) await notifyResidencyChange(user, verified, released.total)
     await AuditLog.create({
       user: req.user._id, action: verified ? 'VERIFY_RESIDENCY' : 'UNVERIFY_RESIDENCY',
       details: `${req.user.firstName} ${req.user.lastName} ${verified?'verified':'un-verified'} residency of ${user.firstName} ${user.lastName}${released.total ? ` — released ${released.total} held pts from ${released.count} check-in(s)` : ''}`,
@@ -355,7 +391,7 @@ const getIdDocument = async (req, res) => {
     const user = await User.findById(req.params.id).select('+idDocument')
     if (!user) return res.status(404).json({ message: 'User not found.' })
 
-    AuditLog.create({
+    await AuditLog.create({
       user: req.user._id, ipAddress: req.ip, action: 'VIEW_ID_DOCUMENT',
       details: `${req.user.firstName} ${req.user.lastName} viewed the residency document of ${user.firstName} ${user.lastName}`,
     }).catch(() => {})
@@ -364,7 +400,62 @@ const getIdDocument = async (req, res) => {
   } catch (error) { serverError(res, error) }
 }
 
+// PUT /api/admin/users/:id/appoint { role, position?, termStart?, termEnd? }
+// A KK member elected or appointed to the SK keeps their account and becomes an SK official
+// (the ISO evaluators: "status of kabataan to SK"). Only one Chairperson, Secretary and Treasurer.
+const appointOfficial = async (req, res) => {
+  try {
+    const role = typeof req.body.role === 'string' ? req.body.role : ''
+    if (!['sk_secretary', 'sk_treasurer', 'sk_kagawad'].includes(role)) {
+      return res.status(400).json({ message: 'Choose SK Secretary, SK Treasurer or SK Member. A new Chairperson takes over through a new council term.' })
+    }
+    const user = await User.findById(req.params.id)
+    if (!user) return res.status(404).json({ message: 'User not found.' })
+    if (user.role !== 'kabataan') return res.status(400).json({ message: 'This account is already an SK official.' })
+    if (!user.idVerified) return res.status(400).json({ message: 'Verify this member’s residency first.' })
+    if (SINGLE_ROLES.includes(role) && await User.exists({ role, isActive: true })) {
+      return res.status(400).json({ message: `There is already an active ${role.replace('sk_', 'SK ').replace('secretary', 'Secretary').replace('treasurer', 'Treasurer')}. Only one is allowed.` })
+    }
+    const year = (v) => { const n = Number(v); return Number.isInteger(n) && n >= 1990 && n <= 2100 ? n : null }
+    user.role = role
+    if (typeof req.body.position === 'string') user.position = req.body.position.trim().slice(0, 80)
+    if (year(req.body.termStart)) user.termStart = year(req.body.termStart)
+    if (year(req.body.termEnd)) user.termEnd = year(req.body.termEnd)
+    await user.save()
+    await AuditLog.create({ user: req.user._id, action: 'APPOINT_OFFICIAL', details: `${req.user.firstName} ${req.user.lastName} appointed ${user.firstName} ${user.lastName} (KK member) as ${role.replace('sk_', 'SK ')}` })
+    res.json({ message: `${user.firstName} ${user.lastName} is now an SK official. They will see the SK Console the next time they sign in.`, user: { _id: user._id, role: user.role } })
+  } catch (error) {
+    serverError(res, error)
+  }
+}
+
+// PUT /api/admin/users/:id/make-kabataan — an SK Secretary, Treasurer or Member who is no longer an
+// officer (term ended, resigned, replaced) becomes a KK member again. Their records stay as they are.
+const makeKabataan = async (req, res) => {
+  try {
+    const user = await User.findById(req.params.id)
+    if (!user) return res.status(404).json({ message: 'User not found.' })
+    if (String(user._id) === String(req.user._id)) return res.status(400).json({ message: 'You can’t change your own position.' })
+    if (!['sk_secretary', 'sk_treasurer', 'sk_kagawad'].includes(user.role)) {
+      return res.status(400).json({ message: user.role === 'kabataan' ? 'This account is already a KK member.' : 'The SK Chairperson changes through a new council term.' })
+    }
+    const before = user.role
+    user.role = 'kabataan'
+    user.position = ''
+    if (!user.termEnd) user.termEnd = new Date().getFullYear()
+    await user.save()
+    await AuditLog.create({ user: req.user._id, action: 'END_OFFICIAL', details: `${req.user.firstName} ${req.user.lastName} changed ${user.firstName} ${user.lastName} from ${before.replace('sk_', 'SK ')} to KK member` })
+    res.json({
+      message: `${user.firstName} ${user.lastName} is now a KK member.${user.idVerified ? '' : ' Verify their residency so they can earn points.'} They will see the member portal the next time they sign in.`,
+      user: { _id: user._id, role: user.role },
+    })
+  } catch (error) {
+    serverError(res, error)
+  }
+}
+
 module.exports = {
+  appointOfficial, makeKabataan,
   getUsers, getUser, createSKAccount, bulkCreateSK, updateUser,
   toggleActive, resetPassword, deleteUser,
   getStats, getAuditLogs, verifyResidency, getIdDocument,

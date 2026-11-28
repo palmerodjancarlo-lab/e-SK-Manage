@@ -109,7 +109,7 @@ describe('resetPassword', () => {
 
   test('rejects a non-string code', async () => {
     const res = makeRes()
-    await resetPassword(makeReq({ email: 'chair@example.com', code: { $gt: '' }, newPassword: 'newpass1' }), res)
+    await resetPassword(makeReq({ email: 'chair@example.com', code: { $gt: '' }, newPassword: 'newpass1-long' }), res)
     expect(res._status).toBe(400)
     expect(User.findOne).not.toHaveBeenCalled()
   })
@@ -121,7 +121,7 @@ describe('resetPassword', () => {
       .mockReturnValueOnce(query({ resetAttempts: 6 }))
       .mockReturnValueOnce(query({}))
     const res = makeRes()
-    await resetPassword(makeReq({ email: 'chair@example.com', code: '654321', newPassword: 'newpass1' }), res)
+    await resetPassword(makeReq({ email: 'chair@example.com', code: '654321', newPassword: 'newpass1-long' }), res)
     expect(res._status).toBe(429)
     expect(user.save).not.toHaveBeenCalled()
   })
@@ -131,8 +131,8 @@ describe('resetPassword', () => {
     User.findOne = jest.fn(() => query(user))
     User.findByIdAndUpdate = jest.fn(() => query({ resetAttempts: 1 }))
     const res = makeRes()
-    await resetPassword(makeReq({ email: 'chair@example.com', code: '654321', newPassword: 'newpass1' }), res)
-    expect(user.password).toBe('newpass1')
+    await resetPassword(makeReq({ email: 'chair@example.com', code: '654321', newPassword: 'newpass1-long' }), res)
+    expect(user.password).toBe('newpass1-long')
     expect(user.resetAttempts).toBe(0)
     expect(user.resetCode).toBeUndefined()
     expect(user.save).toHaveBeenCalled()
@@ -196,7 +196,7 @@ describe('checkIn', () => {
   const kab = { _id: 'k1', role: 'kabataan', firstName: 'Ana', lastName: 'Cruz', isActive: true, idVerified: true }
   const activeMeeting = (checkedIn = []) => ({
     _id: 'm1', title: 'Clean-up Drive', type: 'Event', pointsReward: 15,
-    qrActive: true, qrExpiry: new Date(Date.now() + 60_000), checkedIn,
+    qrActive: true, qrExpiry: new Date(Date.now() + 60_000), date: new Date(), checkedIn,
   })
 
   test('rejects a query-operator object as token without querying', async () => {

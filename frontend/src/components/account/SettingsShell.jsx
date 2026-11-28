@@ -12,6 +12,7 @@ import { cn } from '../../lib/utils';
 import { useAuth } from '../../context/auth-store';
 import { Avatar, BrandBanner } from '../ui';
 import AvatarEditor from './AvatarEditor';
+import { FILE_RULES, fileRuleText, fileProblem } from '../../lib/fileRules';
 
 function AvatarButton({ me, plain }) {
   const { setUser } = useAuth();
@@ -49,13 +50,13 @@ function AvatarButton({ me, plain }) {
         type="button"
         onClick={() => inputRef.current?.click()}
         aria-label="Change profile photo"
-        title="Change profile photo"
+        title={`Change profile photo (${FILE_RULES.profilePhoto.types}, up to ${FILE_RULES.profilePhoto.maxMb} MB)`}
         className={cn('absolute -bottom-1 -right-1 flex h-9 w-9 items-center justify-center rounded-full shadow-pop transition-transform hover:scale-105', plain ? 'bg-primary text-primary-fg' : 'bg-white text-brand')}
       >
         {busy ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Camera aria-hidden="true" className="h-4 w-4" />}
       </button>
-      <input ref={inputRef} type="file" accept="image/*" className="sr-only" tabIndex={-1} aria-label="Upload a profile photo"
-        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setFile(f); }} />
+      <input ref={inputRef} type="file" accept={FILE_RULES.profilePhoto.accept} className="sr-only" tabIndex={-1} aria-label={`Upload a profile photo. ${fileRuleText(FILE_RULES.profilePhoto)}`}
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; const bad = fileProblem(f, FILE_RULES.profilePhoto); if (bad) { toast.error(bad); return; } setFile(f); }} />
       {file && <AvatarEditor file={file} uploading={busy} onCancel={() => setFile(null)} onConfirm={upload} />}
     </div>
   );
