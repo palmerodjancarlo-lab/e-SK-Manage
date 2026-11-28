@@ -47,7 +47,7 @@ const fakeMeeting = (overrides = {}) => ({
   _id:         'mtgid001',
   title:       'Test Meeting',
   type:        'Meeting',
-  date:        new Date(Date.now() + 86400000),
+  date:        new Date(), // today: QR check-in works only on the event's day
   pointsReward:10,
   qrToken:     'secrettoken123',
   qrActive:    false,
@@ -144,6 +144,15 @@ describe('createMeeting', () => {
     expect(res._json.meeting.qrActive).toBe(false)
   })
 
+  test('the automatic announcement uses the event’s own title (no "Meeting:" / "Event:" in front)', async () => {
+    Meeting.create = jest.fn().mockImplementation(async (d) => fakeMeeting(d))
+    const res = makeRes()
+    await createMeeting(makeReq({ title:'KK Assembly', type:'Meeting', date:new Date(), venue:'Barangay Hall' }, fakeSK()), res)
+
+    expect(res.status).toHaveBeenCalledWith(201)
+    expect(Announcement.create).toHaveBeenCalledWith(expect.objectContaining({ title:'KK Assembly', sourceType:'meeting', category:'Events' }))
+  })
+
   test('points come from the award matrix criterion, not from a typed number', async () => {
     const cases = [
       { criterion:'kk_assembly',  pts:30 },
@@ -171,7 +180,7 @@ describe('createMeeting', () => {
     // Meeting.create is mocked to throw a validation error
     Meeting.create = jest.fn().mockRejectedValue(new Error('title is required'))
 
-    const req = makeReq({ type:'Meeting' }, fakeSK()) // missing title
+    const req = makeReq({ type:'Meeting', date: new Date(Date.now() + 7 * 864e5).toISOString() }, fakeSK()) // missing title
     const res = makeRes()
 
     await createMeeting(req, res)
@@ -208,6 +217,25 @@ describe('generateQR', () => {
 
     expect(res.status).toHaveBeenCalledWith(404)
   })
+  test('can’t be turned on before the event’s day, nor after it', async () => {
+    for (const date of [new Date(Date.now() + 2 * 864e5), new Date(Date.now() - 2 * 864e5)]) {
+      const meeting = fakeMeeting({ date })
+      Meeting.findById = jest.fn().mockResolvedValue(meeting)
+      const res = makeRes()
+      await generateQR(makeReq({}, fakeSK(), { id:'mtgid001' }), res)
+      expect(res.status).toHaveBeenCalledWith(400)
+      expect(res._json.message).toMatch(/day of the event|only on that day/)
+      expect(meeting.qrActive).toBe(false)
+    }
+  })
+
+  test('switches off by midnight of the event’s day, whatever duration is asked', async () => {
+    const meeting = fakeMeeting()
+    Meeting.findById = jest.fn().mockResolvedValue(meeting)
+    await generateQR(makeReq({ durationMinutes: 720 }, fakeSK(), { id:'mtgid001' }), makeRes())
+    const endOfDay = new Date(`${new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })}T23:59:59.999+08:00`)
+    expect(meeting.qrExpiry.getTime()).toBeLessThanOrEqual(endOfDay.getTime())
+  })
 })
 
 // ── DEACTIVATE QR ─────────────────────────────────────────────────────────────
@@ -236,6 +264,14 @@ describe('deactivateQR', () => {
 // ── CHECK IN ──────────────────────────────────────────────────────────────────
 
 describe('checkIn', () => {
+
+  test('a QR left on from another day is refused', async () => {
+    Meeting.findOne = jest.fn().mockResolvedValue(fakeMeeting({ qrActive:true, qrExpiry:new Date(Date.now() + 3600e3), date:new Date(Date.now() - 2 * 864e5) }))
+    const res = makeRes()
+    await checkIn(makeReq({ qrToken:'secrettoken123' }, fakeKab()), res)
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(res._json.message).toMatch(/only on the day of the event/)
+  })
 
   test('returns 400 if qrToken not provided', async () => {
     const req = makeReq({}, fakeKab())

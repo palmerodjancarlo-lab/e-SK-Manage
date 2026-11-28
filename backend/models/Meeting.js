@@ -87,6 +87,10 @@ const MeetingSchema = new mongoose.Schema({
   // ── Volunteer sign-up ──
   // SK officer flags an event as needing volunteers; kabataan can sign up.
   needsVolunteers: { type: Boolean, default: false },
+  // For particular sitios only (the ISO evaluators). Empty = the whole barangay.
+  sitios: [{ type: String, trim: true }],
+  // Male or female members only (from their registration). 'all' = everyone.
+  openToSex: { type: String, enum: ['all', 'Male', 'Female'], default: 'all' },
   volunteerRole:   { type: String, default: '' },   // what help is needed (e.g. "Registration & crowd control")
   volunteerSlots:  { type: Number, default: 0 },     // 0 = unlimited
   volunteers: [{

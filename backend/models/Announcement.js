@@ -14,7 +14,7 @@ const AnnouncementSchema = new mongoose.Schema(
     },
     category: {
       type:    String,
-      enum:    ['General', 'Events', 'Programs', 'Opportunities', 'Reminder', 'History'],
+      enum:    ['General', 'Sports', 'Suggestion', 'Events', 'Programs', 'Opportunities', 'Reminder', 'History'],
       default: 'General',
     },
     isPinned: {
@@ -39,6 +39,13 @@ const AnnouncementSchema = new mongoose.Schema(
     meta: {
       type:    mongoose.Schema.Types.Mixed,
       default: {},
+    },
+    // Members can sign up from the announcement (e.g. the Liga: name, age, sitio from their profile).
+    // closesAt: last day to register (PH date, inclusive); limit: 0 = no limit.
+    registration: {
+      open:     { type: Boolean, default: false },
+      closesAt: { type: Date, default: null },
+      limit:    { type: Number, default: 0, min: 0, max: 5000 },
     },
     author: {
       type:     mongoose.Schema.Types.ObjectId,

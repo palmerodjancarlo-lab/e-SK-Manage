@@ -52,8 +52,7 @@ export default function AttendanceSummary() {
 
   return (
     <>
-      <PageHeader title="Attendance summary"
-        description="Who attended the SK’s events and activities in a period — for records, reports and checking participation."
+      <PageHeader title="Attendance"
         actions={<>
           <Button variant="outline" loading={busy === 'xlsx'} disabled={!events.length} onClick={() => download('xlsx')}><FileSpreadsheet className="h-4 w-4" /> Excel</Button>
           <Button variant="outline" loading={busy === 'print'} disabled={!events.length} onClick={() => download('print')}><Printer className="h-4 w-4" /> Print / PDF</Button>
@@ -82,19 +81,18 @@ export default function AttendanceSummary() {
 
       {isLoading ? <div className="flex justify-center py-16" role="status"><Spinner className="h-7 w-7 text-primary" /><span className="sr-only">Loading…</span></div>
         : isError ? <EmptyState icon={ClipboardCheck} title="Couldn’t load the summary" description="Check the dates and try again." />
-        : events.length === 0 ? <EmptyState icon={CalendarDays} title="No events in this period" description="Pick another period — events and activities with recorded attendance appear here." />
+        : events.length === 0 ? <EmptyState icon={CalendarDays} title="No events in this period" description="Pick another period. Events and activities with recorded attendance appear here." />
         : (
           <>
-            <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-              <StatCard label="Events & activities" value={events.length} icon={CalendarDays} tone="primary" />
-              <StatCard label="Kabataan who attended" value={members.length} icon={Users} tone="success" />
-              <StatCard label="Kabataan attendance" value={totalPresent} icon={ClipboardCheck} tone="info" hint={`SK officials: ${events.reduce((n, e) => n + (e.officials || 0), 0)}`} />
-              <StatCard label="Average per event" value={Math.round(totalPresent / events.length)} icon={TrendingUp} tone="accent" />
+            <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <StatCard label="Events" value={events.length} icon={CalendarDays} tone="primary" hint="In this period" />
+              <StatCard label="KK members who came" value={members.length} icon={Users} tone="success" hint="Each member counted once" />
+              <StatCard label="Total check-ins" value={totalPresent} icon={ClipboardCheck} tone="info" hint={`About ${Math.round(totalPresent / events.length)} per event · SK officials: ${events.reduce((n, e) => n + (e.officials || 0), 0)}`} />
             </div>
 
             <div className="grid gap-6 xl:grid-cols-5 [&>*]:min-w-0">
               <section className="xl:col-span-2" aria-labelledby="att-events">
-                <h2 id="att-events" className="mb-3 flex min-h-[44px] items-center text-xs font-bold uppercase tracking-[0.12em] text-subtle">Events and activities</h2>
+                <h2 id="att-events" className="mb-3 flex min-h-[44px] items-center text-lg font-bold text-fg">Events</h2>
                 <Table label="Events and activities" stack>
                   <THead><TR><TH>Date</TH><TH>Event</TH><TH className="text-right">Kabataan</TH><TH className="text-right">Officials</TH></TR></THead>
                   <TBody>
@@ -115,7 +113,7 @@ export default function AttendanceSummary() {
 
               <section className="xl:col-span-3" aria-labelledby="att-members">
                 <div className="mb-3 flex min-h-[44px] flex-wrap items-center justify-between gap-3">
-                  <h2 id="att-members" className="text-xs font-bold uppercase tracking-[0.12em] text-subtle">Kabataan ({members.length})</h2>
+                  <h2 id="att-members" className="text-lg font-bold text-fg">KK members ({members.length})</h2>
                   <div className="w-full sm:w-64">
                     <Input aria-label="Search members" placeholder="Search name or sitio…" value={q} onChange={(e) => setQ(e.target.value)} leftIcon={<Search className="h-4 w-4" />} />
                   </div>
@@ -140,7 +138,7 @@ export default function AttendanceSummary() {
                 </Table>
                 {shown.length === 0 && <p className="py-6 text-center text-sm text-muted">No member matches that search.</p>}
 
-                <h2 className="mb-3 mt-8 text-xs font-bold uppercase tracking-[0.12em] text-subtle">SK officials ({officials.length})</h2>
+                <h2 className="mb-3 mt-8 text-lg font-bold text-fg">SK officials ({officials.length})</h2>
                 {officials.length === 0 ? <p className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-sm text-muted">No SK official checked in during this period.</p> : (
                   <Table label="SK officials who attended" stack>
                     <THead><TR><TH>Official</TH><TH>Attended</TH><TH className="text-right">Total</TH></TR></THead>

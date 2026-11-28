@@ -5,7 +5,7 @@ import { useSearchParams } from 'react-router-dom';
 import { QRCodeCanvas } from 'qrcode.react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import {
+import { Archive as ArchiveIcon,
   Plus, Pencil, Trash2, QrCode, Users, MessageSquare, CalendarDays, MapPin, Star, Power, X, HandHeart, Clock, FileText,
 } from 'lucide-react';
 import MinutesModal from '../../components/events/MinutesModal';
@@ -13,15 +13,22 @@ import AttendancePanel from '../../components/events/AttendancePanel';
 import OfficialCheckIn from '../../components/events/OfficialCheckIn';
 import { useAuth } from '../../context/auth-store';
 import { ROLES } from '../../lib/roles';
+import AudiencePicker from '../../components/events/AudiencePicker';
+import { audienceText } from '../../lib/audience';
+import MoreOptions from '../../components/ui/MoreOptions';
 import api from '../../lib/api';
 import CriterionSelect from '../../components/points/CriterionSelect';
 import {
   PageHeader, Card, CardContent, Spinner, Badge, Button, Input, Textarea, Select, Modal, EmptyState, Avatar, IconButton,
 } from '../../components/ui';
 import { cn, localDateInput } from '../../lib/utils';
-import { eventTypeClass, eventTime, parseTimeText, combineDateTime } from '../../lib/events';
+import { combineDateTime, timeInputOf, timeTextOf, qrDay, whenText } from '../../lib/events';
+import TimeSelect from '../../components/events/TimeSelect';
 import DateTile from '../../components/events/DateTile';
 import EventCalendar from '../../components/events/EventCalendar';
+import { EventRow, RecentRow, MinutesNote, SectionBar, ViewTabs } from '../../components/events/EventRow';
+import PageBand from '../../components/ui/PageBand';
+import { Pager } from '../../components/programs/ProgramList';
 import ArchiveLink from '../../components/ui/ArchiveLink';
 
 const TYPES = ['Meeting', 'Workshop', 'Event', 'Seminar', 'Livelihood', 'Sports'];
@@ -57,86 +64,91 @@ export default function SKMeetings() {
     onError: (e) => toast.error(e.response?.data?.message || 'Failed.'),
   });
 
-  // One event card — used by the list and by the calendar's selected day
-  const renderCard = (m) => {
-    const live = m.qrActive && !m._past;
-    const volCount = (m.volunteers || []).length;
-    return (
-      <Card key={m._id} className="transition-shadow hover:shadow-pop">
-        <CardContent className="flex gap-4">
-          <DateTile date={m.date} past={m._past} />
-          <div className="min-w-0 flex-1">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className={cn('rounded-md px-2 py-0.5 text-xs font-semibold', eventTypeClass(m.type))}>{m.type}</span>
-                {live && (
-                  <span className="inline-flex items-center gap-1.5 rounded-md bg-success/10 px-2 py-0.5 text-xs font-semibold text-success">
-                    <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-success opacity-60 motion-reduce:hidden" /><span className="relative inline-flex h-2 w-2 rounded-full bg-success" /></span>
-                    Check-in open
-                  </span>
-                )}
-                {m._past && <Badge variant="default">Done</Badge>}
-              </div>
-              <div className="-mr-1 -mt-1 flex shrink-0 gap-1">
-                <IconButton icon={Pencil} label={`Edit “${m.title}”`} onClick={() => setForm({ mode: 'edit', data: m })} />
-                <IconButton icon={Trash2} label={`Delete “${m.title}”`} tone="danger" onClick={() => setDel(m)} />
-              </div>
-            </div>
-            <h3 className="mt-1 truncate font-bold text-fg">{m.title}</h3>
-            <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
-              <span className="inline-flex items-center gap-1.5"><Clock aria-hidden="true" className="h-4 w-4 text-subtle" />{eventTime(m)}</span>
-              {m.venue && <span className="inline-flex min-w-0 items-center gap-1.5"><MapPin aria-hidden="true" className="h-4 w-4 shrink-0 text-subtle" /><span className="truncate">{m.venue}{m.municipality ? `, ${m.municipality}` : ''}</span></span>}
-            </div>
-            {m.description && <p className="mt-1.5 line-clamp-2 text-sm text-muted">{m.description}</p>}
-            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-subtle">
-              <span className="inline-flex items-center gap-1"><Star aria-hidden="true" className="h-3.5 w-3.5 text-accent" />{m.pointsReward ?? 15} points</span>
-              {(m.checkedIn || []).length > 0 && <span className="inline-flex items-center gap-1"><Users aria-hidden="true" className="h-3.5 w-3.5" />{m.checkedIn.length} checked in</span>}
-              {m.needsVolunteers && <span className="inline-flex items-center gap-1 font-semibold text-accent"><HandHeart aria-hidden="true" className="h-3.5 w-3.5" />{volCount}{m.volunteerSlots ? ` / ${m.volunteerSlots}` : ''} volunteers</span>}
-            </div>
+  const [page, setPage] = useState(1);
+  const PAGE = 10;
+  const go = (v) => { setFilter(v); setPage(1); };
+  const next = upcoming[0];
+  const thisMonth = meetings.filter((m) => { const d = new Date(m.date), t = new Date(now); return d.getMonth() === t.getMonth() && d.getFullYear() === t.getFullYear(); }).length;
+  const liveQr = meetings.filter((m) => m.qrActive && !m._past).length;
+  const minutesDue = past.filter((m) => m.type === 'Meeting' && !m.minutes?.text).length;
+  const minutesLabelOf = (m) => (m.minutes?.text ? 'Minutes' : canWriteMinutes ? 'Write minutes' : 'Minutes');
 
-            <div className="mt-4 flex flex-wrap gap-1.5 border-t border-border pt-3">
-              <Button size="sm" variant={live ? 'primary' : 'outline'} onClick={() => setQr(m)}><QrCode className="h-4 w-4" /> {live ? 'Show QR' : 'QR check-in'}</Button>
-              <Button size="sm" variant="outline" onClick={() => setManage({ id: m._id, tab: 'checkins' })}><Users className="h-4 w-4" /> Attendance</Button>
-              {m.needsVolunteers && <Button size="sm" variant="outline" onClick={() => setManage({ id: m._id, tab: 'volunteers' })}><HandHeart className="h-4 w-4" /> Volunteers</Button>}
-              <Button size="sm" variant="outline" onClick={() => setManage({ id: m._id, tab: 'comments' })}><MessageSquare className="h-4 w-4" /> Feedback{(m.comments || []).length ? ` · ${m.comments.length}` : ''}</Button>
-              {/* minutes are written once the meeting has started */}
-              {(m.minutes?.text || new Date(m.date).getTime() <= now) && (
-                <Button size="sm" variant="outline" onClick={() => setMinutesId(m._id)}><FileText className="h-4 w-4" /> {m.minutes?.text ? 'Minutes' : canWriteMinutes ? 'Write minutes' : 'Minutes'}</Button>
-              )}
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+  // One event as a row: the action that fits the day at the side, the other tools in the "⋮" menu
+  const row = (m) => {
+    const live = m.qrActive && !m._past;
+    // minutes are written once the meeting has started
+    const canMinutes = !!m.minutes?.text || new Date(m.date).getTime() <= now;
+    const main = m._past
+      ? (canMinutes ? { label: minutesLabelOf(m), icon: FileText, onClick: () => setMinutesId(m._id) } : null)
+      : { label: live ? 'Show QR' : 'QR check-in', icon: QrCode, onClick: () => setQr(m), primary: live };
+    return (
+      <EventRow key={m._id} m={m} past={m._past} live={live} main={main} tools={[
+        { label: m._past ? 'QR check-in' : minutesLabelOf(m), icon: m._past ? QrCode : FileText, onClick: () => (m._past ? setQr(m) : setMinutesId(m._id)), hidden: !m._past && !canMinutes },
+        { label: `Attendance${(m.checkedIn || []).length ? ` (${m.checkedIn.length})` : ''}`, icon: Users, onClick: () => setManage({ id: m._id, tab: 'checkins' }) },
+        { label: 'Volunteers', icon: HandHeart, onClick: () => setManage({ id: m._id, tab: 'volunteers' }), hidden: !m.needsVolunteers },
+        { label: `Feedback${(m.comments || []).length ? ` (${m.comments.length})` : ''}`, icon: MessageSquare, onClick: () => setManage({ id: m._id, tab: 'comments' }) },
+        { label: 'Edit', icon: Pencil, onClick: () => setForm({ mode: 'edit', data: m }) },
+        // removing moves it to the Archive; nothing is deleted
+        { label: 'Move to Archive', icon: ArchiveIcon, onClick: () => setDel(m), danger: true },
+      ]} />
     );
   };
+  const pages = Math.max(1, Math.ceil(shown.length / PAGE));
+  const safePage = Math.min(page, pages);
+  const shownRows = shown.slice((safePage - 1) * PAGE, safePage * PAGE);
 
   return (
     <>
-      <PageHeader title="Meetings & Events" description="Schedule council meetings and youth activities, run QR check-in, keep attendance, and read the kabataan’s feedback."
-        actions={<><ArchiveLink tab="meetings" /><OfficialCheckIn /><Button onClick={openNew}><Plus className="h-4 w-4" /> New event</Button></>} />
+      <PageBand title="Meetings & Events"
+        facts={[
+          next ? <>Next: <b className="font-semibold text-brand-fg">{next.title}</b>, {whenText(next, now)}</> : 'Nothing scheduled',
+          `${thisMonth} ${thisMonth === 1 ? 'event' : 'events'} this month`,
+          liveQr ? `Check-in open for ${liveQr}` : null,
+          minutesDue ? `${minutesDue} ${minutesDue === 1 ? 'meeting needs' : 'meetings need'} minutes` : null,
+        ]}
+        actions={<><ArchiveLink tab="meetings" /><OfficialCheckIn /><Button className="bg-gold text-gold-fg hover:brightness-95" onClick={openNew}><Plus className="h-4 w-4" /> New event</Button></>} />
 
-      <div className="mb-5 inline-flex max-w-full gap-1 overflow-x-auto rounded-xl bg-surface2 p-1 [scrollbar-width:thin] [&>*]:shrink-0 [&>*]:whitespace-nowrap" role="group" aria-label="Show">
-        {[{ k: 'upcoming', label: 'Upcoming', n: upcoming.length }, { k: 'past', label: 'Past', n: past.length }, { k: 'calendar', label: 'Calendar' }].map((t) => (
-          <button key={t.k} type="button" aria-pressed={filter === t.k} onClick={() => setFilter(t.k)}
-            className={cn('inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition-colors',
-              filter === t.k ? 'bg-surface text-fg shadow-card' : 'text-muted hover:text-fg')}>
-            {t.k === 'calendar' && <CalendarDays aria-hidden="true" className="h-4 w-4" />}{t.label}{t.n != null && <span className="rounded bg-surface2 px-1.5 text-xs tabular-nums text-muted">{t.n}</span>}
-          </button>
-        ))}
-      </div>
+      {isLoading ? <div className="flex justify-center py-16" role="status"><Spinner className="h-7 w-7 text-primary" /><span className="sr-only">Loading…</span></div> : (
+        <div className="space-y-5">
+          <ViewTabs value={filter} onChange={go} tabs={[
+            { key: 'upcoming', label: 'Upcoming', count: upcoming.length },
+            { key: 'past', label: 'Past', count: past.length },
+            { key: 'calendar', label: 'Calendar', icon: CalendarDays },
+          ]} />
 
-      {isLoading ? <div className="flex justify-center py-16" role="status"><Spinner className="h-7 w-7 text-primary" /><span className="sr-only">Loading…</span></div>
-        : filter === 'calendar' ? (
-          <EventCalendar events={meetings} renderEvents={(day) => <div className="grid gap-4 xl:grid-cols-2">{day.map(renderCard)}</div>} />
-        ) : shown.length === 0 ? (
-          <EmptyState icon={CalendarDays} title={filter === 'past' ? 'No past events' : 'Nothing scheduled'}
-            description={filter === 'past' ? 'Finished meetings and events appear here.' : 'Create an event for the kabataan to join.'}
-            action={filter === 'past' ? null : <Button onClick={openNew}><Plus className="h-4 w-4" /> New event</Button>} />
-        ) : (
-          <div className="grid gap-4 xl:grid-cols-2">
-            {shown.map(renderCard)}
-          </div>
-        )}
+          {filter === 'calendar' ? (
+            <EventCalendar events={meetings} renderEvents={(day) => <ul className="space-y-3">{day.map(row)}</ul>} />
+          ) : (
+            <section aria-labelledby="ev-list" className="space-y-3">
+              <SectionBar id="ev-list" title={filter === 'past' ? 'Past events' : 'Upcoming events'} count={shown.length}
+                action={{ label: 'View calendar', onClick: () => go('calendar') }} />
+              {shown.length === 0 ? (
+                <div className="rounded-2xl border border-border/80 bg-surface p-6">
+                  <EmptyState icon={CalendarDays} title={filter === 'past' ? 'No past events' : 'Nothing scheduled'}
+                    description={filter === 'past' ? 'Finished meetings and events appear here.' : 'Create an event for the kabataan to join.'}
+                    action={filter === 'past' ? null : <Button onClick={openNew}><Plus className="h-4 w-4" /> New event</Button>} />
+                </div>
+              ) : (
+                <>
+                  <ul className="space-y-3">{shownRows.map(row)}</ul>
+                  {shown.length > PAGE && <Pager page={safePage} pages={pages} total={shown.length} size={PAGE} onPage={setPage} noun="events" />}
+                </>
+              )}
+            </section>
+          )}
+
+          {filter === 'upcoming' && past.length > 0 && (
+            <section aria-labelledby="ev-recent" className="space-y-3 pt-2">
+              <SectionBar id="ev-recent" title="Recent events" action={{ label: 'View all', onClick: () => go('past') }} />
+              <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border/80 bg-surface shadow-card">
+                {past.slice(0, 3).map((m) => (
+                  <RecentRow key={m._id} m={m} note={<MinutesNote m={m} />} action={{ label: minutesLabelOf(m), icon: FileText, onClick: () => setMinutesId(m._id) }} />
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      )}
 
       {form && <MeetingForm modal={form} onClose={() => setForm(null)} onDone={() => { setForm(null); refresh(); }} />}
       {qr && <QRModal meeting={qr} onClose={() => setQr(null)} onChange={refresh} />}
@@ -159,11 +171,12 @@ function MeetingForm({ modal, onClose, onDone }) {
   const d = modal.data;
   const [form, setForm] = useState({
     title: d.title || '', type: d.type || 'Meeting',
-    date: d.date ? localDateInput(d.date) : '', time: d.time || '',
+    date: d.date ? localDateInput(d.date) : '', time: timeTextOf(timeInputOf(d.time)),
     venue: d.venue || '', municipality: d.municipality || 'Santa Cruz',
     agenda: d.agenda || '', description: d.description || '',
     criterion: d.criterion || 'sk_program',
     needsVolunteers: !!d.needsVolunteers, volunteerRole: d.volunteerRole || '', volunteerSlots: d.volunteerSlots ?? 0,
+    sitios: d.sitios || [], openToSex: d.openToSex || 'all',
   });
   const on = (e) => setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
   const m = useMutation({
@@ -174,9 +187,8 @@ function MeetingForm({ modal, onClose, onDone }) {
   const submit = (e) => {
     e.preventDefault();
     if (!form.title || !form.date) return toast.error('Title and date are required.');
-    if (form.time.trim() && !parseTimeText(form.time)) return toast.error('Write the time like 9:00 AM or 14:30.');
     m.mutate({
-      ...form, date: combineDateTime(form.date, form.time),
+      ...form, time: form.time, date: combineDateTime(form.date, form.time),
       volunteerSlots: Number(form.volunteerSlots) || 0,
     });
   };
@@ -190,8 +202,9 @@ function MeetingForm({ modal, onClose, onDone }) {
           <CriterionSelect value={form.criterion} onChange={on} />
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Input label="Date" name="date" type="date" value={form.date} onChange={on} />
-          <Input label="Time" name="time" value={form.time} onChange={on} placeholder="e.g. 9:00 AM" />
+          <Input label="Date" name="date" type="date" value={form.date} onChange={on}
+            min={isEdit && d.date && localDateInput(d.date) < localDateInput() ? localDateInput(d.date) : localDateInput()} />
+          <TimeSelect value={form.time} onChange={(t) => setForm((f) => ({ ...f, time: t }))} />
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <Input label="Venue" name="venue" value={form.venue} onChange={on} placeholder="e.g. SK Session Hall" />
@@ -201,6 +214,9 @@ function MeetingForm({ modal, onClose, onDone }) {
         <Textarea label="Description" name="description" value={form.description} onChange={on} rows={2} />
 
         {/* Volunteer sign-up */}
+        <MoreOptions title="Limit who can join" summary={audienceText(form) || 'Optional: particular sitios, or male or female members only'} defaultOpen={!!audienceText(form)}>
+          <AudiencePicker sitios={form.sitios} openToSex={form.openToSex} onChange={(a) => setForm((f) => ({ ...f, ...a }))} />
+        </MoreOptions>
         <div className="space-y-3 rounded-xl border border-border p-3">
           <label className="flex items-center gap-2 text-sm font-semibold text-fg">
             <input type="checkbox" checked={form.needsVolunteers}
@@ -253,8 +269,10 @@ function QRModal({ meeting, onClose, onChange }) {
                 <Button variant="danger" loading={offM.isPending} onClick={() => offM.mutate()} className="w-full"><Power className="h-4 w-4" /> Deactivate &amp; end</Button>
               </>
             ) : (
-              <>
-                <p className="text-sm text-muted">Activate the QR to let kabataan check in.</p>
+              qrDay(meeting).when !== 'today' ? (
+                <p role="status" className="rounded-xl border border-border bg-surface2/60 px-3 py-2.5 text-sm text-fg">{qrDay(meeting).text}</p>
+              ) : <>
+                <p className="text-sm text-muted">Activate the QR to let kabataan check in. It switches off by midnight tonight at the latest.</p>
                 <div className="flex items-center justify-center gap-2">
                   <span className="text-sm text-muted">Open for</span>
                   <Select value={duration} onChange={(e) => setDuration(e.target.value)} className="w-auto">
@@ -304,7 +322,7 @@ function ManageModal({ id, initialTab, onClose }) {
 
       {isLoading ? <div className="flex justify-center py-8"><Spinner className="h-6 w-6 text-primary" /></div>
         : tab === 'checkins' ? (
-          <AttendancePanel meetingId={id} />
+          <AttendancePanel meetingId={id} audience={m} />
         ) : tab === 'volunteers' ? (
           <>
             {m.volunteerRole && <p className="mb-3 text-sm text-muted">Task: <span className="font-medium text-fg">{m.volunteerRole}</span>{m.volunteerSlots ? ` · ${volunteers.length}/${m.volunteerSlots} slots` : ''}</p>}

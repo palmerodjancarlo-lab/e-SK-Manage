@@ -1,19 +1,34 @@
 // Attendance of one event: who checked in (QR) or was marked present by an officer,
 // plus the softcopies — Excel, Print/PDF and a blank sign-in sheet for the venue.
-// Every SK officer can use it; downloads are written to the audit logs.
+// The Secretary and the Chairperson keep the attendance (mark present, remove, sheets);
+// SK Members running the event see the live list. Downloads are written to the audit logs.
 import { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { FileSpreadsheet, Printer, ClipboardList, UserPlus, X, QrCode, UserCheck, Users, Hourglass } from 'lucide-react';
+import { FileSpreadsheet, Printer, ClipboardList, UserPlus, X, QrCode, UserCheck, Users, Hourglass, ListChecks, Search } from 'lucide-react';
 import api from '../../lib/api';
-import { Button, Select, Avatar, Badge, Spinner, EmptyState } from '../ui';
+import { Button, Select, Avatar, Badge, Spinner, EmptyState, Input } from '../ui';
+import { SITIOS } from '../../lib/barangay';
+import { audienceText } from '../../lib/audience';
 import { downloadEventAttendanceXlsx, printEventAttendance, printSignInSheet } from '../../lib/attendance';
-import { roleLabel, SK_ROLES as OFFICIAL } from '../../lib/roles';
+import { roleLabel, SK_ROLES as OFFICIAL, ROLES } from '../../lib/roles';
+import { useAuth } from '../../context/auth-store';
 import { useConfirm } from '../../context/confirm-store';
 
+// Why a member can't attend this event (its sitios / sex), or '' when they can — same rule as the server
+const notFor = (a, u) => {
+  if ((a?.sitios || []).length && !a.sitios.includes(u.purok)) return `lives in ${u.purok || 'no sitio given'}`;
+  if (a?.openToSex && a.openToSex !== 'all' && u.sex !== a.openToSex) return u.sex ? `${u.sex.toLowerCase()}` : 'sex not given';
+  return '';
+};
 const time = (d) => (d ? new Date(d).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' }) : '');
 
-export default function AttendancePanel({ meetingId }) {
+// Who keeps the attendance records (same as the server)
+const KEEPERS = [ROLES.ADMIN, ROLES.CHAIR, ROLES.SECRETARY];
+
+export default function AttendancePanel({ meetingId, audience }) {
+  const { user } = useAuth();
+  const keeper = KEEPERS.includes(user?.role);
   const confirm = useConfirm();
   const qc = useQueryClient();
   const [userId, setUserId] = useState('');
@@ -38,7 +53,10 @@ export default function AttendancePanel({ meetingId }) {
   const offRows = rows.filter(isOff);
   const present = new Set(rows.map((c) => String(c.user?._id || c.user)));
   const byName = (a, b) => `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`);
-  const notYet = (rosterQ.data || []).filter((u) => u.isActive !== false && !present.has(String(u._id))).sort(byName);
+  const waiting = (rosterQ.data || []).filter((u) => u.isActive !== false && !present.has(String(u._id))).sort(byName);
+  // Members the event isn't for (its sitios / sex, from their registration) can't be marked present
+  const notYet = waiting.filter((u) => !notFor(audience, u));
+  const outside = waiting.filter((u) => notFor(audience, u));
   const officialsNotYet = (councilQ.data || []).filter((u) => OFFICIAL.includes(u.role) && u.isActive !== false && !present.has(String(u._id))).sort(byName);
 
   const refresh = () => ['meeting-checkins', 'meeting', 'meetings'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
@@ -72,6 +90,8 @@ export default function AttendancePanel({ meetingId }) {
 
   return (
     <div className="space-y-4">
+      {!keeper && <p className="rounded-xl border border-border bg-surface2/50 p-3 text-sm text-muted">The SK Secretary keeps the attendance. Here you can see who has checked in with the QR code.</p>}
+      {keeper && <>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" loading={busy === 'xlsx'} disabled={!rows.length} onClick={() => download('xlsx')}><FileSpreadsheet className="h-4 w-4" /> Excel</Button>
         <Button size="sm" variant="outline" loading={busy === 'print'} disabled={!rows.length} onClick={() => download('print')}><Printer className="h-4 w-4" /> Print / PDF</Button>
@@ -84,28 +104,93 @@ export default function AttendancePanel({ meetingId }) {
           <option value="">{rosterQ.isLoading ? 'Loading members…' : notYet.length || officialsNotYet.length ? 'Choose who…' : 'Everyone is already on the list'}</option>
           {notYet.length > 0 && (
             <optgroup label="Kabataan">
-              {notYet.map((u) => <option key={u._id} value={u._id}>{u.lastName}, {u.firstName}{u.purok ? ` — ${u.purok}` : ''}{u.idVerified ? '' : ' (not yet verified)'}</option>)}
+              {notYet.map((u) => <option key={u._id} value={u._id}>{u.lastName}, {u.firstName}{u.purok ? ` · ${u.purok}` : ''}{u.idVerified ? '' : ' (not yet verified)'}</option>)}
+            </optgroup>
+          )}
+          {outside.length > 0 && (
+            <optgroup label={`Not for this event (${audienceText(audience)})`}>
+              {outside.map((u) => <option key={u._id} value={u._id} disabled>{u.lastName}, {u.firstName} · {notFor(audience, u)}</option>)}
             </optgroup>
           )}
           {officialsNotYet.length > 0 && (
             <optgroup label="SK officials">
-              {officialsNotYet.map((u) => <option key={u._id} value={u._id}>{u.lastName}, {u.firstName} — {roleLabel(u.role)}</option>)}
+              {officialsNotYet.map((u) => <option key={u._id} value={u._id}>{u.lastName}, {u.firstName} · {roleLabel(u.role)}</option>)}
             </optgroup>
           )}
         </Select>
         <Button type="submit" loading={markM.isPending} disabled={!userId}><UserPlus className="h-4 w-4" /> Mark present</Button>
       </form>
 
+      <MarkMany meetingId={meetingId} members={notYet} outside={outside.length} audience={audience} loading={rosterQ.isLoading} onDone={refresh} />
+      </>}
+
       {listQ.isLoading ? <div className="flex justify-center py-6" role="status"><Spinner className="h-6 w-6 text-primary" /><span className="sr-only">Loading…</span></div>
-        : rows.length === 0 ? <EmptyState icon={Users} title="No one yet" description="Members who scan the QR — or that you mark present — appear here." />
+        : rows.length === 0 ? <EmptyState icon={Users} title="No one yet" description={keeper ? 'Members who scan the QR, or whom you mark present, appear here.' : 'Members who scan the QR appear here.'} />
         : (
           <div className="space-y-4">
-            <AttendeeList title="Kabataan" rows={kabRows} empty="No kabataan yet." onRemove={async (u, name) => { if (await confirm({ title: 'Remove from attendance?', message: `${name} will be removed from this event's attendance and the points they earned for it are taken back.`, confirmLabel: 'Remove', danger: true })) removeM.mutate(u._id); }} />
-            <AttendeeList title="SK officials" rows={offRows} official empty="No SK official has checked in yet." onRemove={async (u, name) => { if (await confirm({ title: 'Remove from attendance?', message: `${name} will be removed from this event's attendance.`, confirmLabel: 'Remove', danger: true })) removeM.mutate(u._id); }} />
+            <AttendeeList title="Kabataan" rows={kabRows} empty="No kabataan yet." onRemove={!keeper ? undefined : async (u, name) => { if (await confirm({ title: 'Remove from attendance?', message: `${name} will be removed from this event's attendance and the points they earned for it are taken back.`, confirmLabel: 'Remove', danger: true })) removeM.mutate(u._id); }} />
+            <AttendeeList title="SK officials" rows={offRows} official empty="No SK official has checked in yet." onRemove={!keeper ? undefined : async (u, name) => { if (await confirm({ title: 'Remove from attendance?', message: `${name} will be removed from this event's attendance.`, confirmLabel: 'Remove', danger: true })) removeM.mutate(u._id); }} />
           </div>
         )}
-      <p className="text-xs text-subtle">Attendance sheets contain members’ personal details — every download is recorded in the Audit Logs.</p>
+      {keeper && <p className="text-xs text-subtle">Attendance sheets contain members’ personal details. Every download is recorded in the Audit Logs.</p>}
     </div>
+  );
+}
+
+/* Tick several members from the list and mark them present at once (the ISO evaluators:
+   no need to give points one by one). Filters by name and sitio. */
+function MarkMany({ meetingId, members, outside = 0, audience, loading, onDone }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const [sitio, setSitio] = useState('');
+  const [picked, setPicked] = useState(() => new Set());
+  const term = q.trim().toLowerCase();
+  const shown = members.filter((u) => (!sitio || u.purok === sitio) && (!term || `${u.firstName} ${u.lastName}`.toLowerCase().includes(term)));
+  const toggle = (id) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const allShown = shown.length > 0 && shown.every((u) => picked.has(String(u._id)));
+  const m = useMutation({
+    mutationFn: () => api.post(`/meetings/${meetingId}/mark-present-many`, { userIds: [...picked] }),
+    onSuccess: (r) => { toast.success(r.data.message || 'Marked present.'); setPicked(new Set()); onDone(); },
+    onError: (e) => toast.error(e.response?.data?.message || 'Could not mark present.'),
+  });
+  if (!open) {
+    return (
+      <Button variant="outline" size="sm" onClick={() => setOpen(true)} disabled={loading || !members.length}>
+        <ListChecks className="h-4 w-4" /> Mark several from the member list
+      </Button>
+    );
+  }
+  return (
+    <section aria-label="Mark several present" className="space-y-3 rounded-xl border border-border p-3">
+      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem]">
+        <Input aria-label="Search members" placeholder="Search by name" value={q} onChange={(e) => setQ(e.target.value)} leftIcon={<Search className="h-4 w-4" />} />
+        <Select aria-label="Sitio" value={sitio} onChange={(e) => setSitio(e.target.value)}>
+          <option value="">All sitios</option>
+          {SITIOS.map((s) => <option key={s} value={s}>{s}</option>)}
+        </Select>
+      </div>
+      {outside > 0 && <p className="text-xs text-muted">{audienceText(audience)}: {outside} member{outside === 1 ? '' : 's'} from other sitios or of the other sex are not listed.</p>}
+      <label className="flex items-center gap-2 text-sm font-medium text-fg">
+        <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--primary))]" checked={allShown} disabled={!shown.length}
+          onChange={() => setPicked((s) => { const n = new Set(s); shown.forEach((u) => (allShown ? n.delete(String(u._id)) : n.add(String(u._id)))); return n; })} />
+        Select all shown ({shown.length})
+      </label>
+      <ul className="max-h-64 divide-y divide-border overflow-y-auto rounded-lg border border-border">
+        {shown.length === 0 ? <li className="px-3 py-4 text-center text-sm text-muted">No members match.</li> : shown.map((u) => (
+          <li key={u._id}>
+            <label className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-surface2/60">
+              <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--primary))]" checked={picked.has(String(u._id))} onChange={() => toggle(String(u._id))} />
+              <span className="min-w-0 flex-1 truncate text-sm text-fg">{u.lastName}, {u.firstName}</span>
+              <span className="shrink-0 text-xs text-muted">{u.purok || '—'}{u.idVerified ? '' : ' · not yet verified'}</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Button variant="ghost" size="sm" onClick={() => { setOpen(false); setPicked(new Set()); }}>Close</Button>
+        <Button size="sm" disabled={!picked.size} loading={m.isPending} onClick={() => m.mutate()}><UserCheck className="h-4 w-4" /> Mark {picked.size || ''} present</Button>
+      </div>
+    </section>
   );
 }
 
@@ -136,10 +221,10 @@ function AttendeeList({ title, rows, official = false, empty, onRemove }) {
                 {official
                   ? <Badge variant="primary">{roleLabel(u.role)}</Badge>
                   : u.idVerified === false && <Badge variant="warning"><Hourglass className="h-3 w-3" /> <span className="sm:hidden">Held</span><span className="hidden sm:inline">Points held</span></Badge>}
-                <button type="button" aria-label={`Remove ${name} from the attendance`} onClick={() => onRemove(u, name)}
+                {onRemove && <button type="button" aria-label={`Remove ${name} from the attendance`} onClick={() => onRemove(u, name)}
                   className="flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-danger/10 hover:text-danger">
                   <X aria-hidden="true" className="h-4 w-4" />
-                </button>
+                </button>}
               </li>
             );
           })}

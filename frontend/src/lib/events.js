@@ -32,10 +32,40 @@ export const parseTimeText = (text) => {
   return { h, m: min };
 };
 
+const pad2 = (n) => String(n).padStart(2, '0');
+// Saved time text ("9:00 AM") → the value a time picker understands ("09:00"), or ''
+export const timeInputOf = (text) => { const t = parseTimeText(text); return t ? `${pad2(t.h)}:${pad2(t.m)}` : ''; };
+// A time picker's value ("14:30") → the time text that is saved and shown ("2:30 PM"), or ''
+export const timeTextOf = (value) => {
+  const [h, m] = String(value || '').split(':').map(Number);
+  if (!Number.isInteger(h) || !Number.isInteger(m)) return '';
+  return `${h % 12 || 12}:${pad2(m)} ${h >= 12 ? 'PM' : 'AM'}`;
+};
+
 // A date input ("2026-10-15") + optional time text → ISO timestamp in the user's time zone.
 // Without a time the event is placed at 8:00 AM.
 export const combineDateTime = (dateStr, timeText) => {
   const [y, mo, d] = String(dateStr).split('-').map(Number);
   const t = parseTimeText(timeText) || { h: 8, m: 0 };
   return new Date(y, mo - 1, d, t.h, t.m).toISOString();
+};
+
+// QR check-in works only on the event's own day, in Philippine time (the server enforces the same):
+// 'before' | 'today' | 'after', and the sentence to show when it isn't the day.
+const phDay = (d) => new Date(d).toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
+export const qrDay = (m, now = Date.now()) => {
+  const ev = phDay(m.date), today = phDay(now);
+  const day = new Date(m.date).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+  if (ev > today) return { when: 'before', text: `QR check-in opens on the day of the event, ${day}. It can’t be scanned before then.` };
+  if (ev < today) return { when: 'after', text: `This event was on ${day}. QR check-in works only on that day; use “Mark present” for anyone who attended.` };
+  return { when: 'today', text: '' };
+};
+
+// "today, 6:00 PM", "tomorrow, 9:00 AM", "Sat, Dec 6, 2:00 PM": when an event is, said the short way
+export const whenText = (m, now = Date.now()) => {
+  const day = (v) => { const d = new Date(v); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  const diff = Math.round((day(m.date) - day(now)) / 864e5);
+  const word = diff === 0 ? 'today' : diff === 1 ? 'tomorrow' : diff === -1 ? 'yesterday'
+    : new Date(m.date).toLocaleDateString('en-PH', { weekday: 'short', month: 'short', day: 'numeric' });
+  return `${word}, ${eventTime(m)}`;
 };

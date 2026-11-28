@@ -3,6 +3,7 @@
 // financial figures — only what the barangay youth may see openly. The council is listed
 // by name, position and committee only (no contact details).
 const Meeting = require('../models/Meeting')
+const { cleanTitle } = require('../utils/announcementTitle')
 const serverError = require('../utils/serverError')
 const Program = require('../models/Program')
 const User = require('../models/User')
@@ -27,7 +28,7 @@ const getPublicOverview = async (req, res) => {
         .select('title type date venue time').lean()),
       settle(Program.find({ status: { $in: PUBLIC_STAGES }, showToKabataan: { $ne: false } })
         .sort({ updatedAt: -1 }).limit(6)
-        .select('title category area status startDate endDate photos').lean()),
+        .select('title category categoryOther area status startDate endDate photos').lean()),
       // Same rule as the Head Console: this fiscal year's PPAs at the Ongoing stage (public ones only)
       Program.countDocuments({ status: 'ongoing', fiscalYear: now.getFullYear(), showToKabataan: { $ne: false } }).catch(() => 0),
       settle(User.find({ role: { $in: OFFICIALS }, isActive: true }).select('firstName lastName role photo').lean()),
@@ -45,7 +46,7 @@ const getPublicOverview = async (req, res) => {
     res.json({
       announcements: (rawAnns || []).map((a) => ({
         _id: a._id,
-        title: a.title || 'Announcement',
+        title: cleanTitle({ ...a }).title || 'Announcement',
         body: a.content || a.body || a.message || a.description || '',
         category: a.category || 'General',
         createdAt: a.createdAt,
@@ -55,7 +56,7 @@ const getPublicOverview = async (req, res) => {
         date: m.date, time: m.time || '', venue: m.venue || '',
       })),
       projects: (rawProjects || []).map((p) => ({
-        _id: p._id, title: p.title, category: p.category || 'Program', area: p.area || '',
+        _id: p._id, title: p.title, category: (p.category === 'Other' && p.categoryOther) || p.category || 'Program', area: p.area || '',
         status: normalizeStage(p.status), startDate: p.startDate, endDate: p.endDate,
         photo: (p.photos && p.photos[0] && p.photos[0].url) || '',
       })),

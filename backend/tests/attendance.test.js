@@ -29,7 +29,7 @@ const makeRes = () => {
   res.status = jest.fn((code) => { res._status = code; return res })
   return res
 }
-const meeting = (checkedIn = []) => ({ _id: 'm1', title: 'Coastal Clean-up', type: 'Event', pointsReward: 20, checkedIn })
+const meeting = (checkedIn = [], date = new Date()) => ({ _id: 'm1', title: 'Coastal Clean-up', type: 'Event', pointsReward: 20, date, checkedIn })
 const kab = (over = {}) => ({ _id: 'k1', role: 'kabataan', firstName: 'Ana', lastName: 'Cruz', isActive: true, idVerified: true, ...over })
 // a chainable populate() query that resolves to `value`
 const populated = (value) => { const q = Promise.resolve(value); q.populate = jest.fn(() => q); q.sort = jest.fn(() => q); return q }
@@ -42,6 +42,19 @@ beforeEach(() => {
 })
 
 describe('markPresent', () => {
+  test('attendance can’t be marked before the event’s day; after it, it can (late paperwork)', async () => {
+    User.findById = jest.fn().mockResolvedValue(kab())
+    Meeting.findOneAndUpdate = jest.fn().mockResolvedValue({ _id: 'm1' })
+    Meeting.findById = jest.fn().mockResolvedValue(meeting([], new Date(Date.now() + 3 * 864e5)))
+    let res = makeRes()
+    await markPresent(makeReq({ userId: 'k1' }, { id: 'm1' }), res)
+    expect(res._status).toBe(400)
+    expect(Meeting.findOneAndUpdate).not.toHaveBeenCalled()
+    Meeting.findById = jest.fn().mockResolvedValue(meeting([], new Date(Date.now() - 3 * 864e5)))
+    res = makeRes()
+    await markPresent(makeReq({ userId: 'k1' }, { id: 'm1' }), res)
+    expect(res._status).toBe(201)
+  })
   test('an officer marks a member present — recorded as manual, points credited', async () => {
     Meeting.findById = jest.fn().mockResolvedValue(meeting())
     User.findById = jest.fn().mockResolvedValue(kab())

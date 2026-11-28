@@ -68,7 +68,7 @@ export default function FeedbackModal({ meetingId, meetingTitle, startsAt, offic
             <div className="flex justify-center py-10" role="status"><Spinner className="h-6 w-6 text-primary" /><span className="sr-only">Loading…</span></div>
           ) : feedback.length === 0 ? (
             <EmptyState icon={MessageSquareText} title="No feedback yet"
-              description={officer ? 'Feedback from members appears here once the event starts.' : 'Be the first to share what you thought — what you learned, liked, or what the SK can do better.'} />
+              description={officer ? 'Feedback from members appears here once the event starts.' : 'Be the first to share what you thought: what you learned, what you liked, or what the SK can do better.'} />
           ) : feedback.map((c) => {
             const a = authorOf(c);
             const mine = user && a.id && String(a.id) === String(user._id);

@@ -1,28 +1,34 @@
+import TimeSelect from '../../components/events/TimeSelect';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { QRCodeCanvas } from 'qrcode.react';
 import toast from 'react-hot-toast';
-import { Plus, Pencil, Trash2, QrCode, Users, Calendar, Power, HandHeart, MapPin, Clock, Star, CalendarClock, CheckCircle2, Radio, FileText, MessageSquare } from 'lucide-react';
+import { Archive as ArchiveIcon, Plus, Pencil, Trash2, QrCode, Users, Calendar, Power, HandHeart, MapPin, Clock, Star, CalendarClock, CheckCircle2, Radio, FileText, MessageSquare } from 'lucide-react';
 import MinutesModal from '../../components/events/MinutesModal';
 import AttendancePanel from '../../components/events/AttendancePanel';
 import OfficialCheckIn from '../../components/events/OfficialCheckIn';
 import FeedbackModal from '../../components/events/FeedbackModal';
+import AudiencePicker from '../../components/events/AudiencePicker';
+import { audienceText } from '../../lib/audience';
+import MoreOptions from '../../components/ui/MoreOptions';
 import api from '../../lib/api';
 import CriterionSelect from '../../components/points/CriterionSelect';
 import {
   PageHeader, Card, CardContent, Spinner, Badge, Button, Input, Textarea, Select,
   Modal, EmptyState, Avatar, IconButton, StatCard,
 } from '../../components/ui';
-import { cn, localDateTimeInput } from '../../lib/utils';
-import { eventTypeClass } from '../../lib/events';
+import { localDateInput } from '../../lib/utils';
+import { combineDateTime, timeInputOf, timeTextOf, qrDay, whenText } from '../../lib/events';
 import DateTile from '../../components/events/DateTile';
 import EventCalendar from '../../components/events/EventCalendar';
+import { EventRow, RecentRow, MinutesNote, SectionBar, ViewTabs } from '../../components/events/EventRow';
+import PageBand from '../../components/ui/PageBand';
+import { Pager } from '../../components/programs/ProgramList';
 import ArchiveLink from '../../components/ui/ArchiveLink';
 
 const TYPES = ['Meeting', 'Workshop', 'Event', 'Seminar', 'Livelihood', 'Sports'];
 const fmtTime = (d) => new Date(d).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
-const VIEWS = [{ key: 'upcoming', label: 'Upcoming' }, { key: 'past', label: 'Past' }, { key: 'all', label: 'All' }, { key: 'calendar', label: 'Calendar' }];
 
 export default function Meetings() {
   const qc = useQueryClient();
@@ -46,100 +52,97 @@ export default function Meetings() {
   const sorted = useMemo(() => {
     const up = meetings.filter((m) => new Date(m.date).getTime() >= now - 3 * 3600e3).sort((x, y) => new Date(x.date) - new Date(y.date));
     const past = meetings.filter((m) => new Date(m.date).getTime() < now - 3 * 3600e3).sort((x, y) => new Date(y.date) - new Date(x.date));
-    return { upcoming: up, past, all: [...up, ...past] };
+    return { upcoming: up, past };
   }, [meetings, now]);
   const [view, setView] = useState('upcoming');
-  const list = sorted[view];
   const thisMonth = meetings.filter((m) => { const d = new Date(m.date), t = new Date(now); return d.getMonth() === t.getMonth() && d.getFullYear() === t.getFullYear(); }).length;
   const liveQr = meetings.filter((m) => m.qrActive).length;
   const openNew = () => setModal({ mode: 'create', data: {} });
 
-  // One event card — used by the list and by the calendar's selected day
-  const renderCard = (m) => {
+  const [page, setPage] = useState(1);
+  const PAGE = 10;
+  const next = sorted.upcoming[0];
+  const minutesDue = sorted.past.filter((m) => m.type === 'Meeting' && !m.minutes?.text).length;
+  const go = (v) => { setView(v); setPage(1); };
+
+  // One event as a row: the action that fits the day at the side, the other tools in the "⋮" menu
+  const row = (m) => {
     const past = new Date(m.date).getTime() < now - 3 * 3600e3;
-    const venue = m.venue || m.location;
+    const canMinutes = m.minutes?.text || new Date(m.date).getTime() <= now + 864e5;
+    const minutesLabel = m.minutes?.text ? 'Minutes' : 'Write minutes';
+    const main = past
+      ? { label: minutesLabel, icon: FileText, onClick: () => setMinutesId(m._id) }
+      : { label: m.qrActive ? 'Show QR' : 'QR check-in', icon: QrCode, onClick: () => setQr(m), primary: m.qrActive };
     return (
-      <Card key={m._id} className="transition-shadow hover:shadow-pop">
-        <CardContent className="flex gap-4">
-          <DateTile date={m.date} past={past} />
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className={cn('rounded-md px-2 py-0.5 text-xs font-semibold', eventTypeClass(m.type))}>{m.type}</span>
-              {m.qrActive && (
-                <span className="inline-flex items-center gap-1.5 rounded-md bg-success/10 px-2 py-0.5 text-xs font-semibold text-success">
-                  <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-success opacity-60 motion-reduce:hidden" /><span className="relative inline-flex h-2 w-2 rounded-full bg-success" /></span>
-                  Check-in open
-                </span>
-              )}
-              {past && <Badge variant="default">Done</Badge>}
-            </div>
-            <h3 className="mt-1.5 truncate font-bold text-fg">{m.title}</h3>
-            <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
-              <span className="inline-flex items-center gap-1.5"><Clock aria-hidden="true" className="h-4 w-4 text-subtle" />{m.time || fmtTime(m.date)}</span>
-              {venue && <span className="inline-flex min-w-0 items-center gap-1.5"><MapPin aria-hidden="true" className="h-4 w-4 shrink-0 text-subtle" /><span className="truncate">{venue}</span></span>}
-            </div>
-            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-subtle">
-              <span className="inline-flex items-center gap-1"><Star aria-hidden="true" className="h-3.5 w-3.5 text-accent" />{m.pointsReward ?? 15} points</span>
-              {(m.checkedIn || []).length > 0 && <span className="inline-flex items-center gap-1"><Users aria-hidden="true" className="h-3.5 w-3.5" />{m.checkedIn.length} checked in</span>}
-              {m.needsVolunteers && <span className="inline-flex items-center gap-1 font-semibold text-accent"><HandHeart aria-hidden="true" className="h-3.5 w-3.5" />{(m.volunteers || []).length}{m.volunteerSlots ? ` / ${m.volunteerSlots}` : ''} volunteers</span>}
-            </div>
-            <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-border pt-3">
-              <Button size="sm" variant={m.qrActive ? 'primary' : 'outline'} onClick={() => setQr(m)}><QrCode className="h-4 w-4" /> {m.qrActive ? 'Show QR' : 'QR check-in'}</Button>
-              <Button size="sm" variant="outline" onClick={() => setAttend(m)}><Users className="h-4 w-4" /> Attendance</Button>
-              <Button size="sm" variant="outline" onClick={() => setFeedbackFor(m)}><MessageSquare className="h-4 w-4" /> Feedback{(m.comments || []).length ? ` · ${m.comments.length}` : ''}</Button>
-              {m.needsVolunteers && <Button size="sm" variant="outline" onClick={() => setVol(m)}><HandHeart className="h-4 w-4" /> Volunteers</Button>}
-              {(m.minutes?.text || new Date(m.date).getTime() <= now + 864e5) && (
-                <Button size="sm" variant="outline" onClick={() => setMinutesId(m._id)}><FileText className="h-4 w-4" /> {m.minutes?.text ? 'Minutes' : 'Write minutes'}</Button>
-              )}
-              <span className="ml-auto flex gap-1">
-                <IconButton icon={Pencil} label={`Edit “${m.title}”`} onClick={() => setModal({ mode: 'edit', data: m })} />
-                <IconButton icon={Trash2} label={`Delete “${m.title}”`} tone="danger" onClick={() => setDel(m)} />
-              </span>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      <EventRow key={m._id} m={m} past={past} live={m.qrActive} main={main} tools={[
+        { label: past ? 'QR check-in' : minutesLabel, icon: past ? QrCode : FileText, onClick: () => (past ? setQr(m) : setMinutesId(m._id)), hidden: !past && !canMinutes },
+        { label: `Attendance${(m.checkedIn || []).length ? ` (${m.checkedIn.length})` : ''}`, icon: Users, onClick: () => setAttend(m) },
+        { label: `Feedback${(m.comments || []).length ? ` (${m.comments.length})` : ''}`, icon: MessageSquare, onClick: () => setFeedbackFor(m) },
+        { label: 'Volunteers', icon: HandHeart, onClick: () => setVol(m), hidden: !m.needsVolunteers },
+        { label: 'Edit', icon: Pencil, onClick: () => setModal({ mode: 'edit', data: m }) },
+        // removing moves it to the Archive; nothing is deleted
+        { label: 'Move to Archive', icon: ArchiveIcon, onClick: () => setDel(m), danger: true },
+      ]} />
     );
   };
+  const listOf = view === 'past' ? sorted.past : sorted.upcoming;
+  const pages = Math.max(1, Math.ceil(listOf.length / PAGE));
+  const safePage = Math.min(page, pages);
+  const shownRows = listOf.slice((safePage - 1) * PAGE, safePage * PAGE);
 
   return (
     <>
-      <PageHeader title="Meetings & Events" description="Schedule council meetings and youth activities, then run QR check-in so kabataan earn points."
-        actions={<><ArchiveLink tab="meetings" /><OfficialCheckIn /><Button onClick={openNew}><Plus className="h-4 w-4" /> New event</Button></>} />
+      <PageBand title="Meetings & Events"
+        facts={[
+          next ? <>Next: <b className="font-semibold text-brand-fg">{next.title}</b>, {whenText(next, now)}</> : 'Nothing scheduled',
+          `${thisMonth} ${thisMonth === 1 ? 'event' : 'events'} this month`,
+          liveQr ? `Check-in open for ${liveQr}` : null,
+          minutesDue ? `${minutesDue} ${minutesDue === 1 ? 'meeting needs' : 'meetings need'} minutes` : null,
+        ]}
+        actions={<><ArchiveLink tab="meetings" /><OfficialCheckIn /><Button className="bg-gold text-gold-fg hover:brightness-95" onClick={openNew}><Plus className="h-4 w-4" /> New event</Button></>} />
 
       {isLoading ? <div className="flex justify-center py-16" role="status"><Spinner className="h-7 w-7 text-primary" /><span className="sr-only">Loading…</span></div>
         : meetings.length === 0 ? <EmptyState icon={Calendar} title="No meetings or events yet" description="Schedule a council meeting or a youth activity to get started." action={<Button onClick={openNew}><Plus className="h-4 w-4" /> New event</Button>} />
         : (
-          <>
-            <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-              <StatCard label="Upcoming" value={sorted.upcoming.length} icon={CalendarClock} tone="primary" />
-              <StatCard label="This month" value={thisMonth} icon={Calendar} tone="info" />
-              <StatCard label="QR check-in live" value={liveQr} icon={Radio} tone={liveQr ? 'success' : 'primary'} />
-              <StatCard label="Completed" value={sorted.past.length} icon={CheckCircle2} tone="accent" />
-            </div>
-
-            <div className="mb-4 flex max-w-full gap-1 overflow-x-auto rounded-xl bg-surface2 p-1 [scrollbar-width:thin] [&>*]:shrink-0 [&>*]:whitespace-nowrap" role="group" aria-label="Show">
-              {VIEWS.map((v) => (
-                <button key={v.key} type="button" aria-pressed={view === v.key} onClick={() => setView(v.key)}
-                  className={cn('inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-sm font-semibold transition-colors',
-                    view === v.key ? 'bg-surface text-fg shadow-card' : 'text-muted hover:text-fg')}>
-                  {v.key === 'calendar' && <Calendar aria-hidden="true" className="h-4 w-4" />}{v.label}{sorted[v.key] && <span className="rounded bg-surface2 px-1.5 text-xs tabular-nums text-muted">{sorted[v.key].length}</span>}
-                </button>
-              ))}
-            </div>
+          <div className="space-y-5">
+            <ViewTabs value={view} onChange={go} tabs={[
+              { key: 'upcoming', label: 'Upcoming', count: sorted.upcoming.length },
+              { key: 'past', label: 'Past', count: sorted.past.length },
+              { key: 'calendar', label: 'Calendar', icon: Calendar },
+            ]} />
 
             {view === 'calendar' ? (
-              <EventCalendar events={meetings} renderEvents={(day) => <div className="grid gap-4 xl:grid-cols-2">{day.map(renderCard)}</div>} />
-            ) : list.length === 0 ? (
-              <EmptyState icon={CalendarClock} title={view === 'upcoming' ? 'Nothing scheduled' : 'No past events'}
-                description={view === 'upcoming' ? 'Schedule the next meeting or youth activity.' : 'Finished meetings and events appear here.'}
-                action={view === 'upcoming' && <Button onClick={openNew}><Plus className="h-4 w-4" /> New event</Button>} />
+              <EventCalendar events={meetings} renderEvents={(day) => <ul className="space-y-3">{day.map(row)}</ul>} />
             ) : (
-              <div className="grid gap-4 xl:grid-cols-2">
-                {list.map(renderCard)}
-              </div>
+              <section aria-labelledby="ev-list" className="space-y-3">
+                <SectionBar id="ev-list" title={view === 'past' ? 'Past events' : 'Upcoming events'} count={listOf.length}
+                  action={{ label: 'View calendar', onClick: () => go('calendar') }} />
+                {listOf.length === 0 ? (
+                  <div className="rounded-2xl border border-border/80 bg-surface p-6">
+                    <EmptyState icon={CalendarClock} title={view === 'upcoming' ? 'Nothing scheduled' : 'No past events'}
+                      description={view === 'upcoming' ? 'Schedule the next meeting or youth activity.' : 'Finished meetings and events appear here.'}
+                      action={view === 'upcoming' && <Button onClick={openNew}><Plus className="h-4 w-4" /> New event</Button>} />
+                  </div>
+                ) : (
+                  <>
+                    <ul className="space-y-3">{shownRows.map(row)}</ul>
+                    {listOf.length > PAGE && <Pager page={safePage} pages={pages} total={listOf.length} size={PAGE} onPage={setPage} noun="events" />}
+                  </>
+                )}
+              </section>
             )}
-          </>
+
+            {view === 'upcoming' && sorted.past.length > 0 && (
+              <section aria-labelledby="ev-recent" className="space-y-3 pt-2">
+                <SectionBar id="ev-recent" title="Recent events" action={{ label: 'View all', onClick: () => go('past') }} />
+                <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border/80 bg-surface shadow-card">
+                  {sorted.past.slice(0, 3).map((m) => (
+                    <RecentRow key={m._id} m={m} note={<MinutesNote m={m} />} action={{ label: m.minutes?.text ? 'Minutes' : 'Write minutes', icon: FileText, onClick: () => setMinutesId(m._id) }} />
+                  ))}
+                </ul>
+              </section>
+            )}
+          </div>
         )}
 
       {modal && <MeetingForm modal={modal} onClose={() => setModal(null)} onDone={() => { setModal(null); refresh(); }} />}
@@ -155,7 +158,7 @@ export default function Meetings() {
         <Modal open onClose={() => setAttend(null)} size="lg" title={`Attendance · ${attend.title}`}
           description={new Date(attend.date).toLocaleDateString('en-PH', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
           footer={<Button variant="ghost" onClick={() => setAttend(null)}>Close</Button>}>
-          <AttendancePanel meetingId={attend._id} />
+          <AttendancePanel meetingId={attend._id} audience={attend} />
         </Modal>
       )}
       <Modal open={!!del} onClose={() => setDel(null)} title="Remove this event?"
@@ -171,9 +174,11 @@ function MeetingForm({ modal, onClose, onDone }) {
   const d = modal.data;
   const [form, setForm] = useState({
     title: d.title || '', type: d.type || 'Meeting',
-    date: d.date ? localDateTimeInput(d.date) : '',
+    date: d.date ? localDateInput(d.date) : '',
+    time: d.date ? (d.time ? timeTextOf(timeInputOf(d.time)) : fmtTime(d.date)) : '',
     venue: d.venue || d.location || '', description: d.description || '', criterion: d.criterion || 'sk_program',
     needsVolunteers: !!d.needsVolunteers, volunteerRole: d.volunteerRole || '', volunteerSlots: d.volunteerSlots ?? 0,
+    sitios: d.sitios || [], openToSex: d.openToSex || 'all',
   });
   const on = (e) => setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
   const m = useMutation({
@@ -185,7 +190,8 @@ function MeetingForm({ modal, onClose, onDone }) {
     e.preventDefault();
     if (!form.title || !form.date) return toast.error('Title and date are required.');
     // send a real timestamp — the server runs in UTC and would misread a bare "2026-10-15T14:00"
-    m.mutate({ ...form, date: new Date(form.date).toISOString(), volunteerSlots: Number(form.volunteerSlots) || 0 });
+    // the time shown on the event follows the picked date & time (an older typed time is replaced)
+    m.mutate({ ...form, date: combineDateTime(form.date, form.time), time: form.time, volunteerSlots: Number(form.volunteerSlots) || 0 });
   };
   return (
     <Modal open onClose={onClose} title={isEdit ? 'Edit meeting or event' : 'New meeting or event'} size="lg"
@@ -197,12 +203,17 @@ function MeetingForm({ modal, onClose, onDone }) {
           <CriterionSelect value={form.criterion} onChange={on} />
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Input label="Date & time" name="date" type="datetime-local" value={form.date} onChange={on} />
-          <Input label="Venue" name="venue" value={form.venue} onChange={on} placeholder="e.g. Barangay Hall" />
+          <Input label="Date" name="date" type="date" value={form.date} onChange={on}
+            min={isEdit && d.date && localDateInput(d.date) < localDateInput() ? localDateInput(d.date) : localDateInput()} />
+          <TimeSelect value={form.time} onChange={(t) => setForm((f) => ({ ...f, time: t }))} />
         </div>
+        <Input label="Venue" name="venue" value={form.venue} onChange={on} placeholder="e.g. Barangay Hall" />
         <Textarea label="Description" name="description" value={form.description} onChange={on} rows={3} />
 
         {/* Volunteer sign-up */}
+        <MoreOptions title="Limit who can join" summary={audienceText(form) || 'Optional: particular sitios, or male or female members only'} defaultOpen={!!audienceText(form)}>
+          <AudiencePicker sitios={form.sitios} openToSex={form.openToSex} onChange={(a) => setForm((f) => ({ ...f, ...a }))} />
+        </MoreOptions>
         <div className="space-y-3 rounded-xl border border-border p-3">
           <label className="flex items-center gap-2 text-sm font-semibold text-fg">
             <input type="checkbox" checked={form.needsVolunteers}
@@ -229,7 +240,7 @@ function VolunteersModal({ meeting, onClose }) {
   });
   const list = data?.volunteers || [];
   return (
-    <Modal open onClose={onClose} title={`Volunteers — ${meeting.title}`} size="md" footer={<Button variant="ghost" onClick={onClose}>Close</Button>}>
+    <Modal open onClose={onClose} title={`Volunteers: ${meeting.title}`} size="md" footer={<Button variant="ghost" onClick={onClose}>Close</Button>}>
       {meeting.volunteerRole && <p className="mb-3 text-sm text-muted">Task: <span className="font-medium text-fg">{meeting.volunteerRole}</span></p>}
       {isLoading ? <div className="flex justify-center py-8"><Spinner className="h-6 w-6 text-primary" /></div>
         : list.length === 0 ? <EmptyState icon={HandHeart} title="No volunteers yet" description="Kabataan who sign up to help will appear here." />
@@ -270,7 +281,7 @@ function QRModal({ meeting, onClose }) {
   });
 
   return (
-    <Modal open onClose={onClose} title={`QR check-in — ${meeting.title}`} size="md"
+    <Modal open onClose={onClose} title={`QR check-in: ${meeting.title}`} size="md"
       footer={<Button variant="ghost" onClick={onClose}>Close</Button>}>
       <div className="flex flex-col items-center gap-4">
         {token ? (
@@ -282,10 +293,16 @@ function QRModal({ meeting, onClose }) {
         ) : (
           <>
             <QrCode className="h-16 w-16 text-subtle" />
-            <div className="w-full">
-              <Input label="Active for (minutes)" type="number" value={minutes} onChange={(e) => setMinutes(e.target.value)} />
-            </div>
-            <Button loading={genM.isPending} onClick={() => genM.mutate()} className="w-full"><QrCode className="h-4 w-4" /> Generate QR</Button>
+            {qrDay(meeting).when !== 'today' ? (
+              <p role="status" className="rounded-xl border border-border bg-surface2/60 px-3 py-2.5 text-center text-sm text-fg">{qrDay(meeting).text}</p>
+            ) : (
+              <>
+                <div className="w-full">
+                  <Input label="Active for (minutes)" type="number" value={minutes} onChange={(e) => setMinutes(e.target.value)} hint="It switches off by midnight tonight at the latest." />
+                </div>
+                <Button loading={genM.isPending} onClick={() => genM.mutate()} className="w-full"><QrCode className="h-4 w-4" /> Generate QR</Button>
+              </>
+            )}
           </>
         )}
         <div className="mt-2 flex items-center gap-2 text-sm text-muted">

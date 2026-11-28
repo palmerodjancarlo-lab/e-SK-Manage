@@ -51,7 +51,7 @@ const eventInfo = (m) => [
   `${fmtDate(m.date)}${m.time ? ` · ${m.time}` : ''}`,
   [m.venue, m.municipality].filter(Boolean).join(', '),
 ].filter(Boolean);
-const pointsNote = (a) => (a.verified ? 'Credited' : 'Held — not yet verified');
+const pointsNote = (a) => (a.verified ? 'Credited' : 'Held: not yet verified');
 
 // SK officials and kabataan are listed separately, each numbered on its own
 const presentLine = (attendees, officials = []) => `Kabataan present: ${attendees.length} · SK officials present: ${officials.length}`;
@@ -177,5 +177,30 @@ export function printSummary({ from, to, events, members, officials = [] }) {
     + table(['No.', 'Name', 'Position', 'Attended', 'Events attended'],
       officials.map((m, i) => [i + 1, m.name, m.position, m.attended.length, m.attended.map((id) => byId[id]?.title).filter(Boolean).join('; ')]),
       ['5%', '27%', '14%', '9%', '45%'])
+    + signatures()), { portrait: true });
+}
+
+/* ───────── Registration list from an announcement (e.g. the Liga) ───────── */
+const regInfo = (ann, regs) => [
+  ann.title,
+  `${ann.category || 'Announcement'} · posted ${fmtShort(ann.createdAt)}${ann.registration?.closesAt ? ` · registration until ${fmtShort(ann.registration.closesAt)}` : ''}`,
+  `Registered: ${regs.length}`,
+];
+
+export function downloadRegistrationsXlsx({ announcement, registrations }) {
+  writeSheet(`Registrations_${safe(announcement.title)}.xlsx`, {
+    title: 'REGISTRATION LIST',
+    info: regInfo(announcement, registrations),
+    head: ['No.', 'Name', 'Age', 'Sitio', 'Registered on', 'Points'],
+    rows: registrations.map((r, i) => [i + 1, r.name, r.age ?? '', r.sitio, fmtShort(r.registeredAt), r.pointsAwardedAt ? 'Given' : '']),
+    foot: [['Prepared by: ______________________  (SK Secretary)'], ['Noted by: ______________________  (SK Chairperson)']],
+    widths: [5, 32, 6, 14, 16, 10],
+  });
+}
+
+export function printRegistrations({ announcement, registrations }) {
+  const rows = registrations.map((r, i) => [i + 1, r.name, r.age ?? '', r.sitio, fmtShort(r.registeredAt), '']);
+  return printHtml(`Registrations – ${announcement.title}`, sheetHtml('REGISTRATION LIST', regInfo(announcement, registrations),
+    table(['No.', 'Name', 'Age', 'Sitio', 'Registered on', 'Signature'], rows, ['5%', '35%', '7%', '14%', '15%', '24%'])
     + signatures()), { portrait: true });
 }

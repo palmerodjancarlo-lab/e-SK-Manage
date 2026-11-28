@@ -6,7 +6,24 @@
 // - Volunteer sign-up
 
 const Meeting      = require('../models/Meeting')
+const mongoose = require('mongoose')
 const serverError = require('../utils/serverError')
+const { isBeforeToday, phDay } = require('../utils/dates')
+
+// QR check-in works only on the event's own day, in Philippine time, so no one can scan (and earn
+// points) before the event or days after it. Attendance after the day goes through "Mark present".
+const longDay = (d) => new Date(d).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', month: 'long', day: 'numeric', year: 'numeric' })
+const qrDayError = (meeting) => {
+  const ev = phDay(meeting.date), today = phDay(Date.now())
+  if (ev > today) return `QR check-in opens on the day of the event, ${longDay(meeting.date)}.`
+  if (ev < today) return `This event was on ${longDay(meeting.date)}. QR check-in works only on that day; use "Mark present" for anyone who attended.`
+  return null
+}
+const endOfEventDay = (meeting) => new Date(`${phDay(meeting.date)}T23:59:59.999+08:00`)
+// Attendance can't be marked before the event's day
+const beforeEventDay = (meeting) => phDay(meeting.date) > phDay(Date.now())
+const { SITIOS } = require('../config/barangay')
+const { readAudience, fitsAudience, audienceFilter } = require('../utils/audience')
 const Announcement = require('../models/Announcement')
 const Points       = require('../models/Points')
 const Activity     = require('../models/Activity')
@@ -14,7 +31,7 @@ const User         = require('../models/User')
 const { archiveDoc } = require('../utils/archivable')
 const AuditLog     = require('../models/AuditLog')
 const crypto       = require('crypto')
-const { pointsEligibility } = require('../config/pointsPolicy')
+const { pointsEligibility, isFormerKK } = require('../config/pointsPolicy')
 const { pointsFor, eventCriterion, criterionOf } = require('../config/awardMatrix')
 const { notifyEventPosted, notifyEventChanged, notifyEventCancelled } = require('../utils/notify')
 
@@ -29,8 +46,10 @@ const isUpcoming = (m) => m.date && new Date(m.date).getTime() >= new Date(new D
 // @GET /api/meetings
 const getMeetings = async (req, res) => {
   try {
+    // Members see the events for the whole barangay and the ones for their own sitio
+    // Members see the events meant for them: their sitio and sex (from their registration)
     const meetings = await Meeting
-      .find()
+      .find(audienceFilter(req.user))
       .populate('organizer', 'firstName lastName')
       .populate('createdBy updatedBy', 'firstName lastName') // who created / last changed it
       .populate('minutes.recordedBy', 'firstName lastName role')
@@ -61,6 +80,7 @@ const getMeeting = async (req, res) => {
       .populate('comments.user',    'firstName lastName role photo')
       .populate('volunteers.user',  'firstName lastName photo contactNumber purok')
     if (!meeting) return res.status(404).json({ message: 'Meeting not found' })
+    if (req.user.role === 'kabataan' && !fitsAudience(meeting, req.user).ok) return res.status(404).json({ message: 'Meeting not found' })
 
     // Kabataan get no QR token or minutes, and only their own entry in the RSVP, volunteer and
     // check-in lists (with the counts), never other members' phone numbers or purok (Data Privacy Act)
@@ -88,9 +108,17 @@ const getMeeting = async (req, res) => {
 
 const pick = require('../utils/pick')
 const MEETING_EDITABLE = ['title', 'type', 'date', 'time', 'venue', 'municipality', 'agenda', 'description',
-  'criterion', 'needsVolunteers', 'volunteerRole', 'volunteerSlots']
+  'criterion', 'needsVolunteers', 'volunteerRole', 'volunteerSlots', 'sitios', 'openToSex']
+// Only Tawiran's own sitios; an empty list means the whole barangay
+const cleanSitios = (v) => (Array.isArray(v) ? [...new Set(v.filter((s) => SITIOS.includes(s)))] : undefined)
 
 // Structured details shown on the meeting's auto-announcement
+// "KK Assembly is on Tuesday, 24 November, 9:00 AM, at the SK Hall." (the auto announcement's text)
+const eventSentence = (m) => {
+  const day = m.date ? new Date(m.date).toLocaleDateString('en-PH', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Manila' }) : ''
+  return `${m.title} is ${day ? `on ${day}` : 'coming up'}${m.time ? `, ${m.time}` : ''}${m.venue ? `, at ${m.venue}` : ''}.`
+}
+
 const meetingMeta = (meeting, pts) => ({
   kind:          'meeting',
   eventType:     meeting.type || '',
@@ -107,12 +135,17 @@ const meetingMeta = (meeting, pts) => ({
 const createMeeting = async (req, res) => {
   try {
     // Points come from the SK's award matrix: the officer picks what the event counts as
+    // Events are scheduled from today on (the ISO evaluators)
+    if (!req.body.date) return res.status(400).json({ message: 'Choose the date of the event.' })
+    if (isBeforeToday(req.body.date)) return res.status(400).json({ message: 'The event date can’t be in the past.' })
     const criterion = eventCriterion(req.body.criterion)
     const pts       = pointsFor(criterion)
     const qrToken = crypto.randomBytes(32).toString('hex')
 
     const meeting = await Meeting.create({
       ...pick(req.body, MEETING_EDITABLE),
+      sitios: cleanSitios(req.body.sitios) || [],
+      openToSex: readAudience(req.body).openToSex || 'all',
       organizer:    req.user._id,
       criterion,
       pointsReward: pts,
@@ -124,8 +157,8 @@ const createMeeting = async (req, res) => {
     // so the UI renders a clean labeled layout instead of a text blob.
     try {
       await Announcement.create({
-        title:      `${meeting.type}: ${meeting.title}`,
-        content:    `The SK has scheduled a new ${String(meeting.type || 'activity').toLowerCase()}. See the details below.`,
+        title:      meeting.title, // the category (Events) and the date tile already say what it is
+        content:    meeting.description?.trim() || eventSentence(meeting),
         category:   'Events',
         sourceType: 'meeting',
         sourceId:   meeting._id,
@@ -154,12 +187,17 @@ const createMeeting = async (req, res) => {
 const updateMeeting = async (req, res) => {
   try {
     const changes = pick(req.body, MEETING_EDITABLE)
+    if (changes.sitios !== undefined) changes.sitios = cleanSitios(changes.sitios) || []
+    if (changes.openToSex !== undefined) changes.openToSex = readAudience(changes).openToSex
     if (changes.criterion !== undefined) {
       changes.criterion = eventCriterion(changes.criterion)
       changes.pointsReward = pointsFor(changes.criterion)
     }
     const before = await Meeting.findById(req.params.id).select('date time venue municipality').lean()
     if (!before) return res.status(404).json({ message: 'Meeting not found' })
+    if (changes.date && new Date(changes.date).getTime() !== new Date(before.date).getTime() && isBeforeToday(changes.date)) {
+      return res.status(400).json({ message: 'An event can’t be moved to a past date.' })
+    }
     const meeting = await Meeting.findByIdAndUpdate(req.params.id, changes, { new: true, runValidators: true })
     if (!meeting) return res.status(404).json({ message: 'Meeting not found' })
 
@@ -175,7 +213,7 @@ const updateMeeting = async (req, res) => {
     try {
       await Announcement.updateMany(
         { sourceType: 'meeting', sourceId: meeting._id },
-        { title: `${meeting.type}: ${meeting.title}`, meta: meetingMeta(meeting, meeting.pointsReward) }
+        { title: meeting.title, meta: meetingMeta(meeting, meeting.pointsReward) }
       )
     } catch (annErr) {
       console.log('Announcement sync (non-critical):', annErr.message)
@@ -235,11 +273,19 @@ const rsvpMeeting = async (req, res) => {
   try {
     const meeting  = await Meeting.findById(req.params.id)
     if (!meeting)  return res.status(404).json({ message: 'Meeting not found' })
-    const existing = meeting.rsvp.find(r => r.user.toString() === req.user._id.toString())
-    if (existing)  meeting.rsvp = meeting.rsvp.filter(r => r.user.toString() !== req.user._id.toString())
-    else           meeting.rsvp.push({ user: req.user._id, status: 'going' })
+    { const fit = fitsAudience(meeting, req.user); if (!fit.ok) return res.status(403).json({ message: fit.reason }) }
+    // Going / Maybe / Not going (the ISO evaluators asked for "not going" and "not available").
+    // Choosing the answer already given clears it; no status = the old going on/off toggle.
+    const STATUSES = ['going', 'maybe', 'notgoing']
+    const asked = STATUSES.includes(req.body?.status) ? req.body.status : null
+    const mine = (r) => r.user.toString() === req.user._id.toString()
+    const existing = meeting.rsvp.find(mine)
+    const next = asked ? (existing?.status === asked ? null : asked) : (existing ? null : 'going')
+    meeting.rsvp = meeting.rsvp.filter((r) => !mine(r))
+    if (next) meeting.rsvp.push({ user: req.user._id, status: next })
     await meeting.save()
-    res.json({ message: existing ? 'RSVP removed' : 'RSVP added', meeting })
+    const LABEL = { going: 'You’re going.', maybe: 'Marked as maybe.', notgoing: 'Marked as not going. Thanks for letting the SK know.' }
+    res.json({ message: next ? LABEL[next] : 'Answer cleared.', status: next, meeting })
   } catch (error) {
     serverError(res, error)
   }
@@ -267,6 +313,7 @@ const volunteerMeeting = async (req, res) => {
   try {
     const meeting = await Meeting.findById(req.params.id)
     if (!meeting) return res.status(404).json({ message: 'Meeting not found' })
+    { const fit = fitsAudience(meeting, req.user); if (!fit.ok) return res.status(403).json({ message: fit.reason }) }
     if (!meeting.needsVolunteers) {
       return res.status(400).json({ message: 'This event is not accepting volunteers.' })
     }
@@ -330,6 +377,8 @@ const generateQR = async (req, res) => {
   try {
     const meeting = await Meeting.findById(req.params.id)
     if (!meeting) return res.status(404).json({ message: 'Meeting not found' })
+    const dayErr = qrDayError(meeting)
+    if (dayErr) return res.status(400).json({ message: dayErr })
 
     if (!meeting.qrToken) {
       meeting.qrToken = crypto.randomBytes(32).toString('hex')
@@ -337,7 +386,8 @@ const generateQR = async (req, res) => {
     const asked = Number(req.body.durationMinutes)
     const durationMinutes = Number.isFinite(asked) ? Math.min(Math.max(asked, 5), 720) : 120 // 5 min – 12 h
     meeting.qrActive = true
-    meeting.qrExpiry = new Date(Date.now() + durationMinutes * 60 * 1000)
+    // never past midnight of the event's day
+    meeting.qrExpiry = new Date(Math.min(Date.now() + durationMinutes * 60 * 1000, endOfEventDay(meeting).getTime()))
     await meeting.save()
 
     await AuditLog.create({
@@ -393,8 +443,11 @@ const recordCheckIn = async (meeting, member, { method = 'qr', markedBy = null }
     )
     return claimed ? { status: 'ok', points: 0, official: true } : { status: 'already', points: 0, official: true }
   }
-  const elig = pointsEligibility(member)
-  const unverifiedMember = member.role === 'kabataan' && member.isActive !== false && !member.idVerified
+  // Only the members the event is for: its sitios and sex (the ISO evaluators)
+  const fit = fitsAudience(meeting, member)
+  if (!fit.ok) return { status: 'ineligible', reason: fit.reason }
+  const elig = pointsEligibility(member, { earning: true })
+  const unverifiedMember = member.role === 'kabataan' && member.isActive !== false && !member.idVerified && !isFormerKK(member)
   if (!elig.eligible && !unverifiedMember) return { status: 'ineligible', reason: elig.reason }
   const held = !elig.eligible
 
@@ -444,6 +497,7 @@ const checkIn = async (req, res) => {
     if (meeting.qrExpiry && new Date() > meeting.qrExpiry) {
       return res.status(400).json({ message: 'QR code has expired. Ask your SK Officer.' })
     }
+    if (qrDayError(meeting)) return res.status(400).json({ message: 'QR check-in works only on the day of the event.' })
 
     const r = await recordCheckIn(meeting, req.user)
     if (r.status === 'ineligible') return res.status(403).json({ message: r.reason })
@@ -491,6 +545,7 @@ const markPresent = async (req, res) => {
     const [meeting, member] = await Promise.all([Meeting.findById(req.params.id), User.findById(userId)])
     if (!meeting) return res.status(404).json({ message: 'Meeting not found' })
     if (!member)  return res.status(404).json({ message: 'Member not found.' })
+    if (beforeEventDay(meeting)) return res.status(400).json({ message: `Attendance can be marked from the day of the event, ${longDay(meeting.date)}.` })
 
     const r = await recordCheckIn(meeting, member, { method: 'manual', markedBy: req.user._id })
     if (r.status === 'ineligible') return res.status(400).json({ message: r.reason })
@@ -506,6 +561,37 @@ const markPresent = async (req, res) => {
     res.status(201).json({
       message: `${member.firstName} ${member.lastName} marked present — ${r.points} pts${r.held ? ' (held until their residency is verified)' : ''}.`,
       pointsAwarded: r.points, pointsHeld: r.held,
+    })
+  } catch (error) {
+    serverError(res, error)
+  }
+}
+
+// @POST /api/meetings/:id/mark-present-many  { userIds: [...] } — tick several members on the
+// list at once (the ISO evaluators: no need to give points one by one). Same rules as one by one.
+const markPresentMany = async (req, res) => {
+  try {
+    const ids = [...new Set((Array.isArray(req.body.userIds) ? req.body.userIds : [])
+      .filter((v) => typeof v === 'string' && mongoose.Types.ObjectId.isValid(v)))].slice(0, 300)
+    if (!ids.length) return res.status(400).json({ message: 'Tick at least one member.' })
+    const meeting = await Meeting.findById(req.params.id)
+    if (!meeting) return res.status(404).json({ message: 'Meeting not found' })
+    if (beforeEventDay(meeting)) return res.status(400).json({ message: `Attendance can be marked from the day of the event, ${longDay(meeting.date)}.` })
+    const members = await User.find({ _id: { $in: ids } })
+    let marked = 0, held = 0, points = 0
+    const skipped = []
+    for (const member of members) {
+      const r = await recordCheckIn(meeting, member, { method: 'manual', markedBy: req.user._id })
+      if (r.status === 'ok') { marked += 1; points += r.points || 0; if (r.held) held += 1 }
+      else skipped.push(`${member.firstName} ${member.lastName}${r.status === 'already' ? ' (already present)' : r.reason ? ` (${r.reason})` : ''}`)
+    }
+    await AuditLog.create({
+      user: req.user._id, action: 'MANUAL_CHECKIN',
+      details: `${req.user.firstName} ${req.user.lastName} marked ${marked} present at: ${meeting.title} (from the member list)${skipped.length ? `; skipped ${skipped.length}` : ''}`,
+    })
+    res.status(201).json({
+      message: `${marked} marked present${held ? `, ${held} with points held until their residency is verified` : ''}.${skipped.length ? ` Skipped: ${skipped.join(', ')}.` : ''}`,
+      marked, held, skipped,
     })
   } catch (error) {
     serverError(res, error)
@@ -716,6 +802,7 @@ const deleteComment = async (req, res) => {
 }
 
 module.exports = {
+  markPresentMany,
   getMeetings, getMeeting, createMeeting, updateMeeting, deleteMeeting,
   rsvpMeeting, updateAttendance, volunteerMeeting, getVolunteers, saveMinutes,
   generateQR, deactivateQR,
