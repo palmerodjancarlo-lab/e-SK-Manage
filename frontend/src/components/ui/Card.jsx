@@ -9,7 +9,7 @@ export function CardHeader({ className, ...props }) {
 }
 
 export function CardTitle({ className, ...props }) {
-  return <h3 className={cn('font-display text-lg font-bold tracking-[-0.02em] text-fg', className)} {...props} />;
+  return <h3 className={cn('font-display text-lg font-bold text-fg', className)} {...props} />;
 }
 
 export function CardDescription({ className, ...props }) {

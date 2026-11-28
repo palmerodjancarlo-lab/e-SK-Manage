@@ -99,9 +99,8 @@ export default function NotificationBell() {
           </div>
 
           {items.length === 0 ? (
-            <div className="flex flex-col items-center px-6 py-10 text-center">
-              <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-surface2 text-muted"><BellOff aria-hidden="true" className="h-5 w-5" /></span>
-              <p className="text-sm font-semibold text-fg">You’re all caught up</p>
+            <div className="px-6 py-8 text-center">
+              <p className="text-sm font-semibold text-fg">No notifications</p>
               <p className="mt-1 text-xs text-muted">Updates about your account will show up here.</p>
             </div>
           ) : (

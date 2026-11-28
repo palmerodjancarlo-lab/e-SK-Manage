@@ -3,7 +3,7 @@
 // main destinations sit in a bottom tab bar and the rest in a "More" sheet.
 import { Outlet } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Home, Calendar, Award, Wallet, User, Landmark, Star, FolderKanban } from 'lucide-react';
+import { Home, Calendar, Award, Wallet, User, Landmark, Star, FolderKanban, Shirt } from 'lucide-react';
 import api from '../../lib/api';
 import { useAuth } from '../../context/auth-store';
 import AppShell from './AppShell';
@@ -14,8 +14,9 @@ const NAV = [
   { to: '/kabataan/events', label: 'Events', icon: Calendar },
   { to: '/kabataan/programs', label: 'Programs', icon: FolderKanban },
   { to: '/kabataan/rewards', label: 'Points & Rewards', icon: Award, short: 'Points' },
+  { to: '/kabataan/avatar', label: 'My Avatar', icon: Shirt },
   { to: '/kabataan/budget', label: 'Budget', icon: Wallet },
-  { to: '/kabataan/sk', label: 'Our SK Council', icon: Landmark },
+  { to: '/kabataan/sk', label: 'Our SK Officials', icon: Landmark },
   { to: '/kabataan/profile', label: 'Profile', icon: User },
 ];
 

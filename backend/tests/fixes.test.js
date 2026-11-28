@@ -66,12 +66,13 @@ describe('editFund', () => {
     fund.editHistory.push = Array.prototype.push
     Fund.findById = jest.fn().mockResolvedValue(fund)
     const res = makeRes()
-    await editFund(makeReq(chair, { amount: 1500, isVoided: true, recordedBy: 'attacker', editHistory: [] }, { id: 'f1' }), res)
-    expect(fund.amount).toBe(1500)
+    await editFund(makeReq(chair, { purpose: 'Sports equipment', isVoided: true, recordedBy: 'attacker', editHistory: [] }, { id: 'f1' }), res)
+    expect(fund.purpose).toBe('Sports equipment')
+    expect(fund.amount).toBe(1000)
     expect(fund.isVoided).toBe(false)
     expect(fund.recordedBy).toBe('c1')
     expect(fund.editHistory).toHaveLength(2) // the old entry survives and the new one is added
-    expect(fund.editHistory[1].changes).toMatch(/Amount: ₱1000 → ₱1500/)
+    expect(fund.editHistory[1].changes).toMatch(/purpose changed/)
   })
 })
 

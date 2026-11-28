@@ -40,18 +40,18 @@ module.exports = {
         display: ['"Bricolage Grotesque"', 'Manrope', 'ui-sans-serif', 'sans-serif'],
         serif: ['"Instrument Serif"', 'Georgia', 'serif'],
       },
-      // Soft, generous radii: 12px controls, 18px cards, 22px+ photos and bands
+      // Calm radii: 8px controls, 10–14px cards and panels, 18px photos and bands
       borderRadius: {
-        xl: '0.75rem',
-        '2xl': '1.125rem',
-        '3xl': '1.375rem',
-        '4xl': '2rem',
+        xl: '0.625rem',
+        '2xl': '0.75rem',
+        '3xl': '0.875rem',
+        '4xl': '1.125rem',
       },
       // Borders carry structure; shadows stay barely-there
       boxShadow: {
-        // warm, offset shadows so cards lift off the warm ground
-        card: '0 1px 2px rgb(var(--shadow) / 0.05), 0 8px 24px -14px rgb(var(--shadow) / 0.18)',
-        pop: '0 24px 50px -22px rgb(var(--shadow) / 0.45)',
+        // a hairline lift only; borders do the work (menus and dialogs keep a real shadow)
+        card: '0 1px 2px rgb(var(--shadow) / 0.05)',
+        pop: '0 16px 40px -18px rgb(var(--shadow) / 0.35)',
         photo: '0 30px 60px -28px rgb(var(--shadow) / 0.5)',
       },
       keyframes: {

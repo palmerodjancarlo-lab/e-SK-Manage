@@ -42,6 +42,8 @@ app.use(`${BASE_URI}/programs`,      require('./routes/programRoutes'))
 app.use(`${BASE_URI}/points`,        require('./routes/pointsRoutes'))
 app.use(`${BASE_URI}/admin`,         require('./routes/adminRoutes'))
 app.use(`${BASE_URI}/finance`,       require('./routes/financeRoutes'))
+app.use(`${BASE_URI}/donations`,     require('./routes/donationRoutes'))  // cash and in-kind donations (audit F-07)
+app.use(`${BASE_URI}/publications`,  require('./routes/publicationRoutes')) // quarterly statements for members (audit F-27)
 app.use(`${BASE_URI}/upload`,        require('./routes/uploadRoutes'))
 app.use(`${BASE_URI}/rewards`,       require('./routes/rewardRoutes'))
 app.use(`${BASE_URI}/budget`,        require('./routes/budgetRoutes'))
@@ -50,6 +52,9 @@ app.use(`${BASE_URI}/public`,        require('./routes/publicRoutes'))
 app.use(`${BASE_URI}/settings`, require('./routes/settingRoutes'));
 app.use(`${BASE_URI}/archive`,       require('./routes/archiveRoutes'))
 app.use(`${BASE_URI}/notifications`, require('./routes/notificationRoutes'))
+app.use(`${BASE_URI}/suggestions`,   require('./routes/suggestionRoutes'))
+app.use(`${BASE_URI}/council`,       require('./routes/councilRoutes'))
+app.use(`${BASE_URI}/gamification`,  require('./routes/gamificationRoutes'))
 
 app.get('/', (req, res) => {
   res.json({ message: '✅ e-SK Manage API is running' })

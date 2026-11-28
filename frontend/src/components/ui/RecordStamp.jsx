@@ -14,7 +14,7 @@ export default function RecordStamp({ record, className }) {
     : '';
   return (
     <p className={cn('text-xs text-subtle', className)}>
-      {created}{changed && <><span aria-hidden="true"> — </span>{changed}</>}
+      {created}{changed && <><span aria-hidden="true"> · </span>{changed}</>}
     </p>
   );
 }

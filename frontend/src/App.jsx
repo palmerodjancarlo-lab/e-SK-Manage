@@ -1,6 +1,6 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from './context/auth-store';
-import { HEAD_ROLES, OFFICER_ROLES, ROLES, homePath } from './lib/roles';
+import { CONSOLE_ROLES, OFFICER_ROLES, ROLES, homePath } from './lib/roles';
 import FullScreenLoader from './components/layout/FullScreenLoader';
 import PublicOnly from './components/routing/PublicOnly';
 import ProtectedRoute from './components/routing/ProtectedRoute';
@@ -17,12 +17,20 @@ import LandingEditor from './pages/admin/LandingEditor';
 import AdminAnnouncements from './pages/admin/Announcements';
 import AdminMeetings from './pages/admin/Meetings';
 import AdminPrograms from './pages/admin/Programs';
+import ProgramPage from './pages/shared/ProgramPage';
+import ProjectPage from './pages/shared/ProjectPage';
 import AdminFinance from './pages/admin/Finance';
+import Donations from './pages/shared/Donations';
+import Registers from './pages/shared/Registers';
 import AdminRewards from './pages/admin/Rewards';
 import AdminMembers from './pages/admin/Members';
 import CreateSK from './pages/admin/CreateSK';
 import AdminAudit from './pages/admin/Audit';
 import Archive from './pages/shared/Archive';
+import Suggestions from './pages/shared/Suggestions';
+import AdminCouncil from './pages/admin/Council';
+import AvatarBadges from './pages/kabataan/AvatarBadges';
+import Permissions from './pages/shared/Permissions';
 import UtilizationReport from './pages/sk/UtilizationReport';
 import AdminSettings from './pages/admin/Settings';
 import BudgetBreakdown from './pages/admin/BudgetBreakdown';
@@ -52,6 +60,8 @@ import KabBudget from './pages/kabataan/Budget';
 import KabSKBoard from './pages/kabataan/SKBoard';
 import KabProfile from './pages/kabataan/Profile';
 import KabPrograms from './pages/kabataan/Programs';
+import KabProgramPage from './pages/kabataan/ProgramPage';
+import KabProjectPage from './pages/kabataan/ProjectPage';
 
 function RootRedirect() {
   const { user } = useAuth();
@@ -71,20 +81,27 @@ export default function App() {
       <Route path="/verify" element={<PublicOnly><VerifyEmail /></PublicOnly>} />
       <Route path="/forgot-password" element={<PublicOnly><ForgotPassword /></PublicOnly>} />
 
-      {/* Head Console (chairperson / legacy admin) */}
-      <Route path="/admin" element={<ProtectedRoute allow={HEAD_ROLES}><AdminLayout /></ProtectedRoute>}>
+      {/* Head Console (chairperson / legacy admin; the technical administrator gets the account pages only, see AdminLayout) */}
+      <Route path="/admin" element={<ProtectedRoute allow={CONSOLE_ROLES}><AdminLayout /></ProtectedRoute>}>
         <Route index element={<Navigate to="/admin/dashboard" replace />} />
         <Route path="dashboard" element={<AdminDashboard />} />
         <Route path="announcements" element={<AdminAnnouncements />} />
         <Route path="meetings" element={<AdminMeetings />} />
         <Route path="attendance" element={<AttendanceSummary />} />
         <Route path="programs" element={<AdminPrograms />} />
+        <Route path="programs/:id" element={<ProgramPage />} />
+        <Route path="programs/:id/projects/:projectId" element={<ProjectPage />} />
+        <Route path="council" element={<AdminCouncil />} />
         <Route path="finance" element={<AdminFinance />} />
+        <Route path="donations" element={<Donations />} />
+        <Route path="registers" element={<Registers />} />
         <Route path="rewards" element={<AdminRewards />} />
         <Route path="users" element={<AdminMembers />} />
         <Route path="create-sk" element={<CreateSK />} />
         <Route path="logs" element={<AdminAudit />} />
         <Route path="archive" element={<Archive />} />
+        <Route path="permissions" element={<Permissions />} />
+        <Route path="suggestions" element={<Suggestions />} />
         <Route path="landing" element={<LandingEditor />} />
         <Route path="settings" element={<AdminSettings />} />
         <Route path="budget" element={<BudgetBreakdown />} />
@@ -101,15 +118,20 @@ export default function App() {
       {/* SK Officers */}
       <Route path="/sk" element={<ProtectedRoute allow={OFFICER_ROLES}><SKLayout /></ProtectedRoute>}>
         <Route index element={<SKDashboard />} />
-        <Route path="announcements" element={<SKAnnouncements />} />
-        <Route path="meetings" element={<SKMeetings />} />
-        <Route path="attendance" element={<AttendanceSummary />} />
+        {/* Each page opens only for the roles that have it in the menu (the server enforces the same) */}
+        <Route path="announcements" element={<ProtectedRoute allow={[ROLES.SECRETARY, ROLES.KAGAWAD]}><SKAnnouncements /></ProtectedRoute>} />
+        <Route path="meetings" element={<ProtectedRoute allow={[ROLES.SECRETARY, ROLES.KAGAWAD]}><SKMeetings /></ProtectedRoute>} />
+        <Route path="attendance" element={<ProtectedRoute allow={[ROLES.SECRETARY]}><AttendanceSummary /></ProtectedRoute>} />
         <Route path="finance" element={<SKFinance />} />
+        <Route path="donations" element={<Donations />} />
+        <Route path="registers" element={<Registers />} />
         <Route path="budget" element={<BudgetBreakdown />} />
         <Route path="programs" element={<SKPrograms />} />
-        {/* Rewards & Points belong to the SK Secretary (the Chairperson has them in the Head Console) */}
-        <Route path="rewards" element={<ProtectedRoute allow={[ROLES.SECRETARY]}><SKRewards /></ProtectedRoute>} />
-        <Route path="members" element={<SKMembers />} />
+        <Route path="programs/:id" element={<ProgramPage />} />
+        <Route path="programs/:id/projects/:projectId" element={<ProjectPage />} />
+        {/* Rewards & Points: SK Secretary and SK Members (the Chairperson has them in the Head Console) */}
+        <Route path="rewards" element={<ProtectedRoute allow={[ROLES.SECRETARY, ROLES.KAGAWAD]}><SKRewards /></ProtectedRoute>} />
+        <Route path="members" element={<ProtectedRoute allow={[ROLES.SECRETARY, ROLES.TREASURER]}><SKMembers /></ProtectedRoute>} />
         <Route path="reports" element={<ReportsHub />} />
         <Route path="reports/abyip" element={<AbyipReport />} />
         <Route path="reports/annual-budget" element={<AnnualBudgetReport />} />
@@ -120,6 +142,8 @@ export default function App() {
         <Route path="reports/accomplishment" element={<Navigate to="/sk/reports/annual-budget" replace />} />
         {/* Removed records; each type is limited to the roles that could remove it */}
         <Route path="archive" element={<Archive />} />
+        <Route path="permissions" element={<Permissions />} />
+        <Route path="suggestions" element={<Suggestions />} />
         <Route path="settings" element={<SKSettings />} />
       </Route>
 
@@ -128,8 +152,12 @@ export default function App() {
         <Route index element={<KabHome />} />
         <Route path="events" element={<KabEvents />} />
         <Route path="programs" element={<KabPrograms />} />
+        <Route path="programs/:id" element={<KabProgramPage />} />
+        <Route path="programs/:id/projects/:projectId" element={<KabProjectPage />} />
         <Route path="rewards" element={<KabRewards />} />
+        <Route path="avatar" element={<AvatarBadges />} />
         <Route path="budget" element={<KabBudget />} />
+        <Route path="suggestions" element={<Suggestions />} />
         <Route path="sk" element={<KabSKBoard />} />
         <Route path="profile" element={<KabProfile />} />
         <Route path="leaderboard" element={<Navigate to="/kabataan/rewards" replace />} />

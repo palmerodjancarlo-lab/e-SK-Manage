@@ -8,14 +8,22 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
   Wallet, Megaphone, Users, FileText, PenSquare, FolderPlus, ArrowUpRight, UserCheck, Receipt, CalendarClock,
-  Sparkles, ScanLine, PieChart as PieIcon, Hourglass,
+  ScanLine, PieChart as PieIcon, Hourglass, Gift,
 } from 'lucide-react';
 import api from '../../lib/api';
 import { useAuth } from '../../context/auth-store';
 import {
   DashHeader, Panel, KpiStrip, MonthlySpend, HBars, PpaRings, TaskList, Leaderboard, EventList, AttendanceChart, Empty,
 } from '../../components/dashboard/kit';
-import { peso, num, greeting } from '../../components/dashboard/format';
+import ToDo from '../../components/dashboard/ToDo';
+import { Ledger, BudgetUse, MonthlyTrend, ObligatedVsPaid, ProgramFinanceTable, StageBreakdown, PhysicalProgress, YearPicker } from '../../components/dashboard/charts';
+import { useMoneyFlow, useTermYears } from '../../lib/moneyFlow';
+import MoneyFlow from '../../components/dashboard/MoneyFlow';
+import { useMoneyTodo, moneyTodoItems } from '../../lib/moneyTodo';
+import { useAnnualBudget, useCommittees } from '../../lib/budget';
+import { stageOf } from '../../lib/programs';
+import { roleLabel } from '../../lib/roles';
+import { peso, num } from '../../components/dashboard/format';
 
 const asArray = (d) => (Array.isArray(d) ? d : d?.meetings || d?.programs || d?.announcements || d?.projects || d?.users || d?.expenses || []);
 const safeGet = (url, params) => api.get(url, params ? { params } : undefined).then((r) => r.data).catch(() => null);
@@ -91,125 +99,143 @@ const useFinance = () => {
   };
 };
 
+const plural = (n, one, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`;
+// Reports the Chairperson assigned to this officer and not yet done
+const useReportTasks = () => {
+  const q = useQuery({ queryKey: ['report-tasks'], retry: false, queryFn: () => safeGet('/finance/report-tasks') });
+  const labels = q.data?.labels || {};
+  return (q.data?.tasks || []).filter((t) => t.status !== 'done' && t.status !== 'cancelled')
+    .map((t) => ({ ...t, label: `${labels[t.kind] || 'report'} ${t.fiscalYear || ''}`.trim() }));
+};
+
 const eventMeta = (m) => [shortDay(dateOf(m)), m.time, m.venue || m.location].filter(Boolean).join(' · ');
 
 /* ─────────────── TREASURER ─────────────── */
+// What is waiting on the Treasurer, three money figures, each program's budget, the latest expenses
 function TreasurerDash() {
-  const f = useFinance();
   const expQ = useQuery({ queryKey: ['dash-expenses'], queryFn: () => safeList('/finance/expenses') });
-  const recent = useMemo(() => asArray(expQ.data).sort((a, b) => new Date(b.dateSpent || b.createdAt) - new Date(a.dateSpent || a.createdAt)).slice(0, 5), [expQ.data]);
+  const abQ = useAnnualBudget(YEAR);
+  const tasks = useReportTasks();
+  const todoQ = useMoneyTodo();
+  const all = useMemo(() => asArray(expQ.data), [expQ.data]);
+  const recent = useMemo(() => [...all].sort((a, b) => new Date(b.dateSpent || b.createdAt) - new Date(a.dateSpent || a.createdAt)).slice(0, 5), [all]);
+  const f = useFinance();
+  const termYears = useTermYears();
+  const [fy, setFy] = useState(YEAR);
+  const flowQ = useMoneyFlow(fy);
+  const flow = flowQ.data;
+  const ft = flow?.total || {};
+  const fb = flow?.budget || {};
+  const busy = flowQ.isLoading;
+  const fig = (v) => (busy ? '…' : peso(v));
+  const noReceipt = all.filter((e) => e.status === 'pending' && !e.isVoided && !e.receiptPhoto);
   const STATUS = { approved: 'text-success', pending: 'text-warning', rejected: 'text-danger' };
 
   return (
     <>
-      <KpiStrip items={[
-        { icon: Wallet, label: 'Total funds', value: f.loading ? '…' : peso(f.funds), sub: `${f.sources.length} source${f.sources.length === 1 ? '' : 's'} on record`, to: '/sk/finance' },
-        { icon: Receipt, label: 'Total spent', value: f.loading ? '…' : peso(f.spent), sub: `${peso(f.spentYear)} dated in ${f.fin.year || YEAR}`, to: '/sk/finance?tab=expenses' },
-        { icon: PieIcon, label: 'Balance', value: peso(f.balance), tone: f.balance < 0 ? 'text-danger' : undefined, ring: { pct: f.usedPct, color: 'rgb(var(--chart-1))' }, sub: `${f.usedPct}% of funds used`, to: '/sk/finance' },
-        { icon: Hourglass, label: 'Awaiting approval', value: num(f.pending.count), sub: f.pending.count ? `${peso(f.pending.total)} with the Chairperson` : 'Nothing waiting', to: '/sk/finance?tab=expenses' },
+      <ToDo loading={expQ.isLoading || abQ.isLoading}
+        items={[
+          { key: 'ab', icon: PieIcon, show: !abQ.isLoading && !abQ.data?.annualBudget, text: `Enter the ${YEAR} Annual Budget`, detail: 'Copy the figures from the SK’s approved Annual Budget', action: 'Open', to: '/sk/budget' },
+          ...moneyTodoItems(todoQ.data, '/sk'),
+          { key: 'rcpt', icon: Receipt, show: noReceipt.length > 0, text: `Attach the receipt to ${plural(noReceipt.length, 'expense')}`, detail: 'The Chairperson can’t approve an expense without its receipt', action: 'Open', to: '/sk/finance?tab=expenses' },
+          ...tasks.map((t) => ({ key: t._id, icon: FileText, text: `Prepare the ${t.label}`, detail: t.dueDate ? `Due ${shortDay(new Date(t.dueDate))}` : 'Assigned by the Chairperson', action: 'Open', to: '/sk/reports' })),
+        ]} />
+
+      <YearPicker value={fy} onChange={setFy} years={termYears.years.includes(YEAR) ? termYears.years : [...termYears.years, YEAR]} term={termYears.term} />
+      <Ledger label="The year's money" items={[
+        { label: 'Approved budget', value: busy ? '…' : fb.approved == null ? 'Not approved' : peso(fb.approved), note: fb.approved == null ? `The ${fy} Annual Budget is still a draft` : 'Funds available in the approved Annual Budget', to: '/sk/budget' },
+        { label: 'Allocated', value: fig(ft.allocated), note: 'Total of the program budgets', to: '/sk/budget' },
+        { label: 'Unallocated budget', value: busy ? '…' : fb.unallocated == null ? '—' : peso(fb.unallocated), tone: fb.unallocated < 0 ? 'text-danger' : undefined, note: 'Approved budget not yet given to a program', to: '/sk/budget' },
+        { label: 'Cash on hand', value: f.loading ? '…' : peso(f.balance), tone: f.balance < 0 ? 'text-danger' : undefined, note: 'Verified funds received, less payments', to: '/sk/finance' },
+        { label: 'Obligated', value: fig(ft.obligated), note: 'Approved expenses, paid or not', to: '/sk/finance?tab=expenses' },
+        { label: 'Disbursed', value: fig(ft.disbursed), note: 'Paid out by Disbursement Voucher', to: '/sk/registers' },
+        { label: 'Unpaid obligations', value: fig(ft.unpaid), tone: ft.unpaid > 0 ? 'text-warning' : undefined, note: 'Approved but not yet paid', to: '/sk/finance?tab=expenses' },
+        { label: 'Unobligated balance', value: fig(ft.uncommitted), tone: ft.uncommitted < 0 ? 'text-danger' : undefined, note: 'Allocated but not yet committed', to: '/sk/budget' },
       ]} />
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Panel className="lg:col-span-2" title="Spending this year" note="Running total of approved expenses" to="/sk/finance" linkLabel="Ledger">
-          <MonthlySpend data={f.fin.spendingByMonth} year={f.fin.year || YEAR} funds={f.funds} height="h-72" otherYears={f.spent - f.spentYear} checkTo="/sk/finance?tab=expenses" />
-        </Panel>
-        <QuickActions items={[
-          ['/sk/finance?record=expense', ScanLine, 'Record an expense'],
-          ['/sk/finance?tab=expenses', Receipt, 'Review expenses'],
-          ['/sk/reports/annual-budget', PieIcon, 'Annual Budget'],
-          ['/sk/reports/abyip', FileText, 'Generate ABYIP report'],
-        ]} />
+      <div className="grid gap-x-8 gap-y-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
+        <div className="space-y-6">
+          <Panel title={`${fy} budget use`} to="/sk/budget" linkLabel="Annual Budget">
+            <BudgetUse flow={flow} loading={busy} error={flowQ.isError} />
+          </Panel>
+          <Panel title="Latest expenses" to="/sk/finance?tab=expenses" linkLabel="All expenses">
+            {recent.length === 0 ? <Empty>Expenses you record are listed here.</Empty> : (
+              <ul className="divide-y divide-border">
+                {recent.map((e) => (
+                  <li key={e._id} className="flex items-center gap-3 py-2.5">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface2 text-muted"><Receipt aria-hidden="true" className="h-4 w-4" /></span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-bold text-fg">{e.title || e.description || e.category}</p>
+                      <p className="truncate text-xs text-subtle">
+                        {new Date(e.dateSpent || e.createdAt).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })}
+                        {' · '}<span className={STATUS[e.status] || ''}>{e.isVoided ? 'voided' : e.status === 'pending' ? 'waiting for approval' : e.status}</span>
+                      </p>
+                    </div>
+                    <span className="shrink-0 text-sm font-bold tabular-nums text-fg">{peso(e.amount)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+        </div>
+        <div className="space-y-6">
+          <Panel title="Obligated and paid out, by month" to="/sk/registers" linkLabel="Registers">
+            <MonthlyTrend flow={flow} loading={busy} error={flowQ.isError} checkTo="/sk/finance?tab=expenses" />
+          </Panel>
+          <Panel title="Obligations and payments by program" to="/sk/budget" linkLabel="Annual Budget">
+            <ObligatedVsPaid flow={flow} loading={busy} error={flowQ.isError} />
+          </Panel>
+        </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Panel className="lg:col-span-2" title={`FY ${YEAR} PPAs: spent of appropriation`} to="/sk/reports/annual-budget" linkLabel="Annual Budget">
-          {f.ppaLoading ? <div className="h-32 animate-pulse rounded-2xl bg-surface2" /> : <PpaRings ppas={f.topPpas} empty={`No PPAs for FY ${YEAR} yet.`} />}
-        </Panel>
-        <Panel title="Spending by category" to="/sk/finance" linkLabel="Ledger">
-          <HBars rows={f.categories} format={peso} empty="No approved expenses yet." />
-        </Panel>
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Panel title="Funds by source" to="/sk/finance" linkLabel="Funds">
-          <HBars rows={f.sources} format={peso} empty="No funds recorded yet." />
-        </Panel>
-        <Panel className="lg:col-span-2" title="Latest expenses" to="/sk/finance?tab=expenses" linkLabel="All expenses">
-          {recent.length === 0 ? <Empty>Recorded expenses will be listed here.</Empty> : (
-            <ul className="divide-y divide-border">
-              {recent.map((e) => (
-                <li key={e._id} className="flex items-center gap-3 py-2.5">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface2 text-muted"><Receipt aria-hidden="true" className="h-4 w-4" /></span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-bold text-fg">{e.description || e.title || e.category}</p>
-                    <p className="truncate text-xs text-subtle">
-                      {[e.category && e.category.charAt(0).toUpperCase() + e.category.slice(1), new Date(e.dateSpent || e.createdAt).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })].filter(Boolean).join(' · ')}
-                      {' · '}<span className={STATUS[e.status] || ''}>{e.status}</span>
-                    </p>
-                  </div>
-                  <span className="shrink-0 text-sm font-bold tabular-nums text-fg">{peso(e.amount)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Panel>
-      </div>
+      <Panel title="Money per program" to="/sk/registers" linkLabel="Registers">
+        <ProgramFinanceTable flow={flow} loading={busy} error={flowQ.isError} />
+      </Panel>
     </>
   );
 }
 
 /* ─────────────── SECRETARY ─────────────── */
+// Minutes to write, events this week, rewards to hand over, reports to prepare; then what is coming
 function SecretaryDash({ now }) {
   const ev = useMeetings(now);
   const annQ = useQuery({ queryKey: ['announcements'], queryFn: () => safeList('/announcements') });
-  const boardQ = useQuery({ queryKey: ['leaderboard'], retry: false, queryFn: async () => (await safeGet('/points/leaderboard'))?.leaderboard || [] });
+  const pickQ = useQuery({ queryKey: ['redemptions', 'pending'], retry: false, queryFn: async () => (await safeGet('/rewards/redemptions', { status: 'pending' }))?.redemptions || [] });
+  const tasks = useReportTasks();
+  const todoQ = useMoneyTodo();
   const announcements = useMemo(() => asArray(annQ.data), [annQ.data]);
   const recentAnn = useMemo(() => [...announcements].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)).slice(0, 4), [announcements]);
-  // Meetings that already happened and still have no minutes, newest first
-  const needMinutes = ev.past.filter((m) => !m.minutes?.text);
+  // Meetings that already happened and still have no minutes, oldest first
+  const needMinutes = ev.past.filter((m) => !m.minutes?.text).reverse();
+  const thisWeek = ev.upcoming.filter((m) => dateOf(m).getTime() - now < 7 * 864e5);
+  const pickups = (pickQ.data || []).length;
   const thisMonth = announcements.filter((a) => { const d = new Date(a.createdAt); const n = new Date(now); return d.getMonth() === n.getMonth() && d.getFullYear() === n.getFullYear(); }).length;
-  const avg = ev.attendance.length ? Math.round(ev.attendance.reduce((a, r) => a + r.count, 0) / ev.attendance.length) : 0;
-  const next = ev.upcoming[0];
 
   return (
     <>
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <ToDo loading={ev.loading}
+          items={[
+            ...moneyTodoItems(todoQ.data, '/sk'),
+            ...needMinutes.slice(0, 3).map((m) => ({ key: `min-${m._id}`, icon: PenSquare, text: `Write the minutes of ${m.title}`, detail: `Held ${shortDay(dateOf(m))}`, action: 'Write minutes', to: `/sk/meetings?minutes=${m._id}` })),
+            { key: 'moremin', icon: PenSquare, show: needMinutes.length > 3, text: `${num(needMinutes.length - 3)} more meetings without minutes`, action: 'Open', to: '/sk/meetings' },
+            { key: 'week', icon: CalendarClock, show: thisWeek.length > 0, text: `${plural(thisWeek.length, 'event')} this week`, detail: `Next: ${thisWeek[0]?.title || ''}. Turn on the QR check-in on the day`, action: 'Open', to: '/sk/meetings' },
+            { key: 'pick', icon: Gift, show: pickups > 0, text: `Hand over ${plural(pickups, 'reward')}`, detail: 'Members waiting to pick up a reward', action: 'Open', to: '/sk/rewards?tab=pickups' },
+            ...tasks.map((t) => ({ key: t._id, icon: FileText, text: `Prepare the ${t.label}`, detail: t.dueDate ? `Due ${shortDay(new Date(t.dueDate))}` : 'Assigned by the Chairperson', action: 'Open', to: '/sk/reports' })),
+          ]} />
+        <Panel title="Coming up" to="/sk/meetings" linkLabel="All events">
+          <EventList events={ev.upcoming.slice(0, 3)} meta={eventMeta} empty="No events scheduled." />
+        </Panel>
+      </div>
+
       <KpiStrip items={[
-        { icon: CalendarClock, label: 'Upcoming events', value: num(ev.upcoming.length), sub: next ? `Next: ${next.title}, ${shortDay(dateOf(next))}` : 'None scheduled', to: '/sk/meetings' },
-        { icon: PenSquare, label: 'Minutes to write', value: num(needMinutes.length), tone: needMinutes.length ? 'text-warning' : undefined, sub: `${num(ev.past.length)} past meetings on file`, to: needMinutes[0] ? `/sk/meetings?minutes=${needMinutes[0]._id}` : '/sk/meetings' },
-        { icon: Megaphone, label: 'Announcements', value: num(announcements.length), sub: `${num(thisMonth)} posted this month`, to: '/sk/announcements' },
-        { icon: UserCheck, label: 'Average check-ins', value: num(avg), sub: `Kabataan at the last ${num(ev.attendance.length)} events`, to: '/sk/attendance' },
+        { icon: CalendarClock, label: 'Upcoming events', value: num(ev.upcoming.length), sub: ev.upcoming[0] ? `Next: ${ev.upcoming[0].title}` : 'None scheduled', to: '/sk/meetings' },
+        { icon: PenSquare, label: 'Minutes to write', value: num(needMinutes.length), sub: `${num(ev.past.length)} past meetings on file`, to: '/sk/meetings' },
+        { icon: Megaphone, label: 'Announcements this month', value: num(thisMonth), sub: `${num(announcements.length)} posted in all`, to: '/sk/announcements' },
       ]} />
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Panel className="lg:col-span-2" title="Check-ins at recent events" note="Kabataan who checked in by QR or were marked present" to="/sk/attendance" linkLabel="Attendance">
-          <AttendanceChart rows={ev.attendance} />
-        </Panel>
-        <Panel title="Needs you">
-          <TaskList tasks={[
-            { icon: PenSquare, title: 'Minutes to write', detail: needMinutes[0] ? `Oldest waiting: ${needMinutes[needMinutes.length - 1].title}` : 'Every meeting has its minutes', count: needMinutes.length, to: needMinutes[0] ? `/sk/meetings?minutes=${needMinutes[0]._id}` : '/sk/meetings' },
-            { icon: CalendarClock, title: 'Events this week', detail: 'Open QR check-in on the day', count: ev.upcoming.filter((m) => dateOf(m).getTime() - now < 7 * 864e5).length, to: '/sk/meetings' },
-          ]} />
-          <div className="mt-4 border-t border-border pt-4">
-            <QuickLinks items={[['/sk/announcements', Megaphone, 'Post an announcement'], ['/sk/members', Users, 'Open KK member roster']]} />
-          </div>
-        </Panel>
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        <Panel title="Minutes to write" note="Meetings held without minutes" to="/sk/meetings" linkLabel="Meetings">
-          <EventList events={needMinutes.slice(0, 4)} meta={eventMeta} empty="All minutes are written."
-            action={(m) => <Link to={`/sk/meetings?minutes=${m._id}`} className="inline-flex min-h-[36px] items-center rounded-md px-2.5 text-sm font-semibold text-primary hover:bg-primary/10">Write</Link>} />
-        </Panel>
-        <Panel title="Coming up" to="/sk/meetings" linkLabel="All events">
-          <EventList events={ev.upcoming.slice(0, 4)} meta={eventMeta} empty="No events scheduled." />
-        </Panel>
-        <Panel title="Top 10 KK members" note={`Points earned in ${YEAR}`} to="/sk/rewards" linkLabel="Standings" className="md:col-span-2 xl:col-span-1">
-          <Leaderboard rows={(boardQ.data || []).slice(0, 10)} loading={boardQ.isLoading} />
-        </Panel>
-      </div>
-
       <Panel title="Recent announcements" to="/sk/announcements" linkLabel="Manage">
-        {recentAnn.length === 0 ? <Empty>Posted announcements will appear here.</Empty> : (
+        {recentAnn.length === 0 ? <Empty>Posted announcements appear here.</Empty> : (
           <ul className="grid gap-x-8 sm:grid-cols-2">
             {recentAnn.map((a) => (
               <li key={a._id} className="border-b border-border py-3">
@@ -262,7 +288,7 @@ function OverviewDash({ now }) {
         <Panel className="lg:col-span-2" title="Spending this year" note="Running total of approved expenses" to="/sk/finance" linkLabel="Ledger">
           <MonthlySpend data={f.fin.spendingByMonth} year={f.fin.year || YEAR} funds={f.funds} height="h-72" otherYears={f.spent - f.spentYear} checkTo="/sk/finance?tab=expenses" />
         </Panel>
-        <Panel title="Top 10 KK members" note={`Points earned in ${YEAR}`} to="/sk/rewards" linkLabel="Standings">
+        <Panel title={`Top 10 KK members, ${YEAR}`} to="/sk/rewards" linkLabel="Leaderboard">
           <Leaderboard rows={(boardQ.data || []).slice(0, 10)} loading={boardQ.isLoading} />
         </Panel>
       </div>
@@ -279,34 +305,43 @@ function OverviewDash({ now }) {
 }
 
 /* ─────────────── SK MEMBER ─────────────── */
+// Events to run this week, then what is coming and how the programs stand
 function KagawadDash({ now }) {
   const progQ = useQuery({ queryKey: ['programs'], queryFn: () => safeList('/programs') });
   const ev = useMeetings(now);
   const programs = useMemo(() => asArray(progQ.data), [progQ.data]);
-  const active = programs.filter((p) => ['ongoing', 'active', 'approved', 'in progress'].some((k) => (p.status || '').toLowerCase().includes(k)));
-  const byStage = ['proposed', 'ongoing', 'implemented', 'liquidated'].map((k) => ({ label: k === 'liquidated' ? 'Accounts closed' : k === 'implemented' ? 'Carried out' : k, value: programs.filter((p) => p.status === k).length }));
+  const thisWeek = ev.upcoming.filter((m) => dateOf(m).getTime() - now < 7 * 864e5);
+  const count = (k) => programs.filter((p) => stageOf(p.status) === k).length;
+  const yearProgs = programs.filter((p) => Number(p.fiscalYear) === YEAR);
+  // work done on the PPAs this SK Member answers for (committee they head, or "SK Member" named responsible)
+  const { user } = useAuth();
+  const committeesQ = useCommittees();
+  const mine = new Set((committeesQ.data || []).filter((c) => c.head && String(c.head._id) === String(user?._id)).map((c) => c.name));
+  const flowQ = useMoneyFlow(YEAR);
+  const minePrograms = new Set(yearProgs.filter((p) => mine.has(p.personResponsible) || p.personResponsible === roleLabel(user?.role)).map((p) => String(p._id)));
+  const myFlow = flowQ.data && { ...flowQ.data, programs: flowQ.data.programs.filter((p) => minePrograms.has(String(p._id))) };
 
   return (
     <>
-      <KpiStrip items={[
-        { icon: FolderPlus, label: 'Programs in progress', value: num(active.length), sub: `${num(programs.length)} on record`, to: '/sk/programs' },
-        { icon: CalendarClock, label: 'Upcoming sessions', value: num(ev.upcoming.length), sub: ev.upcoming[0] ? `Next: ${ev.upcoming[0].title}` : 'None scheduled', to: '/sk/meetings' },
-        { icon: FileText, label: 'Meetings logged', value: num(ev.all.length), sub: `${num(ev.past.length)} already held`, to: '/sk/meetings' },
-        { icon: UserCheck, label: 'Average check-ins', value: num(ev.attendance.length ? Math.round(ev.attendance.reduce((a, r) => a + r.count, 0) / ev.attendance.length) : 0), sub: 'At the last events', to: '/sk/attendance' },
-      ]} />
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Panel className="lg:col-span-2" title="Check-ins at recent events" to="/sk/attendance" linkLabel="Attendance">
-          <AttendanceChart rows={ev.attendance} />
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <ToDo loading={ev.loading}
+          items={thisWeek.map((m) => ({ key: m._id, icon: CalendarClock, text: m.title, detail: `${eventMeta(m)}. Turn on the QR check-in on the day`, action: 'Open', to: '/sk/meetings' }))} />
+        <Panel title="Coming up" to="/sk/meetings" linkLabel="All events">
+          <EventList events={ev.upcoming.slice(0, 3)} meta={eventMeta} empty="No events scheduled." />
         </Panel>
-        <QuickActions items={[['/sk/meetings', UserCheck, 'Record attendance'], ['/sk/programs', FolderPlus, 'Manage programs and projects'], ['/sk/members', Users, 'View KK members']]} />
       </div>
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Panel title="Programs by stage" to="/sk/programs" linkLabel="Programs">
-          <HBars rows={byStage} max={Math.max(1, programs.length)} empty="Programs will be counted here by stage." />
+
+      <KpiStrip items={[
+        { icon: CalendarClock, label: 'Upcoming events', value: num(ev.upcoming.length), sub: ev.upcoming[0] ? `Next: ${ev.upcoming[0].title}` : 'None scheduled', to: '/sk/meetings' },
+        { icon: FolderPlus, label: 'Programs ongoing', value: num(count('ongoing')), sub: `${num(programs.length)} programs in all`, to: '/sk/programs' },
+      ]} />
+
+      <div className="grid gap-x-8 gap-y-4 lg:grid-cols-2">
+        <Panel title={`${YEAR} programs by stage`} to="/sk/programs" linkLabel="Programs">
+          <StageBreakdown programs={yearProgs} loading={progQ.isLoading} error={progQ.isError} />
         </Panel>
-        <Panel className="lg:col-span-2" title="Upcoming sessions to record" to="/sk/meetings" linkLabel="All events">
-          <EventList events={ev.upcoming.slice(0, 5)} meta={eventMeta} empty="Nothing scheduled to record."
-            action={() => <Link to="/sk/meetings" className="inline-flex min-h-[36px] items-center rounded-md px-2.5 text-sm font-semibold text-primary hover:bg-primary/10">Attendance</Link>} />
+        <Panel title="Work done on your programs" note="The programs your committee or position is responsible for" to="/sk/programs" linkLabel="Programs">
+          <PhysicalProgress flow={myFlow} loading={flowQ.isLoading || progQ.isLoading || committeesQ.isLoading} error={flowQ.isError} />
         </Panel>
       </div>
     </>
@@ -323,8 +358,8 @@ export default function SKDashboard() {
 
   return (
     <div className="space-y-4">
-      <DashHeader title={`${greeting(today.getHours())}, ${user?.firstName || 'Officer'}`} chip={meta.title}
-        sub={meta.sub}
+      <DashHeader title="Dashboard" chip={meta.title}
+        sub={today.toLocaleDateString('en-PH', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
         actions={role === 'sk_treasurer' ? [{ to: '/sk/finance?record=expense', label: 'Record an expense', icon: Wallet, primary: true }]
           : role === 'sk_secretary' ? [{ to: '/sk/announcements', label: 'Post announcement', icon: Megaphone }, { to: '/sk/meetings', label: 'Meetings', icon: CalendarClock, primary: true }]
             : []} />
@@ -334,8 +369,7 @@ export default function SKDashboard() {
       {(role === 'sk_chairperson' || role === 'admin') && <OverviewDash now={nowMs} />}
       {!known && (
         <div className="flex flex-col items-center gap-3 py-16 text-center text-muted">
-          <Sparkles aria-hidden="true" className="h-8 w-8 text-primary" />
-          <p className="text-sm">Welcome to the SK console.</p>
+          <p className="text-sm">Your position has no dashboard yet. Use the menu to open a page.</p>
         </div>
       )}
     </div>

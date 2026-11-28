@@ -10,6 +10,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@dicebear/avataaars": "9.2.2",
+    "@dicebear/core": "9.2.2",
     "@hookform/resolvers": "^5.9.1",
     "@tanstack/react-query": "^5.104.0",
     "axios": "^1.13.6",

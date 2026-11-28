@@ -36,7 +36,17 @@ export function ConfirmProvider({ children }) {
                 <AlertTriangle aria-hidden="true" className="h-5 w-5" />
               </span>
             )}
-            <p className="pt-2 text-sm leading-relaxed text-fg">{opts.message}</p>
+            <div className="min-w-0 flex-1">
+            {opts.message && <p className="pt-2 text-sm leading-relaxed text-fg">{opts.message}</p>}
+            {/* details: [[label, value]] — a summary to check before saving */}
+            {opts.details?.length > 0 && (
+              <dl className="mt-3 divide-y divide-border rounded-xl border border-border text-sm">
+                {opts.details.filter(([, v]) => v !== '' && v != null).map(([k, v], i) => (
+                  <div key={i} className="flex justify-between gap-4 px-3 py-2"><dt className="shrink-0 text-muted">{k}</dt><dd className="text-right font-semibold text-fg">{v}</dd></div>
+                ))}
+              </dl>
+            )}
+            </div>
           </div>
         </Modal>
       )}

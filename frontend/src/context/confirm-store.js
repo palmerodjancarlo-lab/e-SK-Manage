@@ -1,5 +1,6 @@
 // Ask the user to confirm an action in the app's own dialog (ConfirmProvider) instead of the
-// browser's grey pop-up:  if (await confirm({ title, message, confirmLabel, danger })) doIt()
+// browser's grey pop-up:  if (await confirm({ title, message, details, confirmLabel, danger })) doIt()
+// `details` = [[label, value]], a summary shown before saving.
 import { createContext, useContext } from 'react';
 
 export const ConfirmContext = createContext(null);

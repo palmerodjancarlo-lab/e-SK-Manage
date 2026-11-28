@@ -35,7 +35,7 @@ const DEFAULT_CONTACT = {
 };
 
 // Resident wording: "Liquidated" is an accounting term
-const STAGE_LABEL = { ongoing: 'Ongoing', implemented: 'Carried out', liquidated: 'Accounts closed' };
+const STAGE_LABEL = { ongoing: 'Ongoing', implemented: 'Completed', liquidated: 'Liquidated' };
 const STAGE_CHIP = { ongoing: 'bg-gold text-gold-fg', implemented: 'bg-white text-fg', liquidated: 'bg-white text-fg' };
 // Programs without a photo get a coloured panel instead of a borrowed picture
 const PANELS = ['bg-primary text-primary-fg', 'bg-gold text-gold-fg', 'bg-brand text-white', 'bg-surface text-fg border border-border'];
@@ -96,17 +96,15 @@ function Hero({ dashboard, c }) {
           <div aria-hidden="true" className="absolute inset-0 -z-10 bg-[#070D22]" style={{ opacity: Math.max(0, Math.min(90, c.overlay ?? 65)) / 100 }} />
         </>
       )}
-      <div aria-hidden="true" className="absolute -left-60 -top-72 -z-10 h-[52rem] w-[52rem] rounded-full bg-[radial-gradient(circle,rgb(47_107_255/0.34),transparent_60%)]" />
-      <div aria-hidden="true" className="absolute -bottom-96 -right-40 -z-10 h-[48rem] w-[48rem] rounded-full bg-[radial-gradient(circle,rgb(252_209_22/0.14),transparent_60%)]" />
       <div className="mx-auto flex max-w-3xl flex-col items-center px-4 py-16 text-center sm:px-6 lg:py-24">
         <Seals onDark eager size="h-11 w-11 sm:h-12 sm:w-12" className="gap-2" />
         <p className="mt-4 text-sm font-semibold text-white/75">Official · Barangay Tawiran, Sta. Cruz, Marinduque</p>
-        <h1 className="mt-7 text-balance font-display text-[2.5rem] font-extrabold leading-[1.02] tracking-[-0.035em] sm:text-5xl lg:text-[3.5rem]">
+        <h1 className="mt-7 text-balance font-display text-[2.5rem] font-bold leading-[1.05] tracking-[-0.02em] sm:text-5xl lg:text-[3.5rem]">
           {before}{hi && <span className="text-gold">{hi}</span>}{after}
         </h1>
         {c.subtitle && <p className="mx-auto mt-5 max-w-xl whitespace-pre-line text-base leading-relaxed text-white/85 sm:text-lg">{c.subtitle}</p>}
         <div className="mt-8 flex flex-wrap justify-center gap-3">
-          <Link to={dashboard || '/register'} className={cn(pillBase, 'bg-gold text-gold-fg shadow-[0_14px_30px_-12px_rgb(252_209_22/0.6)] hover:-translate-y-0.5')}>
+          <Link to={dashboard || '/register'} className={cn(pillBase, 'bg-gold text-gold-fg hover:brightness-95')}>
             {dashboard ? 'Go to dashboard' : c.ctaLabel} <ArrowRight aria-hidden="true" className="h-5 w-5" />
           </Link>
           {c.secondaryLabel && <a href={c.secondaryHref} className={cn(pillBase, 'border border-white/25 text-white hover:bg-white/10')}>{c.secondaryLabel}</a>}
@@ -307,7 +305,6 @@ function Join({ dashboard, c }) {
   return (
     <section id="join" className="scroll-mt-20 px-4 pb-20 sm:px-6 sm:pb-28 lg:px-8">
       <div className="relative isolate mx-auto grid max-w-6xl gap-12 overflow-hidden rounded-4xl bg-brand px-6 py-14 text-white sm:px-12 sm:py-16 lg:grid-cols-[1.15fr_0.85fr] lg:items-center lg:px-16 lg:py-20">
-        <div aria-hidden="true" className="absolute -right-40 -top-40 -z-10 h-[30rem] w-[30rem] rounded-full bg-[radial-gradient(circle,rgb(252_209_22/0.4),transparent_65%)]" />
         <div>
           <h2 className="text-balance font-display text-3xl font-extrabold leading-[1.05] tracking-[-0.03em] sm:text-4xl lg:text-5xl">{c.title}</h2>
           {c.text && <p className="mt-5 max-w-lg whitespace-pre-line text-lg text-white/80">{c.text}</p>}

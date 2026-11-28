@@ -19,6 +19,8 @@ const readCollapsed = () => { try { return localStorage.getItem(COLLAPSE_KEY) ==
 const isGroup = (entry) => Array.isArray(entry.items);
 const flatItems = (nav) => nav.flatMap((e) => (isGroup(e) ? e.items : [e]));
 const matches = (item, pathname) => (item.end ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`));
+// Pages reached from other pages rather than the menu, so the breadcrumb and tab title still name them
+const EXTRA_TITLES = { suggestions: 'Suggestions', permissions: 'Who can do what', avatar: 'My Avatar', 'read-receipts': 'Receipts' };
 const currentItem = (nav, pathname) =>
   flatItems(nav).filter((i) => matches(i, pathname)).sort((a, b) => b.to.length - a.to.length)[0];
 
@@ -115,7 +117,7 @@ function NavGroup({ group, open, onToggle, compact, onNavigate, pathname }) {
         aria-controls={listId}
         className="group flex w-full items-center gap-2 rounded-md px-3 py-1 text-left"
       >
-        <span className={cn('flex-1 text-xs font-bold uppercase tracking-[0.1em] transition-colors',
+        <span className={cn('flex-1 text-[13px] font-semibold transition-colors',
           hasActive ? k.groupActive : k.groupIdle)}>{group.label}</span>
         {!open && total > 0 && <span className={cn('rounded px-1.5 text-xs font-bold', k.badge)}>{total}</span>}
         <ChevronDown aria-hidden="true" className={cn('h-3.5 w-3.5 shrink-0 transition-transform duration-200', k.chevron, !open && '-rotate-90')} />
@@ -168,7 +170,7 @@ function UserFooter({ user, roleLabel, onLogout, compact, accountTo, onNavigate 
     <div className={cn('border-t p-3', k.divider, compact && 'px-2')}>
       <div className={cn('flex items-center gap-1 rounded-xl p-1.5', k.card, compact && 'flex-col bg-transparent p-0')}>
         {accountTo ? (
-          <NavLink to={accountTo} onClick={onNavigate} title={compact ? `${user?.name} — account settings` : 'Account settings'}
+          <NavLink to={accountTo} onClick={onNavigate} title={compact ? `${user?.name} · account settings` : 'Account settings'}
             className={cn('flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1 transition-colors', k.cardHover)}>
             {who}
             {compact && <span className="sr-only">Account settings</span>}
@@ -271,7 +273,8 @@ export default function AppShell({ nav = [], subtitle, user, roleLabel, onLogout
   }
 
   const current = currentItem(nav, pathname);
-  const pageTitle = current?.label || subtitle;
+  const extraTitle = current ? null : EXTRA_TITLES[pathname.split('/').filter(Boolean).pop()];
+  const pageTitle = current?.label || extraTitle || subtitle;
   const section = nav.find((e) => isGroup(e) && e.items.includes(current))?.label;
 
   useEffect(() => { document.title = `${pageTitle} · e-SK Manage`; }, [pageTitle]);
@@ -367,7 +370,7 @@ export default function AppShell({ nav = [], subtitle, user, roleLabel, onLogout
                     <li className="truncate text-subtle">{section}</li>
                   </>
                 )}
-                {current && (
+                {(current || extraTitle) && (
                   <>
                     <li aria-hidden="true" className="text-subtle/60"><ChevronRight className="h-4 w-4" /></li>
                     <li aria-current="page" className="truncate font-bold text-fg">{pageTitle}</li>

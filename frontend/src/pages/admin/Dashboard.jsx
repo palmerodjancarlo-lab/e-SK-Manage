@@ -1,29 +1,30 @@
-// src/pages/admin/Dashboard.jsx — Head Console overview
+// src/pages/admin/Dashboard.jsx — Head Console home for the SK Chairperson.
 // cspell:words kabataan kagawad Tawiran Marinduque
-// The night-blue command view (AdminLayout darkRoutes): stat cards with trend lines, spending
-// against the even pace for the year's funds, what needs the Chairperson and what is coming,
-// then the PPAs, the Top KK members and the kabataan profile.
-// Red is kept for over-budget PPAs only.
+// Built to be read in seconds: what is waiting on the Chairperson (To Do, each with one action) and
+// what is coming, three figures, then each program's budget (the ISO evaluators asked to see the
+// share of the budget each PPA got, clickable to its summary) and the kabataan profile.
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Megaphone, CalendarPlus, UserPlus, IdCard, Receipt, CalendarClock, Wallet, Users, FolderKanban, ArrowUpRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { Megaphone, CalendarPlus, UserPlus, IdCard, Receipt, CalendarClock, Wallet, Users, Lightbulb, Gift, PieChart, Landmark, FolderPlus } from 'lucide-react';
+import { useAnnualBudget } from '../../lib/budget';
 import api from '../../lib/api';
 import { Spinner } from '../../components/ui';
-import { DashHeader, Panel, KpiStrip, MonthlySpend, PpaRings, Donut, TaskList, Leaderboard, EventList } from '../../components/dashboard/kit';
-import { useAuth } from '../../context/auth-store';
-import { eventTime, isPastEvent } from '../../lib/events';
+import { DashHeader, Panel, Donut, ActivityList } from '../../components/dashboard/kit';
+import { Ledger, BudgetUse, ProgramBudgets, StageBreakdown, PhysicalProgress, NeedsAttention, YearPicker } from '../../components/dashboard/charts';
+import { useMoneyFlow, pendingApprovals, useTermYears } from '../../lib/moneyFlow';
+import { stageOf } from '../../lib/programs';
+import ToDo from '../../components/dashboard/ToDo';
+import { useMoneyTodo, moneyTodoItems } from '../../lib/moneyTodo';
+import StageSuggestion from '../../components/programs/StageSuggestion';
+import { useStageSuggestions } from '../../lib/stageSuggestions';
+import { isPastEvent } from '../../lib/events';
 
-const peso = (n) =>
-  `₱${Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const peso = (n) => `₱${Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const num = (n) => Number(n || 0).toLocaleString('en-PH');
+const plural = (n, one, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`;
 const WEEK_MS = 7 * 864e5;
-
-function greeting(h) {
-  if (h < 12) return 'Good morning';
-  if (h < 18) return 'Good afternoon';
-  return 'Good evening';
-}
+const today = (t) => new Date(t).toLocaleDateString('en-PH', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 
 const ACTIONS = [
   { to: '/admin/announcements', label: 'Post announcement', icon: Megaphone },
@@ -32,105 +33,146 @@ const ACTIONS = [
 ];
 
 export default function AdminDashboard() {
-  const { user } = useAuth();
   const [now] = useState(() => Date.now());
+  const YEAR = new Date().getFullYear();
 
-  // Same keys as the console layout, so the numbers come from one shared fetch
   const statsQ = useQuery({ queryKey: ['admin', 'stats'], queryFn: async () => (await api.get('/admin/stats')).data.stats });
   const finQ = useQuery({ queryKey: ['fin-summary'], queryFn: async () => (await api.get('/finance/summary')).data, retry: false });
   const sysQ = useQuery({ queryKey: ['system-info'], queryFn: async () => (await api.get('/settings/system')).data, retry: false });
   const meetQ = useQuery({ queryKey: ['meetings'], queryFn: async () => (await api.get('/meetings')).data.meetings });
-  const boardQ = useQuery({ queryKey: ['leaderboard'], retry: false, queryFn: async () => (await api.get('/points/leaderboard')).data.leaderboard || [] });
-  const YEAR = new Date().getFullYear();
   const ppaQ = useQuery({ queryKey: ['budget-overview', YEAR], retry: false, queryFn: async () => (await api.get('/budget/overview', { params: { year: YEAR } })).data.programs || [] });
+  const sugQ = useQuery({ queryKey: ['suggestions', 'counts'], retry: false, queryFn: async () => (await api.get('/suggestions', { params: { status: 'pending' } })).data.counts || {} });
+  const pickQ = useQuery({ queryKey: ['redemptions', 'pending'], retry: false, queryFn: async () => (await api.get('/rewards/redemptions', { params: { status: 'pending' } })).data.redemptions || [] });
+  const dueQ = useStageSuggestions();
+  const logQ = useQuery({ queryKey: ['admin', 'logs'], retry: false, queryFn: async () => (await api.get('/admin/logs')).data.logs || [] });
+  const termYears = useTermYears();
+  const [fy, setFy] = useState(YEAR);
+  const flowQ = useMoneyFlow(fy);
+  const fyProgQ = useQuery({ queryKey: ['budget-overview', fy], retry: false, queryFn: async () => (await api.get('/budget/overview', { params: { year: fy } })).data.programs || [] });
+  const abQ = useAnnualBudget(YEAR);
+  const todoQ = useMoneyTodo();
 
   const s = statsQ.data || {};
-  const fin = finQ.data || {};
-  const today = new Date(now);
-
-  const upcoming = (Array.isArray(meetQ.data) ? meetQ.data : [])
-    .filter((m) => !isPastEvent(m, now))
-    .sort((a, b) => new Date(a.date) - new Date(b.date));
-  const thisWeek = upcoming.filter((m) => new Date(m.date).getTime() - now < WEEK_MS).length;
-  const pendingIds = sysQ.data?.counts?.pendingVerification ?? Math.max(0, (s.kabataanCount || 0) - (s.verifiedCount || 0));
-  const pendingExp = fin.pendingExpenses?.count || 0;
-
-  const ppas = (ppaQ.data || []).filter((p) => p.status !== 'cancelled');
-  const underWay = ppas.filter((p) => p.status === 'ongoing').length;
-  const topPpas = [...ppas].sort((a, b) => (b.totalBudget || 0) - (a.totalBudget || 0)).slice(0, 5);
-  const funds = fin.totalFunds ?? 0;
-  const spent = fin.totalExpenses ?? 0;
-  const balance = fin.balance ?? funds - spent;
-  const usedPct = funds > 0 ? Math.round((spent / funds) * 100) : 0;
-  // spending dated in the current year; the rest (other years) still counts in the balance
-  const spentYear = (fin.spendingByMonth || []).reduce((a, m) => a + m.total, 0);
-  const age = s.ageGroups || {};
-
   if (statsQ.isLoading) return <div className="flex justify-center py-20" role="status"><Spinner className="h-8 w-8 text-primary" /><span className="sr-only">Loading…</span></div>;
 
-  // Trend lines for the stat cards, from this year's months up to now (no invented history)
-  const monthsSoFar = (fin.spendingByMonth || []).slice(0, Number(fin.year || YEAR) === YEAR ? new Date().getMonth() + 1 : 12);
-  const runningSpent = monthsSoFar.map((_, i) => monthsSoFar.slice(0, i + 1).reduce((a, m) => a + m.total, 0));
-  const thisMonth = monthsSoFar.length ? monthsSoFar[monthsSoFar.length - 1].total : 0;
-  const verifiedPct = s.kabataanCount ? Math.round(((s.verifiedCount || 0) / s.kabataanCount) * 100) : 0;
-  const underWayPct = ppas.length ? Math.round((underWay / ppas.length) * 100) : 0;
+  const upcoming = (Array.isArray(meetQ.data) ? meetQ.data : []).filter((m) => !isPastEvent(m, now)).sort((a, b) => new Date(a.date) - new Date(b.date));
+  const thisWeek = upcoming.filter((m) => new Date(m.date).getTime() - now < WEEK_MS);
+  const pendingIds = sysQ.data?.counts?.pendingVerification ?? Math.max(0, (s.kabataanCount || 0) - (s.verifiedCount || 0));
+  const ideas = sugQ.data?.pending || 0;
+  const pickups = (pickQ.data || []).length;
+  const due = dueQ.data || [];
 
-  return (
-    <div className="space-y-4">
-      <DashHeader title={`${greeting(today.getHours())}, ${user?.firstName || 'Chairperson'}`} actions={ACTIONS} />
+  const ppas = (ppaQ.data || []).filter((p) => p.status !== 'cancelled');
+  const flow = flowQ.data;
+  const ft = flow?.total || {};
+  const fb = flow?.budget || {};
+  const busy = flowQ.isLoading;
+  const fig = (v) => (busy ? '…' : peso(v));
+  const age = s.ageGroups || {};
 
-      <KpiStrip items={[
-        { icon: Wallet, label: 'Balance', value: finQ.isLoading ? '…' : peso(balance), tone: balance < 0 ? 'text-danger' : undefined, sub: `${usedPct}% of ${peso(funds)} used`, to: '/admin/finance',
-          spark: { values: [0, ...runningSpent].map((r) => funds - (spent - spentYear) - r), color: 'rgb(var(--chart-1))' } },
-        { icon: Receipt, label: 'Total spent', value: finQ.isLoading ? '…' : peso(spent), sub: `${peso(thisMonth)} this month${pendingExp ? ` · ${pendingExp} waiting` : ''}`, to: '/admin/finance?tab=expenses',
-          spark: { values: monthsSoFar.map((m) => m.total), color: 'rgb(var(--gold))' } },
-        { icon: Users, label: 'Kabataan', value: num(s.kabataanCount), sub: `${num(s.verifiedCount)} verified${pendingIds ? ` · ${num(pendingIds)} waiting` : ''}`, to: '/admin/users?tab=kabataan',
-          ring: { pct: verifiedPct, color: 'rgb(var(--series-3))' } },
-        { icon: FolderKanban, label: 'PPAs under way', value: `${num(underWay)} of ${num(ppas.length)}`, sub: `FY ${YEAR} · ${num(s.skOfficialCount)} officials serving`, to: '/admin/programs',
-          ring: { pct: underWayPct, color: 'rgb(var(--chart-1))' } },
+
+  const todoItems = [
+    // Setting up the year (first days of the system, or a new year): each step shows only while it is missing
+    { key: 'ab', icon: PieChart, show: !abQ.isLoading && !abQ.data?.annualBudget, text: `Enter the ${YEAR} Annual Budget`, detail: 'Copy the figures from the SK’s approved Annual Budget', action: 'Open', to: '/admin/budget' },
+    { key: 'fund', icon: Landmark, show: !!abQ.data?.annualBudget && !(abQ.data?.received > 0), text: `Record the ${YEAR} SK Fund`, detail: 'Record it when the barangay releases it, all at once or in parts', action: 'Record', to: '/admin/finance?record=fund' },
+    { key: 'ppa', icon: FolderPlus, show: !ppaQ.isLoading && ppas.length === 0, text: `Add the ${YEAR} programs`, detail: 'Each program gets its budget from the Annual Budget', action: 'Add', to: '/admin/programs' },
+    // money steps waiting for the Chairperson (two-person control: only others' entries)
+    ...moneyTodoItems(todoQ.data, '/admin'),
+    { key: 'ids', icon: IdCard, show: pendingIds > 0, text: `Verify ${plural(pendingIds, 'residency ID')}`, detail: 'Their points are held until you verify them', action: 'Verify', to: '/admin/users?tab=pending' },
+    { key: 'ev', icon: CalendarClock, show: thisWeek.length > 0, text: `${plural(thisWeek.length, 'event')} this week`, detail: `Next: ${thisWeek[0]?.title || ''}. Turn on the QR check-in on the day`, action: 'Open', to: '/admin/meetings' },
+    { key: 'sug', icon: Lightbulb, show: ideas > 0, text: `Review ${plural(ideas, 'suggestion')}`, detail: 'Ideas from KK members and officials', action: 'Review', to: '/admin/suggestions' },
+    { key: 'pick', icon: Gift, show: pickups > 0, text: `Hand over ${plural(pickups, 'reward')}`, detail: 'Members waiting to pick up a reward', action: 'Open', to: '/admin/rewards?tab=pickups' },
+  ];
+  const todoCount = todoItems.filter((i) => i.show !== false).length;
+  const todoLoading = finQ.isLoading || sysQ.isLoading || abQ.isLoading;
+  const next = upcoming[0];
+
+  const figures = (
+    <>
+      <YearPicker value={fy} onChange={setFy} years={termYears.years.includes(YEAR) ? termYears.years : [...termYears.years, YEAR]} term={termYears.term} />
+      <Ledger items={[
+        { label: 'Approved budget', value: busy ? '…' : fb.approved == null ? 'Not approved' : peso(fb.approved), note: fb.approved == null ? `The ${fy} Annual Budget is still a draft` : 'Funds available in the approved Annual Budget', to: '/admin/budget' },
+        { label: 'Allocated to programs', value: fig(ft.allocated), note: fb.unallocated != null ? `${peso(fb.unallocated)} not yet allocated` : 'Total of the program budgets', to: '/admin/budget' },
+        { label: 'Obligated', value: fig(ft.obligated), note: 'Approved expenses, paid or not', to: '/admin/finance?tab=expenses' },
+        { label: 'Disbursed', value: fig(ft.disbursed), note: 'Paid out by Disbursement Voucher', to: '/admin/registers' },
+        { label: 'Pending approvals', value: todoQ.isLoading ? '…' : num(pendingApprovals(todoQ.data)), note: 'Approvals and verifications waiting for you', to: '/admin/finance' },
+        { label: 'Active programs', value: fyProgQ.isLoading ? '…' : num((fyProgQ.data || []).filter((p) => stageOf(p.status) === 'ongoing').length), note: `Ongoing, of ${num((fyProgQ.data || []).filter((p) => p.status !== 'cancelled').length)} in FY ${fy}`, to: '/admin/programs' },
       ]} />
+    </>
+  );
+  const budgetUse = <Panel title={`${fy} budget use`} to="/admin/budget" linkLabel="Annual Budget"><BudgetUse flow={flow} loading={busy} error={flowQ.isError} /></Panel>;
+  const byProgram = <Panel title="Budget by program" to="/admin/budget" linkLabel="All programs"><ProgramBudgets flow={flow} loading={busy} error={flowQ.isError} to="/admin/budget" /></Panel>;
+  const stages = <Panel title="Programs by stage" to="/admin/programs" linkLabel="Programs"><StageBreakdown programs={fyProgQ.data || []} loading={fyProgQ.isLoading} error={fyProgQ.isError} /></Panel>;
+  const workDone = <Panel title="Work done" note="Physical accomplishment, from verified milestones" to="/admin/programs" linkLabel="Programs"><PhysicalProgress flow={flow} loading={busy} error={flowQ.isError} /></Panel>;
+  const attention = (
+    <Panel title="Needs attention" to="/admin/programs" linkLabel="Programs">
+      <NeedsAttention flow={flow} loading={busy || dueQ.isLoading} error={flowQ.isError} base="/admin" now={now}
+        suggestions={due} renderSuggestion={(x) => <StageSuggestion s={x} compact openTo={`/admin/programs?open=${x._id}`} />} />
+    </Panel>
+  );
+  const activity = (
+    <Panel title="Recent activity" to="/admin/logs" linkLabel="Audit Logs">
+      {logQ.isLoading ? <div className="h-40 animate-pulse rounded-lg bg-surface2" /> : (
+        <ActivityList logs={(logQ.data || []).slice(0, 6)}
+          describe={(l) => ({ name: l.user ? `${l.user.firstName || ''} ${l.user.lastName || ''}`.trim() || 'Someone' : 'System', verb: String(l.action || '').replace(/_/g, ' ').toLowerCase(), detail: l.details })} />
+      )}
+    </Panel>
+  );
+  const members = (
+    <Panel title="Who our KK members are" note={`${num(s.pwdCount)} with a disability${age.unknown ? ` · ${num(age.unknown)} without a birthday` : ''}`} to="/admin/users?tab=kabataan" linkLabel="Member Registry">
+      <Donut centerLabel="members" to="/admin/users?tab=kabataan" toLabel="Open the member registry"
+        slices={[
+          { name: 'Male', value: s.maleCount || 0 },
+          { name: 'Female', value: s.femaleCount || 0 },
+          ...(s.sexUndisclosedCount ? [{ name: 'Not stated', value: s.sexUndisclosedCount }] : []),
+        ]}
+        extra={[
+          { name: 'Ages 15–17', value: age.child || 0 },
+          { name: 'Ages 18–24', value: age.core || 0 },
+          { name: 'Ages 25–30', value: age.young || 0 },
+        ]} />
+    </Panel>
+  );
+  // the overview of the year's money and programs
+  const overview = (
+    <>
+      {figures}
+      <div className="grid gap-x-8 gap-y-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]"><div className="space-y-6">{budgetUse}{stages}</div>{byProgram}</div>
+      <div className="grid gap-x-8 gap-y-6 lg:grid-cols-2">{workDone}{attention}</div>
+      <div className="grid gap-x-8 gap-y-6 lg:grid-cols-2">{activity}{members}</div>
+    </>
+  );
+  const header = <DashHeader title="Dashboard" sub={`${today(now)} · Fiscal year ${YEAR}`} actions={ACTIONS} />;
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
-        <Panel title="Spending this year" note="Approved expenses, running total" to="/admin/finance" linkLabel="Funds & Expenses">
-          <MonthlySpend data={fin.spendingByMonth} year={fin.year || YEAR} funds={funds} otherYears={spent - spentYear} checkTo="/admin/finance?tab=expenses" height="h-72" />
-        </Panel>
-        <Panel title="Needs you" note="Waiting on the Chairperson">
-          <TaskList tasks={[
-            { icon: IdCard, title: 'Residency IDs to review', detail: pendingIds ? 'Kabataan waiting to be verified' : 'No IDs waiting', count: pendingIds, to: '/admin/users?tab=pending' },
-            { icon: Receipt, title: 'Expenses to approve', detail: pendingExp ? `${peso(fin.pendingExpenses?.total)} waiting` : 'Nothing waiting', count: pendingExp, to: '/admin/finance?tab=expenses' },
-            { icon: CalendarClock, title: 'Events this week', detail: thisWeek ? 'Open QR check-in on the day' : 'Nothing scheduled', count: thisWeek, to: '/admin/meetings' },
-          ]} />
-          <div className="mt-4 flex items-center justify-between border-t border-border pt-4">
-            <h3 className="text-[15px] font-bold text-fg">Coming up</h3>
-            <Link to="/admin/meetings" className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-semibold text-primary hover:bg-primary/10">All events <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" /></Link>
-          </div>
-          <EventList events={upcoming.slice(0, 3)} empty="No events scheduled."
-            meta={(m) => [eventTime(m), m.venue || m.location].filter(Boolean).join(' · ')} />
-        </Panel>
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        <Panel title={`FY ${YEAR} PPAs`} note="Spent of appropriation" to="/admin/budget" linkLabel="Budget">
-          {ppaQ.isLoading ? <div className="h-32 animate-pulse rounded-lg bg-surface2" />
-            : <PpaRings ppas={topPpas} empty={<>No PPAs for FY {YEAR} yet. <Link to="/admin/programs" className="font-semibold text-primary hover:underline">Add the first program</Link></>} />}
-        </Panel>
-        <Panel title="Top KK members" note={`Points earned in ${YEAR}`} to="/admin/rewards" linkLabel="Standings">
-          <Leaderboard rows={(boardQ.data || []).slice(0, 10)} loading={boardQ.isLoading} />
-        </Panel>
-        <Panel title="Kabataan profile" note={`${num(s.pwdCount)} PWD${age.unknown ? ` · ${num(age.unknown)} without a birthday` : ''}`} to="/admin/users?tab=kabataan" linkLabel="Registry" className="md:col-span-2 xl:col-span-1">
-          <Donut centerLabel="members"
-            slices={[
-              { name: 'Male', value: s.maleCount || 0 },
-              { name: 'Female', value: s.femaleCount || 0 },
-              { name: 'Not stated', value: s.sexUndisclosedCount || 0 },
-            ]}
-            extra={[
-              { name: 'Child Youth · 15–17', value: age.child || 0 },
-              { name: 'Core Youth · 18–24', value: age.core || 0 },
-              { name: 'Young Adult · 25–30', value: age.young || 0 },
-            ]} />
-        </Panel>
-      </div>
+  // A one-line briefing under the title (how many things need the Chairperson, and the next event);
+  // the full To Do list opens from it. The overview of the year's money and programs comes first.
+  return (
+    <div className="space-y-5">
+      {header}
+      <Briefing count={todoCount} loading={todoLoading} next={next}>
+        <ToDo loading={todoLoading} items={todoItems} bare />
+      </Briefing>
+      {overview}
     </div>
+  );
+
+}
+
+// The one-line briefing: how many things wait for you, and the next event; the list opens below
+function Briefing({ count, loading, next, children }) {
+  const [open, setOpen] = useState(false);
+  const when = next ? new Date(next.date).toLocaleDateString('en-PH', { weekday: 'short', month: 'short', day: 'numeric' }) : '';
+  return (
+    <section aria-label="Briefing" className="rounded-2xl border border-border bg-surface">
+      <div className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="inline-flex min-h-[40px] items-center gap-2 text-left text-sm font-semibold text-fg">
+          <span className="min-w-[1.5rem] rounded-md bg-gold px-1.5 py-0.5 text-center text-xs font-bold tabular-nums text-gold-fg">{loading ? '…' : count}</span>
+          {loading ? 'Checking what needs you…' : count ? `${count === 1 ? 'thing needs' : 'things need'} you` : 'Nothing needs you right now'}
+          {count > 0 && <span className="text-primary">{open ? 'Hide' : 'Show'}</span>}
+        </button>
+        {next && <Link to="/admin/meetings" className="min-w-0 truncate text-sm text-muted hover:text-primary">Next event: <span className="font-semibold text-fg">{next.title}</span> · {when}{next.time ? `, ${next.time}` : ''}</Link>}
+      </div>
+      {open && <div className="border-t border-border px-4 pb-2">{children}</div>}
+    </section>
   );
 }
