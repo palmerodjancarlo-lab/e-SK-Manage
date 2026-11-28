@@ -1,6 +1,6 @@
 // ============================================================
 // File:    emailCodes.test.js
-// Test:    Verification / reset codes — answered without waiting for Gmail, the same
+// Test:    Verification / reset codes — emailed before answering (Vercel may pause after), the same
 //          code reused while valid (so slow or repeated emails all work), a resend wait,
 //          and finishing an abandoned registration instead of "already registered".
 // ============================================================
@@ -40,7 +40,7 @@ const pendingUser = (over = {}) => {
   return u
 }
 const age20 = new Date(Date.now() - 20 * 365.25 * 864e5).toISOString().slice(0, 10)
-const regBody = { firstName: 'Ana', lastName: 'Cruz', email: 'ana@gmail.com', password: 'secret123', purok: 'Purok 1', address: 'Purok 1, Tawiran', sex: 'Female', birthDate: age20 }
+const regBody = { firstName: 'Ana', lastName: 'Cruz', email: 'ana@gmail.com', password: 'secret123-long', purok: 'Ilaya', address: 'Purok 1, Tawiran', sex: 'Female', birthDate: age20 }
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -48,21 +48,37 @@ beforeEach(() => {
 })
 
 describe('register', () => {
-  test('answers right away even if Gmail is slow (the email goes out in the background)', async () => {
+  test('the code is emailed before the answer (the hosting may pause the server right after it)', async () => {
     let finishEmail
     mail.sendVerificationEmail.mockImplementationOnce(() => new Promise((r) => { finishEmail = r }))
     User.findOne = jest.fn(() => found(null))
     User.create = jest.fn().mockImplementation(async (d) => ({ _id: 'u9', ...d }))
     const res = makeRes()
-    await register(makeReq(regBody), res)
-    expect(res.status).toHaveBeenCalledWith(201)          // didn't wait for the email
+    const answering = register(makeReq(regBody), res)
+    await flush()
+    expect(mail.sendVerificationEmail).toHaveBeenCalled()
+    expect(res.status).not.toHaveBeenCalled()             // still waiting for Gmail
+    finishEmail()
+    await answering
+    expect(res.status).toHaveBeenCalledWith(201)
+    expect(res._json.emailSent).toBe(true)
     expect(User.create.mock.calls[0][0].verificationExpires.getTime()).toBeGreaterThan(Date.now() + 14 * 60000)
-    await flush(); finishEmail?.()
+  })
+
+  test('if Gmail fails, the account is still saved and the person is told to press Resend', async () => {
+    mail.sendVerificationEmail.mockRejectedValueOnce(new Error('Gmail timeout'))
+    User.findOne = jest.fn(() => found(null))
+    User.create = jest.fn().mockImplementation(async (d) => ({ _id: 'u9', ...d }))
+    const res = makeRes()
+    await register(makeReq(regBody), res)
+    expect(res.status).toHaveBeenCalledWith(201)
+    expect(res._json).toMatchObject({ needsVerification: true, emailSent: false })
+    expect(res._json.message).toMatch(/Resend code/)
   })
 
   test('a registration that was never verified is finished, not refused, keeping the same code', async () => {
     const u = pendingUser({ verificationCode: '123456', verificationExpires: mins(10) })
-    User.findOne = jest.fn(() => found(u))
+    User.findOne = jest.fn((q) => found(q.firstName ? null : u)) // no other account has this name
     const res = makeRes()
     await register(makeReq(regBody), res)
     await flush()

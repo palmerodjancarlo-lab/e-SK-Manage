@@ -58,11 +58,11 @@ describe('updateProfile', () => {
   })
 
   test('saves other fields and ignores a client-supplied ID URL', async () => {
-    User.findByIdAndUpdate = jest.fn(() => query({ ...me, firstName: 'Anna' }))
+    User.findByIdAndUpdate = jest.fn(() => query({ ...me, contactNumber: '09171234567' }))
     const res = makeRes()
-    await updateProfile(makeReq({ email: 'OLD@example.com', firstName: 'Anna', idPhoto: 'https://evil.example/x.jpg' }, me), res)
+    await updateProfile(makeReq({ email: 'OLD@example.com', contactNumber: '09171234567', idPhoto: 'https://evil.example/x.jpg' }, me), res)
     const updates = User.findByIdAndUpdate.mock.calls[0][1]
-    expect(updates.firstName).toBe('Anna')
+    expect(updates.contactNumber).toBe('09171234567')
     expect(updates).not.toHaveProperty('idPhoto')
     expect(updates).not.toHaveProperty('email')
   })
