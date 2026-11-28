@@ -3,6 +3,7 @@
 // Every fund receipt is permanent — no deletion, only voiding
 
 const mongoose = require('mongoose')
+const { statusHistoryField } = require('../utils/moneyHistory')
 
 const fundSchema = new mongoose.Schema({
 
@@ -21,6 +22,7 @@ const fundSchema = new mongoose.Schema({
 
   amount: {
     type:     Number,
+    set: require('../utils/money').round, // whole centavos (audit F-20)
     required: [true, 'Amount is required'],
     min:      [1, 'Amount must be greater than 0'],
   },
@@ -50,6 +52,11 @@ const fundSchema = new mongoose.Schema({
   voidedBy:    { type:mongoose.Schema.Types.ObjectId, ref:'User', default:null },
   voidedAt:    { type:Date, default:null },
 
+  // Two-person control (audit F-17): a fund counts as received once the other person verifies it.
+  // Funds saved before Phase 5 have no such field and count as verified.
+  needsVerification: { type:Boolean },
+  verifiedBy: { type:mongoose.Schema.Types.ObjectId, ref:'User', default:null },
+  verifiedAt: { type:Date, default:null },
   // Who recorded this
   recordedBy: {
     type:     mongoose.Schema.Types.ObjectId,
@@ -58,6 +65,9 @@ const fundSchema = new mongoose.Schema({
   },
 
   // Edit history — every change is logged, nothing is lost
+  // Every step of the record (recorded, approved, voided, restored…), never cleared (utils/moneyHistory.js)
+  statusHistory: statusHistoryField,
+
   editHistory: [{
     editedBy:  { type:mongoose.Schema.Types.ObjectId, ref:'User' },
     editedAt:  { type:Date, default:Date.now },

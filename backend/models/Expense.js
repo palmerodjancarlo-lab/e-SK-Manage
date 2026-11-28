@@ -1,5 +1,6 @@
 // models/Expense.js
 const mongoose = require('mongoose')
+const { statusHistoryField } = require('../utils/moneyHistory')
 
 const expenseSchema = new mongoose.Schema({
   title:       { type:String, required:[true,'Expense title is required'], trim:true },
@@ -13,6 +14,7 @@ const expenseSchema = new mongoose.Schema({
 
   amount: {
     type:     Number,
+    set: require('../utils/money').round, // whole centavos (audit F-20)
     required: [true,'Amount is required'],
     min:      [0.01, 'Amount must be greater than 0'],
   },
@@ -21,7 +23,7 @@ const expenseSchema = new mongoose.Schema({
   items: [{
     description: { type:String, trim:true, default:'' },
     quantity:    { type:Number, default:1 },
-    amount:      { type:Number, required:true, min:0 },
+    amount:      { type:Number, required:true, min:0, set: require('../utils/money').round },
     category:    { type:String, default:'other' },
   }],
 
@@ -68,6 +70,31 @@ const expenseSchema = new mongoose.Schema({
   source: { type:String, enum:['manual','scanned'], default:'manual' },
 
   notes: { type:String, default:'' },
+
+  // Disbursements (audit F-06; JMC No. 1 s. 2025 §4.3.5.3: every payment out of the SK fund is made
+  // through a Disbursement Voucher). An approved expense is an obligation; the money leaves when it is
+  // paid, in one or more payments. A wrong payment is voided with a reason and kept.
+  // paymentTracked: set on expenses recorded from Phase 5 on. Older approved expenses (no field)
+  // count as paid, as the balance always treated them.
+  paymentTracked: { type:Boolean },
+  payments: [{
+    dvNumber:  { type:String, required:true, trim:true, maxlength:40 },   // Disbursement Voucher No.
+    date:      { type:Date, required:true },
+    amount:    { type:Number, required:true, min:0.01, set: require('../utils/money').round },
+    mode:      { type:String, enum:['cash', 'check', 'transfer'], required:true },
+    reference: { type:String, trim:true, default:'', maxlength:60 },      // check No. / transfer reference
+    payee:     { type:String, trim:true, default:'', maxlength:120 },
+    note:      { type:String, trim:true, default:'', maxlength:300 },
+    paidBy:    { type:mongoose.Schema.Types.ObjectId, ref:'User', required:true },
+    at:        { type:Date, default:Date.now },
+    voided:    { type:Boolean, default:false },
+    voidReason:{ type:String, default:'' },
+    voidedBy:  { type:mongoose.Schema.Types.ObjectId, ref:'User', default:null },
+    voidedAt:  { type:Date, default:null },
+  }],
+
+  // Every step of the record (recorded, approved, voided, restored…), never cleared (utils/moneyHistory.js)
+  statusHistory: statusHistoryField,
 
   editHistory: [{
     editedBy:  { type:mongoose.Schema.Types.ObjectId, ref:'User' },

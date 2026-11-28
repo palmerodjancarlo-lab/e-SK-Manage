@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import {
   Camera, ScanLine, Plus, Trash2, RotateCcw, Check, FileText, Aperture,
-  Sparkles, AlertTriangle, ExternalLink, ImageOff, PencilLine, Upload,
+  Info, AlertTriangle, ExternalLink, ImageOff, PencilLine, Upload,
 } from 'lucide-react';
 import api from '../../lib/api';
 import { useConfirm } from '../../context/confirm-store';
@@ -21,10 +21,15 @@ import { cn, localDateInput } from '../../lib/utils';
 import { EXPENSE_CATEGORIES, FUND_SOURCES, EMPTY_PPA } from '../../lib/finance';
 import PpaPicker from './PpaPicker';
 import ObjectSelect from './ObjectSelect';
+import { useBudgetRef, accountOf } from '../../lib/budget';
+import { categoryForAccount } from '../../lib/accountsPlain';
+import FundPpaSelect from './FundPpaSelect';
+import ExpenseFit from './ExpenseFit';
+import useExpenseFit from '../../lib/useExpenseFit';
+import { FILE_RULES, fileRuleText, fileProblem } from '../../lib/fileRules';
 
 
 const peso = (n) => `₱${Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const todayInput = () => localDateInput();
 const blankItem = () => ({ description: '', quantity: 1, amount: '' });
 
@@ -49,7 +54,7 @@ function FieldLabel({ children, read, confidence }) {
     <span className="flex items-center gap-2">
       {children}
       {read && (confidence === 'high'
-        ? <span className="inline-flex items-center gap-1 rounded bg-success/10 px-1.5 py-0.5 text-xs font-semibold normal-case text-success"><Sparkles aria-hidden="true" className="h-3 w-3" />Read</span>
+        ? <span className="inline-flex items-center rounded bg-success/10 px-1.5 py-0.5 text-xs font-semibold normal-case text-success">From receipt</span>
         : <span className="inline-flex items-center gap-1 rounded bg-warning/10 px-1.5 py-0.5 text-xs font-semibold normal-case text-warning"><AlertTriangle aria-hidden="true" className="h-3 w-3" />Check this</span>)}
     </span>
   );
@@ -79,6 +84,8 @@ export default function DocumentScanner({ open, kind = 'expense', onClose, onDon
   const ocr = doc?.ocr || {};
   const conf = ocr.confidence || {};
   const itemsTotal = items.reduce((s, it) => s + (Number(it.amount) || 0), 0);
+  const refQ = useBudgetRef();
+  const fit = useExpenseFit({ program: kind === 'expense' ? ppa.program : '', objectCode: form.objectCode, amount: itemsTotal });
   const mismatch = kind === 'expense' && ocr.total != null && items.some((i) => Number(i.amount) > 0)
     && Math.abs(itemsTotal - ocr.total) >= 0.01;
 
@@ -126,7 +133,7 @@ export default function DocumentScanner({ open, kind = 'expense', onClose, onDon
       const fromDoc = read.length ? read : o.total ? [{ description: o.vendor ? `Purchase at ${o.vendor}` : 'Receipt total', quantity: 1, amount: String(o.total) }] : [blankItem()];
       setItems((prev) => (keepTyped && prev.some((it) => it.description || it.amount) ? prev : fromDoc));
       merge({
-        title: o.vendor ? `Purchase — ${o.vendor}` : '',
+        title: o.vendor ? `Purchase · ${o.vendor}` : '',
         vendor: o.vendor || '',
         category: EXPENSE_CATEGORIES.includes(o.category) ? o.category : 'other',
         dateSpent: o.date || todayInput(),
@@ -160,7 +167,8 @@ export default function DocumentScanner({ open, kind = 'expense', onClose, onDon
   const readFile = async (file) => {
     if (!file) return;
     const typed = manual;
-    if (file.size > 10 * 1024 * 1024) { toast.error('That file is over 10 MB. Try a smaller photo or scan.'); return; }
+    const bad = fileProblem(file, FILE_RULES.receipt);
+    if (bad) { toast.error(bad); return; }
     setLocalPreview(isPdfFile(file) || /hei[cf]/i.test(file.type + file.name) ? '' : URL.createObjectURL(file));
     setStep('reading');
     try {
@@ -170,7 +178,7 @@ export default function DocumentScanner({ open, kind = 'expense', onClose, onDon
       setManual(false);
       setStep('review');
       if (data.ocr?.error) toast(data.ocr.error, { icon: '⚠️', duration: 6000 });
-      else toast.success('Document read — please check the details.');
+      else toast.success('Document read. Please check the details.');
     } catch (err) {
       const msg = err.code === 'ECONNABORTED'
         ? 'Reading took too long. Check your connection and try again.'
@@ -208,7 +216,7 @@ export default function DocumentScanner({ open, kind = 'expense', onClose, onDon
     if (receiptDiff > 0) {
       setItems((rows) => [...rows.filter((r) => r.description || r.amount), { description: 'Other charges on receipt', quantity: 1, amount: String(receiptDiff) }]);
     } else {
-      setItems([{ description: `Receipt total${form.vendor ? ` — ${form.vendor}` : ''} (after discount)`, quantity: 1, amount: String(ocr.total) }]);
+      setItems([{ description: `Receipt total${form.vendor ? ` · ${form.vendor}` : ''} (after discount)`, quantity: 1, amount: String(ocr.total) }]);
     }
   };
 
@@ -223,36 +231,53 @@ export default function DocumentScanner({ open, kind = 'expense', onClose, onDon
         if (!form.title?.trim()) return toast.error('Give this expense a title.');
         if (!clean.length || total <= 0) return toast.error('Add at least one item with a description and amount.');
         if (!form.dateSpent) return toast.error('Enter the date on the receipt.');
-        if (!form.objectCode) return toast.error('Choose the object of expenditure (what the money was spent on).');
+        if (!doc?.url) return toast.error('Attach the receipt (photo or PDF) before saving.');
+        if (fit.problem) return toast.error(fit.problem);
         setSaving(true);
-        await api.post('/finance/expenses', {
+        const body = {
           title: form.title.trim(), vendor: form.vendor.trim(), category: form.category, objectCode: form.objectCode || '',
           dateSpent: form.dateSpent, receiptDate: form.dateSpent, receiptNumber: form.receiptNumber.trim(),
           notes: form.notes.trim(), amount: total, items: clean,
           source: doc ? 'scanned' : 'manual', receiptPhoto: doc?.url || '',
           program: ppa.program || undefined, project: ppa.project || undefined, activity: ppa.activity || undefined,
-        });
-        toast.success('Expense recorded — waiting for the Chairperson’s approval.');
+        };
+        let saved;
+        try {
+          saved = (await api.post('/finance/expenses', body)).data;
+        } catch (err) {
+          // The same receipt recorded before: ask first (audit F-25)
+          if (err.response?.status !== 409 || !err.response?.data?.duplicate) throw err;
+          const again = await confirm({ title: 'Receipt already recorded?', message: err.response.data.message, confirmLabel: 'Record it again', cancelLabel: 'Don’t record' });
+          if (!again) { setSaving(false); toast('Nothing was recorded.'); close(); return; }
+          saved = (await api.post('/finance/expenses', { ...body, allowDuplicate: true })).data;
+        }
+        // The server says who approves it next (no one approves their own)
+        if (saved.approved) toast.success(saved.message || 'Expense recorded and approved.');
+        else toast(saved.message || 'Expense recorded.', { icon: 'ℹ️', duration: 7000 });
       } else {
         const amount = Number(form.amount);
         if (!form.source?.trim()) return toast.error('Enter where the fund came from.');
         if (!(amount > 0)) return toast.error('Enter the amount received.');
         if (!form.dateReceived) return toast.error('Enter the date received.');
+        if (!doc?.url) return toast.error('Attach the proof (deposit slip, check or receipt) before saving.');
         setSaving(true);
         const body = {
           source: form.source.trim(), sourceType: form.sourceType, amount,
           referenceNumber: form.referenceNumber.trim(), dateReceived: form.dateReceived,
           purpose: form.purpose.trim(), notes: form.notes.trim(), receiptPhoto: doc?.url || '',
+          program: form.program || null,
         };
+        let savedFund;
         try {
-          await api.post('/finance/funds', body);
+          savedFund = (await api.post('/finance/funds', body)).data;
         } catch (err) {
           if (err.response?.status !== 409 || !err.response?.data?.duplicate) throw err;
           const again = await confirm({ title: 'Already recorded?', message: err.response.data.message, confirmLabel: 'Record it again', cancelLabel: 'Don’t record' });
           if (!again) { setSaving(false); toast('Nothing was recorded.'); close(); return; }
-          await api.post('/finance/funds', { ...body, allowDuplicate: true });
+          savedFund = (await api.post('/finance/funds', { ...body, allowDuplicate: true })).data;
         }
-        toast.success('Fund recorded.');
+        // the server says whether it counts now or waits for the other person to verify it
+        toast.success(savedFund?.message || 'Fund recorded.');
       }
       onDone?.();
       close();
@@ -280,8 +305,8 @@ export default function DocumentScanner({ open, kind = 'expense', onClose, onDon
 
   return (
     <Modal open={open} onClose={step === 'reading' ? undefined : close} title={titles[step]} size="xl" footer={footer}
-      description={step === 'pick' ? `Add the ${copy.proof} and the details are filled in for you — works with ${copy.what}. You can check and edit everything before saving.` : undefined}>
-      <input ref={fileRef} type="file" accept="image/*,.heic,.heif,application/pdf" className="sr-only" aria-label="Choose a receipt photo or PDF" tabIndex={-1} onChange={onFileInput} />
+      description={step === 'pick' ? `Add the ${copy.proof} and the details are filled in for you. It works with ${copy.what}. You can check and edit everything before saving.` : undefined}>
+      <input ref={fileRef} type="file" accept={FILE_RULES.receipt.accept} className="sr-only" aria-label="Choose a receipt photo or PDF" tabIndex={-1} onChange={onFileInput} />
 
       {step === 'pick' && (
         <div className="space-y-4">
@@ -300,11 +325,11 @@ export default function DocumentScanner({ open, kind = 'expense', onClose, onDon
               <ScanLine aria-hidden="true" className="h-7 w-7" />
             </span>
             <span className="mt-4 text-base font-semibold text-fg">Drop a photo or PDF here, or click to browse</span>
-            <span className="mt-1 text-sm text-muted">JPG, PNG, HEIC (iPhone) or PDF · up to 10 MB</span>
+            <span className="mt-1 text-sm text-muted">{fileRuleText(FILE_RULES.receipt)}</span>
           </button>
           <div className="flex flex-col gap-2 sm:flex-row sm:justify-center">
             <Button variant="outline" onClick={() => setStep('camera')}><Camera className="h-4 w-4" /> Take a photo</Button>
-            <Button variant="ghost" onClick={startManual}><PencilLine className="h-4 w-4" /> No {copy.proof}? Type it in</Button>
+            <Button variant="ghost" onClick={startManual}><PencilLine className="h-4 w-4" /> Type the details first</Button>
           </div>
           <ul className="grid gap-2 text-xs text-muted sm:grid-cols-3">
             <li className="rounded-lg bg-surface2/60 px-3 py-2">Lay the document flat in good light.</li>
@@ -346,10 +371,10 @@ export default function DocumentScanner({ open, kind = 'expense', onClose, onDon
               </div>
             ) : (
               <div className="flex gap-3 rounded-lg border border-primary/20 bg-primary/5 px-4 py-3 text-sm text-fg">
-                <Sparkles aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                 <p>
                   Fields marked <b>Read</b> came from the document; <b>Check this</b> means we are less sure.
-                  Correct anything that is wrong — nothing is saved until you press <b>{copy.save}</b>.
+                  Correct anything that is wrong. Nothing is saved until you press <b>{copy.save}</b>.
                 </p>
               </div>
             )}
@@ -361,13 +386,11 @@ export default function DocumentScanner({ open, kind = 'expense', onClose, onDon
                   <Input label={<FieldLabel read={!!ocr.vendor} confidence={conf.vendor}>Store / supplier</FieldLabel>} name="vendor" value={form.vendor} onChange={on} />
                   <Input label={<FieldLabel read={!!ocr.date} confidence={conf.date}>Date on receipt</FieldLabel>} name="dateSpent" type="date" max={todayInput()} value={form.dateSpent} onChange={on} />
                   <Input label={<FieldLabel read={!!ocr.referenceNumber} confidence={conf.referenceNumber}>Receipt / OR no.</FieldLabel>} name="receiptNumber" value={form.receiptNumber} onChange={on} />
-                  <Select label={<FieldLabel read={ocr.category && ocr.category !== 'other'} confidence="medium">Category</FieldLabel>} name="category" value={form.category} onChange={on}>
-                    {EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{capital(c)}</option>)}
-                  </Select>
                 </div>
 
-                <ObjectSelect value={form.objectCode || ''} onChange={(v) => setForm((f) => ({ ...f, objectCode: v }))} />
+                <ObjectSelect value={form.objectCode || ''} onChange={(v) => setForm((f) => ({ ...f, objectCode: v, category: categoryForAccount(accountOf(refQ.data, v)) || f.category }))} />
                 <PpaPicker value={ppa} onChange={setPpa} />
+                <ExpenseFit fit={fit} />
 
                 <fieldset>
                   <legend className="mb-2 flex w-full items-center justify-between text-sm font-medium text-muted">
@@ -417,8 +440,9 @@ export default function DocumentScanner({ open, kind = 'expense', onClose, onDon
                   <Input label={<FieldLabel read={ocr.total != null} confidence={conf.total}>Amount received (₱)</FieldLabel>} name="amount" type="number" step="0.01" min="0" value={form.amount} onChange={on} />
                   <Input label={<FieldLabel read={!!ocr.date} confidence={conf.date}>Date received</FieldLabel>} name="dateReceived" type="date" max={todayInput()} value={form.dateReceived} onChange={on} />
                   <Input label={<FieldLabel read={!!ocr.referenceNumber} confidence={conf.referenceNumber}>Reference no.</FieldLabel>} name="referenceNumber" value={form.referenceNumber} onChange={on} hint="Check, OR, deposit or transaction number" />
-                  <Input label="Purpose" name="purpose" value={form.purpose} onChange={on} placeholder="e.g. SK fund for Q4" />
+                  <Input label="Purpose / reason" name="purpose" value={form.purpose} onChange={on} placeholder="e.g. Sponsor for the Palarong Lahi prizes" />
                 </div>
+                <FundPpaSelect value={form.program} onChange={(v) => setForm((f) => ({ ...f, program: v }))} />
               </>
             )}
             <Textarea label="Notes" name="notes" value={form.notes} onChange={on} rows={2} />
@@ -430,7 +454,7 @@ export default function DocumentScanner({ open, kind = 'expense', onClose, onDon
               <div className="rounded-xl border border-dashed border-border bg-surface2/50 p-4 text-center">
                 <FileText aria-hidden="true" className="mx-auto h-8 w-8 text-subtle" />
                 <p className="mt-2 text-sm text-muted">No {copy.proof} attached.</p>
-                <p className="mt-1 text-xs text-subtle">Records with proof are easier to audit.</p>
+                <p className="mt-1 text-xs font-semibold text-warning">Required: it can’t be saved without it.</p>
                 <Button size="sm" variant="outline" className="mt-3" onClick={() => fileRef.current?.click()}>
                   <Upload className="h-4 w-4" /> Add {copy.proof}
                 </Button>

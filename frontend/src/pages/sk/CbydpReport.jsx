@@ -143,8 +143,9 @@ export default function CbydpReport() {
     <div className="space-y-6">
       <ReportToolbar
         title={`CBYDP · ${doc.cycleFrom}–${doc.cycleTo}`}
-        description="Comprehensive Barangay Youth Development Program — a 3-year plan pre-filled from your programs, fully editable."
+        description="Comprehensive Barangay Youth Development Program: a 3-year plan pre-filled from your programs, fully editable."
         backTo={`${base}/reports`} saved={!!savedId} status={status} dirty={dirty} saving={saving}
+        reportId={savedId} onReopened={() => setStatus('draft')}
         periodLabel="Plan cycle" periodValue={savedId ? doc.cycleFrom : from}
         periodOptions={[...new Set([...CYCLES, Number(doc.cycleFrom)].filter(Number.isFinite))].map((y) => ({ value: y, label: `${y}–${y + 2}` }))}
         onPeriodChange={setFrom} onRefresh={() => load(from)}

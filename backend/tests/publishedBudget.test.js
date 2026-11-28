@@ -1,22 +1,24 @@
 // ============================================================
 // File:    publishedBudget.test.js
-// Test:    The budget figure the Chairperson shows kabataan — can't go below what was
-//          spent, every change is audit-logged, kabataan never get the recorded totals.
+// Test:    The SK budget KK members see (audit F-11; SK Chairperson, 2026-11-28): it is always the
+//          approved Annual Budget of the year (with applied supplemental budgets). No one types it
+//          and no one can hide it: the old show/hide switch and its route are gone. Members still
+//          never get the recorded fund totals or the cash balance.
 // ============================================================
-
 require('./setup')
 const httpMocks = require('node-mocks-http')
 
 jest.mock('../models/Fund')
 jest.mock('../models/Expense')
-jest.mock('../models/Setting')
 jest.mock('../models/AuditLog')
+jest.mock('../models/AnnualBudget')
 
 const Fund     = require('../models/Fund')
 const Expense  = require('../models/Expense')
-const Setting  = require('../models/Setting')
 const AuditLog = require('../models/AuditLog')
-const { setPublishedBudget, getSummary } = require('../controllers/financeController')
+const AnnualBudget = require('../models/AnnualBudget')
+const financeController = require('../controllers/financeController')
+const { getSummary } = financeController
 
 const chair = { _id: 'c1', firstName: 'Maria', lastName: 'Santos', role: 'sk_chairperson' }
 const kab   = { _id: 'k1', firstName: 'Ana', lastName: 'Cruz', role: 'kabataan' }
@@ -27,57 +29,57 @@ const makeRes = () => {
   res.status = jest.fn((code) => { res._status = code; return res })
   return res
 }
+const year = Number(new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' }).slice(0, 4))
 
-let settings
+let ab
 beforeEach(() => {
   jest.clearAllMocks()
   AuditLog.create = jest.fn().mockResolvedValue({})
-  // funds 100,000 recorded; 30,000 approved spending
+  // funds ₱100,000 recorded; ₱30,000 approved (older expenses count as paid)
   Fund.aggregate = jest.fn().mockResolvedValue([{ _id: null, total: 100000 }])
-  Expense.aggregate = jest.fn().mockResolvedValue([{ _id: null, total: 30000 }])
+  Expense.aggregate = jest.fn(async (p) => (JSON.stringify(p).includes('$unwind') ? [] : [{ _id: false, total: 30000 }]))
   Expense.countDocuments = jest.fn().mockResolvedValue(0)
-  settings = { publishedBudget: { amount: null }, save: jest.fn().mockResolvedValue() }
-  Setting.findOne = jest.fn().mockResolvedValue(settings)
+  ab = { fiscalYear: year, status: 'approved', approvedAt: new Date(), beginningBalance: 0, tenPercentShare: 80000, otherReceipts: 0, supplements: [] }
+  AnnualBudget.findOne = jest.fn(() => ({ lean: async () => ab }))
 })
 
-describe('setPublishedBudget', () => {
-  test('refuses a figure lower than what has been spent', async () => {
-    const res = makeRes()
-    await setPublishedBudget(makeReq(chair, { amount: 20000 }), res)
-    expect(res._status).toBe(400)
-    expect(settings.save).not.toHaveBeenCalled()
-    expect(AuditLog.create).not.toHaveBeenCalled()
-  })
-
-  test('saves it and logs old → new with the recorded funds', async () => {
-    const res = makeRes()
-    await setPublishedBudget(makeReq(chair, { amount: 80000, label: 'SK Fund FY 2026' }), res)
-    expect(settings.publishedBudget).toEqual(expect.objectContaining({ amount: 80000, label: 'SK Fund FY 2026', updatedBy: 'c1' }))
-    expect(AuditLog.create).toHaveBeenCalledWith(expect.objectContaining({
-      action: 'PUBLISH_BUDGET',
-      details: expect.stringMatching(/not published → ₱80,000.*Recorded funds at the time: ₱100,000/),
-    }))
-    expect(res._json.published.amount).toBe(80000)
-  })
-
-  test('null stops publishing', async () => {
-    settings.publishedBudget = { amount: 80000, label: 'x' }
-    const res = makeRes()
-    await setPublishedBudget(makeReq(chair, { amount: null }), res)
-    expect(settings.publishedBudget.amount).toBeNull()
-    expect(res._json.published).toBeNull()
-  })
-})
-
-describe('getSummary for kabataan', () => {
-  test('shows spending + published budget and remaining, never the recorded totals', async () => {
-    Expense.aggregate = jest.fn().mockResolvedValue([{ _id: null, total: 30000 }])
-    settings.publishedBudget = { amount: 80000, label: 'SK Fund', updatedAt: new Date() }
+describe('the budget figure members see', () => {
+  test('is always shown, from the approved Annual Budget, with what is left', async () => {
     const res = makeRes()
     await getSummary(makeReq(kab), res)
     expect(res._json.kabataanView).toBe(true)
-    expect(res._json.published).toEqual(expect.objectContaining({ amount: 80000, remaining: 50000 }))
+    expect(res._json.published).toEqual(expect.objectContaining({ amount: 80000, remaining: 50000, fiscalYear: year }))
+  })
+
+  test('includes applied supplemental budgets', async () => {
+    ab.supplements = [{ amount: 8000 }]
+    const res = makeRes()
+    await getSummary(makeReq(kab), res)
+    expect(res._json.published).toMatchObject({ amount: 88000, label: expect.stringMatching(/with supplemental budgets/) })
+  })
+
+  test('a budget not yet approved gives members no figure (only what was spent)', async () => {
+    ab.status = 'draft'
+    const res = makeRes()
+    await getSummary(makeReq(kab), res)
+    expect(res._json.published).toBeNull()
+    expect(res._json.totalUtilized).toBe(30000)
+  })
+
+  test('members never get the recorded fund totals or the cash balance', async () => {
+    const res = makeRes()
+    await getSummary(makeReq(kab), res)
     expect(res._json.totalFunds).toBeUndefined()
     expect(res._json.balance).toBeUndefined()
+  })
+
+  test('officials see the same figure', async () => {
+    const res = makeRes()
+    await getSummary(makeReq(chair), res)
+    expect(res._json.published).toMatchObject({ amount: 80000, fiscalYear: year })
+  })
+
+  test('no one can switch it off any more: the controller has no show/hide action', () => {
+    expect(financeController.setPublishedBudget).toBeUndefined()
   })
 })

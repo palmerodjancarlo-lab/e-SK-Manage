@@ -8,6 +8,8 @@ jest.mock('../models/Program')
 jest.mock('../models/Expense')
 jest.mock('../models/Fund')
 jest.mock('../models/AnnualBudget')
+jest.mock('../models/Setting')
+const Setting = require('../models/Setting')
 const Program = require('../models/Program')
 const Expense = require('../models/Expense')
 const Fund = require('../models/Fund')
@@ -22,6 +24,8 @@ beforeEach(() => {
   Program.find = jest.fn().mockReturnValue(chain([]))
   Program.aggregate = jest.fn().mockResolvedValue([])
   Expense.aggregate = jest.fn().mockResolvedValue([])
+  // the 25%/15% caps are taken from the funds available unless a test sets the base (audit F-36)
+  Setting.findOne = jest.fn(() => ({ select: () => ({ lean: async () => null }) }))
 })
 
 test('nothing recorded yet → received 0 of the planned funds', async () => {

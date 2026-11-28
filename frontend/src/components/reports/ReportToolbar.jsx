@@ -2,16 +2,32 @@
 // Guards unsaved edits: refreshing from records or switching the period asks first.
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import toast from 'react-hot-toast';
+import api from '../../lib/api';
+import { useAuth } from '../../context/auth-store';
+import { isHead } from '../../lib/roles';
 import { ArrowLeft, RefreshCw, FileSpreadsheet, Printer, Save, CheckCircle2, Lock } from 'lucide-react';
-import { Button, Badge, Modal, Select } from '../ui';
+import { Button, Badge, Modal, Select, Textarea } from '../ui';
 import { REPORT_STATUS_LABEL, REPORT_STATUS_TONE } from '../../lib/reports';
 
 export default function ReportToolbar({
   title, description, backTo, status = 'draft', saved,
   periodLabel, periodValue, periodOptions = [], onPeriodChange,
-  dirty, onRefresh, onExcel, onPrint, onSave, saving,
+  dirty, onRefresh, onExcel, onPrint, onSave, saving, reportId, onReopened,
 }) {
+  const { user } = useAuth();
   const [pending, setPending] = useState(null); // action waiting for "discard changes?"
+  const [reopening, setReopening] = useState(false);
+  const [why, setWhy] = useState('');
+  const [busy, setBusy] = useState(false);
+  const reopen = async () => {
+    setBusy(true);
+    try {
+      const { data } = await api.post(`/finance/reports/${reportId}/reopen`, { reason: why.trim() });
+      toast.success(data.message); setReopening(false); setWhy(''); onReopened?.();
+    } catch (e) { toast.error(e.response?.data?.message || 'Could not reopen the report.'); }
+    finally { setBusy(false); }
+  };
   const guard = (fn) => (dirty ? setPending(() => fn) : fn());
   const final = status === 'finalized' || status === 'submitted';
 
@@ -48,7 +64,12 @@ export default function ReportToolbar({
           <Button variant="outline" onClick={onExcel}><FileSpreadsheet className="h-4 w-4" /> Excel</Button>
           <Button variant="outline" onClick={onPrint}><Printer className="h-4 w-4" /> Print / PDF</Button>
           {final ? (
-            <Button loading={saving} onClick={() => onSave(status)}><Save className="h-4 w-4" /> Save changes</Button>
+            <>
+              <span className="inline-flex min-h-[40px] items-center gap-1.5 text-sm font-semibold text-muted" title="A finalized report can’t be changed. Its figures stay exactly as certified.">
+                <Lock aria-hidden="true" className="h-3.5 w-3.5" /> Locked
+              </span>
+              {isHead(user?.role) && reportId && onReopened && <Button variant="outline" onClick={() => setReopening(true)}>Reopen for correction</Button>}
+            </>
           ) : (
             <>
               <Button variant="outline" loading={saving} onClick={() => onSave('draft')}><Save className="h-4 w-4" /> Save draft</Button>
@@ -57,6 +78,16 @@ export default function ReportToolbar({
           )}
         </div>
       </div>
+
+      <Modal open={reopening} onClose={() => setReopening(false)} title="Reopen this report for correction?"
+        footer={<><Button variant="outline" onClick={() => setReopening(false)}>Cancel</Button>
+          <Button loading={busy} disabled={why.trim().length < 10} onClick={reopen}>Reopen</Button></>}>
+        <div className="space-y-3">
+          <p className="text-sm text-muted">It becomes a draft you can correct and finalize again. The {status} copy is kept as an earlier version, and the reopening is recorded in the Audit Logs.</p>
+          <Textarea label="Why must it be corrected?" value={why} onChange={(e) => setWhy(e.target.value)} rows={3} maxLength={500}
+            placeholder="e.g. An approved expense was charged to the wrong program" />
+        </div>
+      </Modal>
 
       <Modal open={!!pending} onClose={() => setPending(null)} title="Discard your changes?"
         footer={<><Button variant="outline" onClick={() => setPending(null)}>Keep editing</Button>

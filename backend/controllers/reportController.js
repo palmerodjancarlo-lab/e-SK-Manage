@@ -36,7 +36,7 @@ const getAbyipPrefill = async (req, res) => {
       tenPercentGF = num(ab.tenPercentShare)
       fundRaising = num(ab.otherReceipts)
     } else {
-      const yearFunds = await Fund.find({ isVoided: false, dateReceived: { $gte: start, $lte: end } })
+      const yearFunds = await Fund.find({ isVoided: false, needsVerification: { $ne: true }, dateReceived: { $gte: start, $lte: end } })
       tenPercentGF = yearFunds.filter(f => f.sourceType === 'barangay_allocation').reduce((s, f) => s + num(f.amount), 0)
       fundRaising = yearFunds.filter(f => f.sourceType !== 'barangay_allocation').reduce((s, f) => s + num(f.amount), 0)
     }
@@ -268,6 +268,27 @@ const listReports = async (req, res) => {
   } catch (e) { serverError(res, e) }
 }
 
+// GET /api/finance/reports/published/utilization — every signed-in member
+// The Fund Utilization reports the SK has finalized, newest copy per fiscal year. Only the printed
+// figures are sent (funds, per-PPA totals, signatories); drafts and other reports stay private.
+const DOC_FIELDS = ['fiscalYear', 'asOf', 'annualBudgetSet', 'funds', 'groups', 'totals', 'signatories']
+const listPublishedUtilization = async (req, res) => {
+  try {
+    const rows = await Report.find({ type: 'utilization', status: { $in: ['finalized', 'submitted'] } })
+      .select('fiscalYear data updatedAt').sort({ updatedAt: -1 }).lean()
+    const seen = new Set()
+    const reports = []
+    for (const r of rows) {
+      const year = r.fiscalYear || r.data?.fiscalYear
+      if (!r.data?.totals || seen.has(year)) continue
+      seen.add(year)
+      reports.push({ _id: r._id, fiscalYear: year, updatedAt: r.updatedAt, data: Object.fromEntries(DOC_FIELDS.map((k) => [k, r.data[k]])) })
+    }
+    reports.sort((a, b) => (b.fiscalYear || 0) - (a.fiscalYear || 0))
+    res.json({ reports })
+  } catch (e) { serverError(res, e) }
+}
+
 // GET /api/finance/reports/:id
 const getReport = async (req, res) => {
   try {
@@ -282,6 +303,7 @@ const saveReport = async (req, res) => {
   try {
     const { title, type = 'abyip', fiscalYear, periodStart, periodEnd, data, summary, status } = req.body
     if (!title) return res.status(400).json({ message: 'Report title is required.' })
+    if (status !== undefined && !STATUSES.includes(status)) return res.status(400).json({ message: 'Choose a valid status.' })
 
     const report = await Report.create({
       title, type, fiscalYear, periodStart, periodEnd,
@@ -302,6 +324,30 @@ const saveReport = async (req, res) => {
 // PUT /api/finance/reports/:id
 // Only report content can change — never who generated it, its type, or timestamps.
 const EDITABLE = ['title', 'fiscalYear', 'periodStart', 'periodEnd', 'data', 'summary', 'status', 'notes']
+const STATUSES = ['draft', 'finalized', 'submitted']
+const LOCKED = ['finalized', 'submitted']
+
+// POST /api/finance/reports/:id/reopen { reason } — Chairperson: unlock a finalized/submitted report to
+// correct it. The locked copy is kept in report.versions and the reopening is logged.
+const reopenReport = async (req, res) => {
+  try {
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : ''
+    if (reason.length < 10) return res.status(400).json({ message: 'Write why the report must be corrected (at least 10 characters).' })
+    const report = await Report.findById(req.params.id)
+    if (!report) return res.status(404).json({ message: 'Report not found.' })
+    if (!LOCKED.includes(report.status)) return res.status(400).json({ message: 'Only a finalized or submitted report needs reopening; this one can be edited.' })
+    const was = report.status
+    report.versions.push({ status: was, title: report.title, data: report.data, summary: report.summary, keptAt: new Date(), reopenedBy: req.user._id, reason })
+    report.status = 'draft'
+    report.markModified('versions')
+    await report.save()
+    await AuditLog.create({
+      user: req.user._id, action: 'REOPEN_REPORT',
+      details: `${req.user.firstName} ${req.user.lastName} reopened ${String(report.type).toUpperCase()} report "${report.title}" (was ${was}) for correction. Reason: ${reason}. The ${was} copy is kept as version ${report.versions.length}.`,
+    })
+    res.json({ message: `Reopened for correction. The ${was} copy is kept.`, report })
+  } catch (e) { serverError(res, e) }
+}
 const updateReport = async (req, res) => {
   try {
     const changes = {}
@@ -309,6 +355,12 @@ const updateReport = async (req, res) => {
     const report = await Report.findById(req.params.id)
     if (!report) return res.status(404).json({ message: 'Report not found.' })
     const wasStatus = report.status
+    // Finalized/submitted reports are locked; the only change allowed is marking a finalized one Submitted
+    if (LOCKED.includes(wasStatus)) {
+      const onlySubmit = wasStatus === 'finalized' && changes.status === 'submitted' && Object.keys(changes).every((k) => k === 'status')
+      if (!onlySubmit) return res.status(409).json({ message: `This report is ${wasStatus} and can’t be changed. To correct it, the SK Chairperson reopens it with a reason; the ${wasStatus} copy is kept.` })
+    }
+    if (changes.status !== undefined && !STATUSES.includes(changes.status)) return res.status(400).json({ message: 'Choose a valid status.' })
     Object.assign(report, changes)
     await report.save()
 
@@ -335,4 +387,4 @@ const deleteReport = async (req, res) => {
   } catch (e) { serverError(res, e) }
 }
 
-module.exports = { getAbyipPrefill, getCbydpPrefill, getAnnualBudgetPrefill, listReports, getReport, saveReport, updateReport, deleteReport }
+module.exports = { getAbyipPrefill, getCbydpPrefill, getAnnualBudgetPrefill, listReports, listPublishedUtilization, reopenReport, getReport, saveReport, updateReport, deleteReport }

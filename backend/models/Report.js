@@ -21,6 +21,18 @@ const reportSchema = new mongoose.Schema({
 
   fileUrl: { type: String, default: '' },    // optional exported copy
   status: { type: String, enum: ['draft', 'finalized', 'submitted'], default: 'draft' },
+  // A finalized or submitted report is locked. To correct it the Chairperson reopens it with a reason;
+  // the copy as it was finalized is kept here, so what was certified is never lost (audit F-04).
+  versions: [{
+    status:     { type: String },
+    title:      { type: String },
+    data:       { type: mongoose.Schema.Types.Mixed },
+    summary:    { type: mongoose.Schema.Types.Mixed },
+    keptAt:     { type: Date, default: Date.now },
+    reopenedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    reason:     { type: String, trim: true, maxlength: 500 },
+    _id: false,
+  }],
 
   generatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   notes: { type: String, default: '' },

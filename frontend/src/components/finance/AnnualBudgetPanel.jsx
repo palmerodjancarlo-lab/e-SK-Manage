@@ -2,7 +2,8 @@
 //   Part I beginning balance + Part II receipts = funds available for appropriation,
 //   Part III appropriations by class (PS / MOOE / CO), unappropriated balance,
 //   and Part IV what is left once spending is counted (ending balance).
-// The Treasurer prepares it and the Chairperson approves it; the 25% PS limit is shown.
+// The Treasurer prepares it and the Chairperson approves it; the 25% PS and 15% training limits are
+// shown, with what they are taken from (a setting the Chairperson changes once confirmed).
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -10,8 +11,9 @@ import toast from 'react-hot-toast';
 import { Pencil, FileText, ExternalLink, Paperclip, AlertTriangle, CheckCircle2, Landmark, BadgeCheck, ChevronRight } from 'lucide-react';
 import api from '../../lib/api';
 import { pesoFixed as peso, cn } from '../../lib/utils';
-import { useAnnualBudget, CLASS_ORDER, CLASS_SHORT } from '../../lib/budget';
+import { useAnnualBudget, CLASS_ORDER, CLASS_SHORT, CLASS_PLAIN } from '../../lib/budget';
 import { Card, CardContent, Button, Input, Select, Textarea, Modal, Spinner, Badge } from '../ui';
+import { FILE_RULES, fileRuleText, fileProblem } from '../../lib/fileRules';
 
 const CUR = new Date().getFullYear();
 const YEARS = [CUR + 1, CUR, CUR - 1, CUR - 2];
@@ -31,11 +33,12 @@ export default function AnnualBudgetPanel({ canEdit = false, canApprove = false,
   const setYear = onYearChange || setOwnYear;
   const q = useAnnualBudget(year);
   const [editing, setEditing] = useState(false);
+  const [reopening, setReopening] = useState(false);
   const a = q.data;
   const ab = a?.annualBudget;
 
-  const psPct = a?.psShare;
-  const overPs = a?.psCap != null && a.appropriated.ps > a.psCap;
+  const [baseOpen, setBaseOpen] = useState(false);
+  const baseWords = a?.capBase === 'share' ? 'the year’s 10% SK share' : 'the funds available';
   const overApp = a?.unappropriated != null && a.unappropriated < 0;
 
   return (
@@ -44,7 +47,7 @@ export default function AnnualBudgetPanel({ canEdit = false, canApprove = false,
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="flex items-center gap-2 font-bold text-fg"><Landmark aria-hidden="true" className="h-5 w-5 text-primary" /> Annual Budget</h2>
-            <p className="text-sm text-muted">The funds the SK can appropriate for the year. Every PPA’s appropriation must fit inside it.</p>
+            <p className="text-sm text-muted">This year’s SK Fund. Every program’s budget has to fit inside it.</p>
           </div>
           <div className="flex shrink-0 items-end gap-2">
             <Select aria-label="Fiscal year" value={year} onChange={(e) => setYear(Number(e.target.value))}>
@@ -71,30 +74,31 @@ export default function AnnualBudgetPanel({ canEdit = false, canApprove = false,
                 <Line label="Part I. Beginning cash balance" value={peso(ab.beginningBalance)} />
                 <Line label="Part II. 10% of the barangay general fund" value={peso(ab.tenPercentShare)} />
                 {ab.otherReceipts > 0 && <Line label="Other receipts" value={peso(ab.otherReceipts)} indent />}
-                <Line label="Total funds available for appropriation" value={peso(a.available)} strong />
-                <Line label="Part III. Total appropriated (all FY PPAs)" value={peso(a.appropriated.total)} strong />
-                {CLASS_ORDER.map((k) => <Line key={k} label={CLASS_SHORT[k]} value={peso(a.appropriated[k])} indent />)}
-                <Line label="Part IV. Ending balance (not yet appropriated)" value={peso(a.unappropriated)} strong tone={overApp ? 'text-danger' : 'text-success'} />
+                {ab.supplements > 0 && <Line label="Supplemental budgets (applied)" value={peso(ab.supplements)} indent />}
+                <Line label="Total SK Fund for the year" value={peso(a.available)} strong />
+                <Line label="Part III. Given to programs" value={peso(a.appropriated.total)} strong />
+                {CLASS_ORDER.map((k) => <Line key={k} label={CLASS_PLAIN[k]} value={peso(a.appropriated[k])} indent />)}
+                <Line label="Part IV. Not yet given to any program" value={peso(a.unappropriated)} strong tone={overApp ? 'text-danger' : 'text-success'} />
               </dl>
               <div className="space-y-3">
                 <dl className="divide-y divide-border rounded-xl border border-border px-4 py-1">
-                  <Line label="Received so far (Funds & Expenses)" value={`${peso(a.received || 0)} of ${peso(a.available)}`} tone={(a.received || 0) < a.available ? 'text-warning' : 'text-success'} />
+                  <Line label="Money received so far" value={`${peso(a.received || 0)} of ${peso(a.available)}`} />
                   <Line label="Spent (approved expenses)" value={peso(a.spent.total)} />
                   {a.pending.total > 0 && <Line label="Waiting for approval" value={peso(a.pending.total)} indent tone="text-warning" />}
-                  <Line label="Funds available not yet spent" value={peso(a.endingBalance)} strong tone={a.endingBalance < 0 ? 'text-danger' : 'text-fg'} />
+                  <Line label="Budget not yet spent" value={peso(a.endingBalance)} strong tone={a.endingBalance < 0 ? 'text-danger' : 'text-fg'} />
                 </dl>
-                <div className={cn('rounded-xl border px-4 py-3 text-sm', overPs ? 'border-danger/40 bg-danger/5' : 'border-border bg-surface2/50')}>
-                  <p className="flex items-center gap-1.5 font-semibold text-fg">
-                    {overPs ? <AlertTriangle aria-hidden="true" className="h-4 w-4 text-danger" /> : <CheckCircle2 aria-hidden="true" className="h-4 w-4 text-success" />}
-                    Personal Services: {peso(a.appropriated.ps)} ({psPct ?? 0}%)
-                  </p>
-                  <p className="mt-0.5 text-muted">Limit: 25% of the funds available = {peso(a.psCap)}.</p>
-                  <div className="mt-2 h-2 overflow-hidden rounded-full bg-surface2" role="progressbar" aria-valuenow={Math.min(100, Math.round(((psPct || 0) / 25) * 100))} aria-valuemin={0} aria-valuemax={100} aria-label="Personal Services used of the 25% limit">
-                    <div className={cn('h-full rounded-full', overPs ? 'bg-danger' : 'bg-primary')} style={{ width: `${Math.min(100, ((psPct || 0) / 25) * 100)}%` }} />
-                  </div>
-                </div>
+                <CapCard label="Personal Services" used={a.appropriated.ps} share={a.psShare} cap={a.psCap} limit={25} baseWords={baseWords} />
+                <CapCard label="Mandatory and continuing training" used={a.appropriated.training || 0} share={a.trainingShare} cap={a.trainingCap} limit={15} baseWords={baseWords} />
+                <p className="text-xs text-muted">
+                  Limits are taken from {baseWords} ({peso(a.capBaseAmount)}).{' '}
+                  {canApprove && <button type="button" className="font-semibold text-primary hover:underline" onClick={() => setBaseOpen(true)}>Change</button>}
+                </p>
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   <Badge variant={ab.status === 'approved' ? 'success' : 'default'}>{ab.status === 'approved' ? <><BadgeCheck className="h-3.5 w-3.5" /> Approved</> : 'Draft'}</Badge>
+                  {ab.status === 'approved' && (ab.resolution
+                    ? <span className="text-muted">SK Resolution No. {ab.resolution.number}, {new Date(ab.resolution.date).toLocaleDateString('en-PH', { dateStyle: 'medium' })}</span>
+                    : <span className="text-warning">Approving resolution not recorded</span>)}
+                  {ab.status === 'approved' && canApprove && <Button size="sm" variant="ghost" onClick={() => setReopening(true)}>Reopen</Button>}
                   {ab.document?.url
                     ? <a href={ab.document.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"><FileText aria-hidden="true" className="h-4 w-4" />{ab.document.name}<ExternalLink aria-hidden="true" className="h-3.5 w-3.5" /></a>
                     : <span className="text-muted">No signed copy attached</span>}
@@ -102,12 +106,14 @@ export default function AnnualBudgetPanel({ canEdit = false, canApprove = false,
                 {ab.updatedBy && <p className="text-xs text-subtle">Last changed by {ab.updatedBy} · {new Date(ab.updatedAt).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' })}</p>}
               </div>
               {a.spent.unclassified > 0 && (
-                <p className="text-xs text-warning lg:col-span-2">{peso(a.spent.unclassified)} of spending has no object of expenditure yet — set it with the link button on the expense.</p>
+                <p className="text-xs text-warning lg:col-span-2">{peso(a.spent.unclassified)} of spending has no “What was bought” yet. Set it with Charge to program on the expense.</p>
               )}
             </div>
           )}
       </CardContent>
       {editing && <AnnualBudgetForm year={year} current={ab} canApprove={canApprove} onClose={() => setEditing(false)} />}
+      {reopening && <ReopenBudget year={year} onClose={() => setReopening(false)} />}
+      {baseOpen && <CapBaseForm current={a?.capBase || 'available'} onClose={() => setBaseOpen(false)} />}
     </Card>
   );
 }
@@ -117,7 +123,11 @@ function AnnualBudgetForm({ year, current, canApprove, onClose }) {
   const [form, setForm] = useState({
     beginningBalance: current?.beginningBalance || '', tenPercentShare: current?.tenPercentShare || '',
     otherReceipts: current?.otherReceipts || '', notes: current?.notes || '', status: current?.status || 'draft',
+    resNumber: current?.resolution?.number || '', resDate: current?.resolution?.date ? String(current.resolution.date).slice(0, 10) : '',
   });
+  // An approved budget is locked: only its notes and whether members may open the signed copy can change
+  const locked = current?.status === 'approved';
+  const approving = canApprove && !locked && form.status === 'approved';
   const [file, setFile] = useState(null);
   // The SK Chairperson asked that kabataan can open the signed copy; it can be switched off here
   const [docShown, setDocShown] = useState(current?.document?.showToKabataan !== false);
@@ -135,6 +145,7 @@ function AnnualBudgetForm({ year, current, canApprove, onClose }) {
       return api.put(`/budget/annual/${year}`, {
         beginningBalance: Number(form.beginningBalance) || 0, tenPercentShare: Number(form.tenPercentShare) || 0,
         otherReceipts: Number(form.otherReceipts) || 0, notes: form.notes, ...(canApprove ? { status: form.status } : {}), ...(document ? { document } : {}), documentShown: docShown,
+        ...(approving ? { resolution: { number: form.resNumber.trim(), date: form.resDate || null } } : {}),
       });
     },
     onSuccess: (r) => {
@@ -145,30 +156,41 @@ function AnnualBudgetForm({ year, current, canApprove, onClose }) {
     onError: (e) => toast.error(e.response?.data?.message || 'Could not save the budget.'),
   });
   return (
-    <Modal open onClose={onClose} title={`Annual Budget — FY ${year}`} size="lg"
+    <Modal open onClose={onClose} title={`Annual Budget, FY ${year}`} size="lg"
       description="Copy the figures from the SK’s approved Annual Budget."
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={m.isPending} onClick={() => m.mutate()}>Save</Button></>}>
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
-        <Input label="Part I. Beginning cash balance (₱)" name="beginningBalance" type="number" min="0" step="0.01" value={form.beginningBalance} onChange={on} hint="Leave 0 if there is none." />
-        <Input label="Part II. Ten percent (10%) of the general fund of the barangay (₱)" name="tenPercentShare" type="number" min="0" step="0.01" value={form.tenPercentShare} onChange={on} />
-        <Input label="Other receipts (₱)" name="otherReceipts" type="number" min="0" step="0.01" value={form.otherReceipts} onChange={on} hint="Miscellaneous income or fund-raising, if any." />
+        {locked && <p role="note" className="rounded-xl border border-border bg-surface2/60 px-4 py-3 text-sm text-fg">This budget is approved, so its figures and signed copy are locked. Changes after approval go through a supplemental budget.</p>}
+        <Input label="Part I. Beginning cash balance (₱)" name="beginningBalance" type="number" min="0" step="0.01" value={form.beginningBalance} onChange={on} hint="Leave 0 if there is none." disabled={locked} />
+        <Input label="Part II. Ten percent (10%) of the general fund of the barangay (₱)" name="tenPercentShare" type="number" min="0" step="0.01" value={form.tenPercentShare} onChange={on} disabled={locked} />
+        <Input label="Other receipts (₱)" name="otherReceipts" type="number" min="0" step="0.01" value={form.otherReceipts} onChange={on} hint="Miscellaneous income or fund-raising, if any." disabled={locked} />
         <div className="flex items-center justify-between rounded-xl border border-primary/30 bg-primary/5 px-4 py-2.5 text-sm">
-          <span className="text-muted">Total funds available for appropriation</span>
+          <span className="text-muted">Total SK Fund for the year</span>
           <span className="font-extrabold tabular-nums text-fg">{peso(total)}</span>
         </div>
         <p className="text-xs text-muted">Personal Services limit at 25%: <span className="font-semibold text-fg">{peso(total * 0.25)}</span></p>
-        {canApprove && (
+        {canApprove && !locked && (
           <Select label="Status" name="status" value={form.status} onChange={on}>
-            <option value="draft">Draft — still being prepared</option>
-            <option value="approved">Approved — signed by the SK</option>
+            <option value="draft">Draft (still being prepared)</option>
+            <option value="approved">Approved by SK Resolution</option>
           </Select>
         )}
-        <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-border px-3 py-3 text-sm text-muted hover:border-primary/50">
+        {approving && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Input label="SK Resolution No." name="resNumber" value={form.resNumber} onChange={on} placeholder="e.g. 2025-07" />
+            <Input label="Date of the resolution" name="resDate" type="date" value={form.resDate} onChange={on} />
+            <p className="text-xs text-muted sm:col-span-2">Approving needs the resolution and the signed Annual Budget attached below. After that, the figures are locked.</p>
+          </div>
+        )}
+        {!locked && <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-border px-3 py-3 text-sm text-muted hover:border-primary/50">
           <Paperclip aria-hidden="true" className="h-5 w-5 shrink-0 text-primary" />
-          <span className="min-w-0 flex-1 truncate">{file ? file.name : current?.document?.url ? 'Replace the signed copy (PDF or photo)' : 'Attach the signed Annual Budget (PDF or photo, up to 5 MB)'}</span>
-          <input type="file" accept="application/pdf,image/*" className="sr-only" aria-label="Attach the signed Annual Budget"
-            onChange={(e) => { const f = e.target.files?.[0]; if (f && f.size > 5 * 1024 * 1024) { toast.error('That file is over 5 MB.'); return; } setFile(f || null); }} />
-        </label>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate">{file ? file.name : current?.document?.url ? 'Replace the signed copy' : 'Attach the signed Annual Budget'}</span>
+            <span className="block text-xs text-subtle">{fileRuleText(FILE_RULES.document)}</span>
+          </span>
+          <input type="file" accept={FILE_RULES.document.accept} className="sr-only" aria-label="Attach the signed Annual Budget"
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; const bad = fileProblem(f, FILE_RULES.document); if (bad) { toast.error(bad); return; } setFile(f || null); }} />
+        </label>}
         {(file || current?.document?.url) && (
           <label className="flex cursor-pointer items-start gap-3 rounded-lg bg-surface2/60 px-3 py-2.5 text-sm">
             <input type="checkbox" checked={docShown} onChange={(e) => setDocShown(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[rgb(var(--primary))]" />
@@ -189,16 +211,79 @@ export function AnnualBudgetSummary({ to }) {
   const ab = a?.annualBudget;
   if (q.isLoading || q.isError) return null;
   return (
-    <Link to={to} className="group flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-border bg-surface px-5 py-4 shadow-card transition-colors hover:border-primary/40">
-      <Landmark aria-hidden="true" className="h-5 w-5 shrink-0 text-primary" />
+    <Link to={to} className="group flex flex-col gap-2 rounded-2xl border border-border bg-surface px-5 py-4 shadow-card transition-colors hover:border-primary/40 sm:flex-row sm:items-center sm:gap-4">
+      <Landmark aria-hidden="true" className="hidden h-5 w-5 shrink-0 text-primary sm:block" />
       <div className="min-w-0 flex-1">
-        <p className="font-semibold text-fg">FY {CUR} Annual Budget{ab && <Badge className="ml-2 align-middle" variant={ab.status === 'approved' ? 'success' : 'default'}>{ab.status === 'approved' ? 'Approved' : 'Draft'}</Badge>}</p>
+        <p className="font-semibold text-fg">The {CUR} plan (Annual Budget)</p>
         <p className="text-sm text-muted">
-          {ab ? <>Planned funds <span className="font-semibold tabular-nums text-fg">{peso(a.available)}</span> · received <span className="font-semibold tabular-nums text-fg">{peso(a.received || 0)}</span> · appropriated to PPAs <span className="font-semibold tabular-nums text-fg">{peso(a.appropriated.total)}</span> · unappropriated <span className={cn('font-semibold tabular-nums', a.unappropriated < 0 ? 'text-danger' : 'text-fg')}>{peso(a.unappropriated)}</span></>
-            : 'Not set yet. The plan for the year (10% share, appropriations by PPA, the 25% PS limit) is kept on the Annual Budget page.'}
+          {ab ? <><span className="font-semibold tabular-nums text-fg">{peso(a.available)}</span> planned for the year · <span className="font-semibold tabular-nums text-fg">{peso(a.appropriated.total)}</span> given to programs</>
+            : 'Not set yet. Enter this year’s SK Fund so each program’s budget can be checked against it.'}
         </p>
       </div>
-      <span className="inline-flex items-center gap-1 text-sm font-semibold text-primary">{ab ? 'Open Annual Budget' : 'Set it up'} <ChevronRight aria-hidden="true" className="h-4 w-4 transition-transform group-hover:translate-x-0.5" /></span>
+      <span className="inline-flex items-center gap-1 text-sm font-semibold text-primary">{ab ? 'Open the plan' : 'Set it up'} <ChevronRight aria-hidden="true" className="h-4 w-4 transition-transform group-hover:translate-x-0.5" /></span>
     </Link>
+  );
+}
+
+// Chairperson: an approved budget approved by mistake goes back to draft; the approval stays in its history
+function ReopenBudget({ year, onClose }) {
+  const qc = useQueryClient();
+  const [why, setWhy] = useState('');
+  const m = useMutation({
+    mutationFn: () => api.post(`/budget/annual/${year}/reopen`, { reason: why.trim() }),
+    onSuccess: (r) => { toast.success(r.data.message); ['annual-budget', 'budget'].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); onClose(); },
+    onError: (e) => toast.error(e.response?.data?.message || 'Could not reopen the budget.'),
+  });
+  return (
+    <Modal open onClose={onClose} title={`Reopen the FY ${year} Annual Budget?`}
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={m.isPending} disabled={why.trim().length < 10} onClick={() => m.mutate()}>Reopen</Button></>}>
+      <div className="space-y-3">
+        <p className="text-sm text-muted">Only if it was approved by mistake. It becomes a draft again; the approval and your reason stay in its history and the Audit Logs. Changes made after a real approval go through a supplemental budget instead.</p>
+        <Textarea label="Why must it be reopened?" value={why} onChange={(e) => setWhy(e.target.value)} rows={3} maxLength={500} placeholder="e.g. The 10% share was typed wrong before approval" />
+      </div>
+    </Modal>
+  );
+}
+
+// One limit: how much is used, the share of the base, and a bar against the limit
+function CapCard({ label, used, share, cap, limit, baseWords }) {
+  const over = cap != null && used > cap;
+  const pct = Math.min(100, ((share || 0) / limit) * 100);
+  return (
+    <div className={cn('rounded-xl border px-4 py-3 text-sm', over ? 'border-danger/40 bg-danger/5' : 'border-border bg-surface2/50')}>
+      <p className="flex items-center gap-1.5 font-semibold text-fg">
+        {over ? <AlertTriangle aria-hidden="true" className="h-4 w-4 text-danger" /> : <CheckCircle2 aria-hidden="true" className="h-4 w-4 text-success" />}
+        {label}: {peso(used)} ({share ?? 0}% of {baseWords})
+      </p>
+      <p className="mt-0.5 text-muted">Limit: {limit}% of {baseWords} = {peso(cap)}.</p>
+      <div className="mt-2 h-2 overflow-hidden rounded-full bg-surface2" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label={`${label} used of the ${limit}% limit`}>
+        <div className={cn('h-full rounded-full', over ? 'bg-danger' : 'bg-primary')} style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
+// What the limits are taken from (audit F-36): the Chairperson changes it once the budget officer confirms
+function CapBaseForm({ current, onClose }) {
+  const qc = useQueryClient();
+  const [base, setBase] = useState(current);
+  const [reason, setReason] = useState('');
+  const m = useMutation({
+    mutationFn: () => api.put('/budget/cap-base', { capBase: base, reason: reason.trim() }),
+    onSuccess: (r) => { toast.success(r.data.message); qc.invalidateQueries({ queryKey: ['annual-budget'] }); onClose(); },
+    onError: (e) => toast.error(e.response?.data?.message || 'Could not save.'),
+  });
+  return (
+    <Modal open onClose={onClose} title="What the limits are taken from"
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={m.isPending} disabled={base === current || reason.trim().length < 10} onClick={() => m.mutate()}>Save</Button></>}>
+      <div className="space-y-4 text-sm">
+        <p className="text-muted">JMC No. 1, s. 2025 limits Personal Services to 25% and the training fund to 15% “of the SK fund”. Ask the municipal budget officer whether that includes the beginning balance.</p>
+        <Select label="Take the 25% and 15% from" value={base} onChange={(e) => setBase(e.target.value)}>
+          <option value="available">All funds available (beginning balance + 10% share + other receipts)</option>
+          <option value="share">This year’s 10% SK share only</option>
+        </Select>
+        <Textarea label="Who confirmed it?" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Municipal Budget Officer, by letter dated 20 Nov 2026" hint="Kept in the Audit Logs." />
+      </div>
+    </Modal>
   );
 }

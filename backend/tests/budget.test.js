@@ -7,6 +7,8 @@
 // ============================================================
 
 require('./setup')
+// a mocked document that works whether the code awaits it directly or calls .populate() first
+const doc = (d) => ({ populate: async () => d, then: (ok, bad) => Promise.resolve(d).then(ok, bad) })
 const httpMocks = require('node-mocks-http')
 
 jest.mock('../models/Program')
@@ -19,7 +21,11 @@ jest.mock('../models/AuditLog')
 jest.mock('../models/Announcement')
 jest.mock('../models/Committee')
 jest.mock('../models/Setting')
+jest.mock('../models/User')
+jest.mock('../models/Notification')
 
+const User = require('../models/User')
+const Notification = require('../models/Notification')
 const Program = require('../models/Program')
 const Project = require('../models/Project')
 const Activity = require('../models/Activity')
@@ -65,6 +71,8 @@ beforeEach(() => {
   AnnualBudget.findOne = jest.fn(() => q(annual))
   Program.find = jest.fn(() => q(programRows))
   Expense.aggregate = jest.fn(async () => spendRows)
+  // the 25%/15% caps are taken from the funds available unless a test sets the base (audit F-36)
+  Setting.findOne = jest.fn(() => ({ select: () => ({ lean: async () => null }) }))
   AuditLog.create = jest.fn().mockResolvedValue({})
   Announcement.exists = jest.fn().mockResolvedValue(false)
   Announcement.create = jest.fn().mockResolvedValue({})
@@ -141,10 +149,10 @@ describe('appropriations against the Annual Budget', () => {
 })
 
 describe('approving an expense', () => {
-  const exp = (over = {}) => ({ _id: 'e1', title: 'Basketballs', amount: 7500, program: P1, budgetClass: 'co', status: 'pending', isVoided: false, save: jest.fn().mockResolvedValue(), ...over })
+  const exp = (over = {}) => ({ _id: 'e1', title: 'Basketballs', amount: 7500, program: P1, budgetClass: 'co', status: 'pending', isVoided: false, receiptPhoto: 'https://res.cloudinary.com/demo/receipt.jpg', save: jest.fn().mockResolvedValue(), ...over })
 
   test('must have an object of expenditure and a PPA', async () => {
-    expect(await ledger.checkExpenseFits(exp({ budgetClass: '' }))).toMatch(/object of expenditure/)
+    expect(await ledger.checkExpenseFits(exp({ budgetClass: '' }))).toMatch(/what was bought/)
     expect(await ledger.checkExpenseFits(exp({ program: null }))).toMatch(/Charge this expense to a PPA/)
   })
 
@@ -155,14 +163,21 @@ describe('approving an expense', () => {
     expect(await ledger.checkExpenseFits(exp({ amount: 8000.01 }))).toMatch(/only ₱8,000\.00 of Capital Outlay left/)
   })
 
+  test('no money is spent from a PPA that is still Proposed (not yet approved)', async () => {
+    Program.findById = jest.fn(() => q(prog(P1, 0, 30000, 10000, { status: 'proposed' })))
+    expect(await ledger.checkExpenseFits(exp({ amount: 100 }))).toMatch(/still Proposed/)
+    Program.findById = jest.fn(() => q(prog(P1, 0, 30000, 10000, { status: 'planned' }))) // older word for Proposed
+    expect(await ledger.checkExpenseFits(exp({ amount: 100 }))).toMatch(/still Proposed/)
+  })
+
   test('a class with no appropriation is refused even when another class has money', async () => {
     Program.findById = jest.fn(() => q(prog(P1, 0, 30000, 0)))
     expect(await ledger.checkExpenseFits(exp())).toMatch(/has no Capital Outlay appropriation/)
   })
 
   test('the controller refuses with the reason and does not approve', async () => {
-    const e = exp()
-    Expense.findById = jest.fn().mockResolvedValue(e)
+    const e = exp({ amount: 55000 })
+    Expense.findById = jest.fn(() => doc(e))
     Program.findById = jest.fn(() => q(prog(P1, 0, 30000, 0)))
     const res = makeRes()
     await finance.approveExpense(makeReq({}, { id: 'e1' }), res)
@@ -172,17 +187,40 @@ describe('approving an expense', () => {
   })
 
   test('approved when it fits and the funds are there', async () => {
-    const e = exp()
-    Expense.findById = jest.fn().mockResolvedValue(e)
-    Program.findById = jest.fn(() => q(prog(P1, 0, 30000, 20000)))
+    const e = exp({ amount: 55000 })
+    Expense.findById = jest.fn(() => doc(e))
+    Program.findById = jest.fn(() => q(prog(P1, 0, 30000, 60000)))
     Expense.aggregate = jest.fn()
       .mockResolvedValueOnce([])                     // spending of the PPA
-      .mockResolvedValueOnce([{ total: 0 }])         // approved total (balance)
+      .mockResolvedValue([])                         // approved and paid totals (balance): none yet
     Fund.aggregate = jest.fn().mockResolvedValue([{ total: 400000 }])
     const res = makeRes()
     await finance.approveExpense(makeReq({}, { id: 'e1' }), res)
     expect(e.status).toBe('approved')
     expect(e.save).toHaveBeenCalled()
+    expect(e.statusHistory.map((h) => h.action)).toEqual(['approved']) // the step is kept on the record
+  })
+})
+
+describe('Capital Outlay is only for items of ₱50,000 or more', () => {
+  test('an equipment expense under ₱50,000 is not approved', async () => {
+    const e = { _id: 'e1', title: 'Basketballs', amount: 7500, program: P1, budgetClass: 'co', status: 'pending', isVoided: false, receiptPhoto: 'https://res.cloudinary.com/demo/receipt.jpg', save: jest.fn().mockResolvedValue() }
+    Expense.findById = jest.fn(() => doc(e))
+    const res = makeRes()
+    await finance.approveExpense(makeReq({}, { id: 'e1' }), res)
+    expect(res._status).toBe(400)
+    expect(res._json.message).toMatch(/₱50,000\.00 or more/)
+    expect(e.save).not.toHaveBeenCalled()
+  })
+
+  test('the rule itself: CO under ₱50,000 refused; ₱50,000 and other classes allowed; a program CO budget of 0 is fine', () => {
+    const { coExpenseError, coBudgetError } = require('../config/budget')
+    expect(coExpenseError('co', 49999.99)).toMatch(/₱50,000\.00 or more/)
+    expect(coExpenseError('co', 50000)).toBeNull()
+    expect(coExpenseError('mooe', 500)).toBeNull()
+    expect(coBudgetError({ capitalOutlay: 47200 })).toMatch(/₱50,000\.00 or more/)
+    expect(coBudgetError({ capitalOutlay: 0 })).toBeNull()
+    expect(coBudgetError({ capitalOutlay: 50000 })).toBeNull()
   })
 })
 
@@ -248,15 +286,26 @@ describe('programs', () => {
     const res = makeRes()
     await programs.addProgressUpdate(makeReq({ note: 'Done', status: 'implemented' }, { id: P1 }), res)
     expect(res._status).toBe(400)
-    expect(res._json.message).toMatch(/before marking it Implemented/)
+    expect(res._json.message).toMatch(/before marking it Completed/)
     expect(d.status).toBe('proposed')
   })
 
   test('a Proposed program can still be cancelled without a document', async () => {
     const d = doc()
     Program.findById = jest.fn().mockResolvedValue(d)
-    await programs.addProgressUpdate(makeReq({ note: 'Dropped', status: 'cancelled' }, { id: P1 }), makeRes())
+    await programs.addProgressUpdate(makeReq({ note: 'Dropped: the venue is unavailable this year', status: 'cancelled' }, { id: P1 }), makeRes())
     expect(d.status).toBe('cancelled')
+    expect(d.cancelReason).toBe('Dropped: the venue is unavailable this year')
+  })
+
+  test('cancelling needs a real reason (at least 10 characters)', async () => {
+    const d = doc()
+    Program.findById = jest.fn().mockResolvedValue(d)
+    const res = makeRes()
+    await programs.addProgressUpdate(makeReq({ note: 'Dropped', status: 'cancelled' }, { id: P1 }), res)
+    expect(res._status).toBe(400)
+    expect(res._json.message).toMatch(/reason for cancelling/)
+    expect(d.status).toBe('proposed')
   })
 
   test('with the document it moves to Ongoing and is announced to kabataan', async () => {
@@ -265,7 +314,7 @@ describe('programs', () => {
     const res = makeRes()
     await programs.addProgressUpdate(makeReq({ note: 'Resolution approved', status: 'ongoing' }, { id: P1 }), res)
     expect(d.status).toBe('ongoing')
-    expect(Announcement.create).toHaveBeenCalledWith(expect.objectContaining({ title: 'New Program: Sports' }))
+    expect(Announcement.create).toHaveBeenCalledWith(expect.objectContaining({ title: 'Sports', sourceType: 'program' }))
   })
 
   test('Liquidated needs every expense approved or rejected first', async () => {
@@ -282,6 +331,7 @@ describe('programs', () => {
     Project.find = jest.fn(() => q([]))
     Activity.find = jest.fn(() => q([]))
     Expense.find = jest.fn(() => q([]))
+    Fund.find = jest.fn(() => q([]))
     await programs.getPublicPrograms(makeReq(), makeRes())
     expect(Program.find.mock.calls[0][0]).toEqual(expect.objectContaining({ status: { $in: budget.PUBLIC_STAGES } }))
     expect(budget.PUBLIC_STAGES).not.toContain('proposed')
@@ -298,6 +348,7 @@ describe('kabataan see each program’s budget (objective 3c), unless the Chairp
     Project.find = jest.fn(() => q([{ _id: PR, program: G, title: 'Basketball league', allocatedBudget: 30000 }]))
     Activity.find = jest.fn(() => q([{ _id: AC, project: PR, program: G, title: 'Opening', estimatedCost: 5000 }]))
     Expense.find = jest.fn(() => q([{ amount: 1200, activity: AC }]))
+    Fund.find = jest.fn(() => q([]))
     const res = makeRes()
     await programs.getPublicPrograms(makeReq(), res)
     return res._json
@@ -376,12 +427,28 @@ describe('committee head on their PPA', () => {
     expect(d.progressUpdates).toHaveLength(1)
   })
 
-  test('the committee head cannot change the stage', async () => {
-    Program.findById = jest.fn().mockResolvedValue(doc())
+  test('the committee head cannot change the stage — it becomes a request for the Chairperson', async () => {
+    const d = doc()
+    Program.findById = jest.fn().mockResolvedValue(d)
     Committee.exists = jest.fn().mockResolvedValue({ _id: 'c1' })
+    User.find = jest.fn(() => ({ select: () => ({ lean: () => Promise.resolve([{ _id: 'chair1' }]) }) }))
+    Notification.insertMany = jest.fn().mockResolvedValue([])
     const res = makeRes()
     await programs.addProgressUpdate(asKagawad({ note: 'Done', status: 'implemented' }, { id: P1 }), res)
-    expect(res._status).toBe(403)
+    expect(d.status).toBe('ongoing')                          // not moved yet
+    expect(d.stageRequest).toMatchObject({ to: 'implemented', note: 'Done' })
+    expect(Notification.insertMany).toHaveBeenCalledWith([expect.objectContaining({ user: 'chair1', type: 'STAGE_REQUEST' })])
+  })
+
+  test('the Chairperson approves the request and the stage moves', async () => {
+    const d = doc({ stageRequest: { to: 'implemented', note: 'Done', requestedBy: 'k1' } })
+    Program.findById = jest.fn().mockResolvedValue(d)
+    Notification.create = jest.fn().mockResolvedValue({})
+    const res = makeRes()
+    await programs.reviewStageRequest(makeReq({ decision: 'approve' }, { id: P1 }), res)
+    expect(d.status).toBe('implemented')
+    expect(d.stageRequest.to).toBe('')
+    expect(Notification.create).toHaveBeenCalledWith(expect.objectContaining({ user: 'k1', type: 'STAGE_APPROVED' }))
   })
 
   test('an officer who does not head the committee is refused', async () => {
@@ -400,5 +467,42 @@ describe('committee head on their PPA', () => {
     await programs.addDocument(asKagawad({ name: 'Canvass', url: 'https://x.test/a.pdf' }, { id: P1 }), res)
     expect(res._status).toBe(201)
     expect(d.documents).toHaveLength(1)
+  })
+})
+
+describe('receipts (the ISO evaluators: spent money must have its receipt)', () => {
+  const Expense = require('../models/Expense')
+  const { approveExpense, attachExpenseReceipt } = require('../controllers/financeController')
+  const pending = (over = {}) => ({ _id: 'e9', title: 'Seedlings', amount: 3000, program: P1, budgetClass: 'mooe', status: 'pending', isVoided: false, receiptPhoto: '', save: jest.fn().mockResolvedValue(), ...over })
+
+  test('an expense without a receipt can’t be approved', async () => {
+    const e = pending()
+    Expense.findById = jest.fn(() => doc(e))
+    const res = makeRes()
+    await approveExpense(makeReq({}, { id: 'e9' }), res)
+    expect(res._status).toBe(400)
+    expect(res._json.message).toMatch(/receipt/i)
+    expect(e.status).toBe('pending')
+  })
+
+  test('the receipt can be attached later, while the expense waits for approval', async () => {
+    const e = pending()
+    Expense.findById = jest.fn(() => doc(e))
+    const res = makeRes()
+    await attachExpenseReceipt(makeReq({ receiptPhoto: 'https://res.cloudinary.com/demo/or-1.jpg' }, { id: 'e9' }), res)
+    expect(e.receiptPhoto).toBe('https://res.cloudinary.com/demo/or-1.jpg')
+    expect(e.save).toHaveBeenCalled()
+  })
+
+  test('…but not to an approved or voided expense, and not without an upload', async () => {
+    for (const over of [{ status: 'approved' }, { isVoided: true }]) {
+      Expense.findById = jest.fn(() => doc(pending(over)))
+      const res = makeRes()
+      await attachExpenseReceipt(makeReq({ receiptPhoto: 'https://res.cloudinary.com/demo/x.jpg' }, { id: 'e9' }), res)
+      expect(res._status).toBe(400)
+    }
+    const res = makeRes()
+    await attachExpenseReceipt(makeReq({ receiptPhoto: 'javascript:alert(1)' }, { id: 'e9' }), res)
+    expect(res._status).toBe(400)
   })
 })

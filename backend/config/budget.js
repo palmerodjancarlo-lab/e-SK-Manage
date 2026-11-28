@@ -81,11 +81,22 @@ const AREAS = [
 const STAGES = [
   { key: 'proposed',    label: 'Proposed',    description: 'In the plan. Becomes Ongoing once its supporting document (proposal, resolution or approved budget) is attached.' },
   { key: 'ongoing',     label: 'Ongoing',     description: 'Being carried out.' },
-  { key: 'implemented', label: 'Implemented', description: 'Carried out and finished.' },
+  { key: 'implemented', label: 'Completed',   description: 'Carried out and finished.' }, // key kept as saved; shown as Completed
   { key: 'liquidated',  label: 'Liquidated',  description: 'All its expenses are accounted for — none is still waiting for approval.' },
   { key: 'cancelled',   label: 'Cancelled',   description: 'Will not be carried out. Its appropriation no longer counts.' },
 ]
 const STAGE_KEYS = STAGES.map((s) => s.key)
+// The expense's simple category (supplies, transportation …) that follows its account (same as the
+// expense form's lib/accountsPlain.js), so the breakdown by category stays right when it is set later
+const CATEGORY_OF_ACCOUNT = {
+  Honoraria: 'honorarium', 'Other Bonuses and Allowances': 'honorarium',
+  'Travelling Expenses - Local': 'transportation', 'Transportation and Delivery Expenses': 'transportation', 'Fuel, Oil and Lubricant Expenses': 'transportation',
+  'Rent/Lease Expenses': 'venue', 'Advertising Expenses': 'printing',
+  'Office Supplies Expenses': 'supplies', 'Other Supplies and Materials Expenses': 'supplies', 'Welfare Goods Expenses': 'supplies', 'Drugs and Medicines Expenses': 'supplies',
+}
+const categoryForAccount = (a) => (!a ? '' : a.cls === 'co' ? 'equipment' : CATEGORY_OF_ACCOUNT[a.title] || 'other')
+// The word shown for a stage (e.g. implemented → Completed)
+const stageLabel = (key) => STAGES.find((s) => s.key === key)?.label || key
 // Programs saved before the stages used these words
 const LEGACY_STAGE = { planned: 'proposed', completed: 'implemented' }
 const normalizeStage = (s) => LEGACY_STAGE[s] || (STAGE_KEYS.includes(s) ? s : 'proposed')
@@ -109,17 +120,35 @@ const OFFICER_RESPONSIBLE = ['SK Chairperson', 'SK Secretary', 'SK Treasurer', '
 // Only used to start the list; the Chairperson edits it.
 const DEFAULT_COMMITTEES = ['Committee on Education', 'Committee on Sports', 'Committee on Health', 'Committee on Infrastructure']
 
-const num = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0 }
+const num = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? require('../utils/money').round(n) : 0 }
+// Not more than 15% of the SK fund for the mandatory and continuing training fund (JMC No. 1 s. 2025 §4.3.4.2.4)
+const TRAINING_CAP = 0.15
 // A program's appropriation by class, and the total
+// Capital Outlay is only for equipment and other assets worth ₱50,000 or more (the SK's rule, from the
+// evaluators). Both each CO expense and a program's CO budget must reach it; cheaper items are
+// recorded under MOOE (Supplies & activities).
+const CO_MIN = 50000
+const pesoText = (n) => `₱${Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+const coExpenseError = (cls, amount) => (cls === 'co' && Number(amount) > 0 && Number(amount) < CO_MIN
+  ? `Equipment (Capital Outlay) is only for items worth ${pesoText(CO_MIN)} or more. This one is ${pesoText(amount)}: choose “Supplies and materials” (under Supplies & activities) instead.`
+  : null)
+const coBudgetError = (budget) => {
+  const co = num(budget && budget.capitalOutlay)
+  return co > 0 && co < CO_MIN
+    ? `The Equipment (Capital Outlay) budget must be ${pesoText(CO_MIN)} or more, or left at zero. Put cheaper items under Supplies & activities (MOOE).`
+    : null
+}
+
 const appropriationOf = (p) => {
   const b = (p && p.budget) || {}
   const out = { ps: num(b.personnelServices), mooe: num(b.mooe), co: num(b.capitalOutlay) }
-  out.total = Math.round((out.ps + out.mooe + out.co) * 100) / 100
+  out.total = require('../utils/money').sum([out.ps, out.mooe, out.co])
   return out
 }
 
 module.exports = {
   CLASSES, CLASS_KEYS, classOf, PS_CAP, ACCOUNTS, accountOf, AREAS,
-  STAGES, STAGE_KEYS, LEGACY_STAGE, normalizeStage, PUBLIC_STAGES,
+  STAGES, STAGE_KEYS, LEGACY_STAGE, normalizeStage, stageLabel, PUBLIC_STAGES, categoryForAccount,
   BENEFICIARY_GROUPS, OFFICER_RESPONSIBLE, DEFAULT_COMMITTEES, appropriationOf, num,
+  CO_MIN, coExpenseError, coBudgetError, TRAINING_CAP,
 }

@@ -1,19 +1,25 @@
-// "Object of expenditure" — what the money was spent on, from the barangay chart of accounts.
-// The account decides the class (PS / MOOE / CO) the expense is charged to in its PPA.
+// "What was bought?" — the expense's object of expenditure, from the barangay chart of accounts,
+// shown in plain words (lib/accountsPlain.js). The account decides the class (PS / MOOE / CO) the
+// expense is charged to in its PPA; the official account name is shown under the choice.
+// Optional when recording: the Chairperson sets it before approving if it is left blank.
 import { Select } from '../ui';
-import { useBudgetRef, accountsByClass, accountLabel, accountOf, CLASS_SHORT } from '../../lib/budget';
+import { useBudgetRef, accountsByClass, accountLabel, accountOf, CLASS_PLAIN } from '../../lib/budget';
+import { plainAccount, PLAIN_CLASS, CLASS_PICK_ORDER } from '../../lib/accountsPlain';
 
-export default function ObjectSelect({ value, onChange, label = 'Object of expenditure', required = true }) {
+export default function ObjectSelect({ value, onChange, label = 'What was bought?', required = false, blankHint }) {
   const ref = useBudgetRef();
   const picked = accountOf(ref.data, value);
-  const cls = picked && (ref.data?.classes || []).find((c) => c.key === picked.cls);
+  const groups = accountsByClass(ref.data).filter((g) => g.cls)
+    .sort((a, b) => CLASS_PICK_ORDER.indexOf(a.cls.key) - CLASS_PICK_ORDER.indexOf(b.cls.key));
+  const hint = picked
+    ? `Official account: ${accountLabel(picked)} · ${CLASS_PLAIN[picked.cls]}`
+    : blankHint || 'Not sure? Leave it blank. The SK Chairperson sets it before approving.';
   return (
-    <Select label={label} value={value} onChange={(e) => onChange(e.target.value)} required={required}
-      hint={cls ? `Charged to the PPA’s ${cls.label}. ${cls.definition}` : 'What the money was spent on. It decides whether this is PS, MOOE or Capital Outlay.'}>
-      <option value="">{ref.isLoading ? 'Loading…' : 'Choose…'}</option>
-      {accountsByClass(ref.data).map(({ cls: c, accounts }) => c && (
-        <optgroup key={c.key} label={c.label}>
-          {accounts.map((a) => <option key={a.key} value={a.key}>{accountLabel(a)} ({CLASS_SHORT[a.cls]})</option>)}
+    <Select label={label} value={value} onChange={(e) => onChange(e.target.value)} required={required} hint={hint}>
+      <option value="">{ref.isLoading ? 'Loading…' : 'Choose what was bought…'}</option>
+      {groups.map(({ cls: c, accounts }) => (
+        <optgroup key={c.key} label={PLAIN_CLASS[c.key] || c.label}>
+          {[...accounts].sort((a, b) => plainAccount(a).localeCompare(plainAccount(b))).map((a) => <option key={a.key} value={a.key}>{plainAccount(a)}</option>)}
         </optgroup>
       ))}
     </Select>

@@ -4,7 +4,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { FolderKanban } from 'lucide-react';
 import api from '../../lib/api';
-import { Select } from '../ui';
+import SearchSelect from '../ui/SearchSelect';
 import { EMPTY_PPA } from '../../lib/finance';
 
 export default function PpaPicker({ value = EMPTY_PPA, onChange, hint = true }) {
@@ -18,28 +18,30 @@ export default function PpaPicker({ value = EMPTY_PPA, onChange, hint = true }) 
     queryKey: ['ppa-activities', project], enabled: !!project,
     queryFn: async () => (await api.get(`/programs/projects/${project}/activities`)).data.activities || [],
   });
-  const programs = (programsQ.data || []).filter((p) => p.status !== 'cancelled' || p._id === program);
+  // Money is spent only from approved programs (Ongoing or Completed); keep the current one listed
+  const programs = (programsQ.data || []).filter((p) => ['ongoing', 'implemented', 'completed'].includes(p.status) || p._id === program);
+  const projects = projectsQ.data || [];
+  const activities = activitiesQ.data || [];
 
   return (
-    <fieldset className="rounded-xl border border-border p-3">
+    <fieldset className="space-y-3 rounded-xl border border-border p-3">
       <legend className="flex items-center gap-1.5 px-1 text-sm font-medium text-muted">
-        <FolderKanban aria-hidden="true" className="h-4 w-4 text-primary" /> Spent on which PPA?
+        <FolderKanban aria-hidden="true" className="h-4 w-4 text-primary" /> Which program is this for?
       </legend>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Select label="Program" value={program} onChange={(e) => onChange({ program: e.target.value, project: '', activity: '' })}>
-          <option value="">{programsQ.isLoading ? 'Loading…' : '— Not for a PPA —'}</option>
-          {programs.map((p) => <option key={p._id} value={p._id}>{p.title}</option>)}
-        </Select>
-        <Select label="Project (optional)" value={project} disabled={!program} onChange={(e) => onChange({ program, project: e.target.value, activity: '' })}>
-          <option value="">{program ? '— Whole program —' : 'Choose a program'}</option>
-          {(projectsQ.data || []).map((p) => <option key={p._id} value={p._id}>{p.title}</option>)}
-        </Select>
-        <Select label="Activity (optional)" value={activity} disabled={!project} onChange={(e) => onChange({ program, project, activity: e.target.value })}>
-          <option value="">{project ? '— Whole project —' : 'Choose a project'}</option>
-          {(activitiesQ.data || []).map((a) => <option key={a._id} value={a._id}>{a.title}</option>)}
-        </Select>
-      </div>
-      {hint && <p className="mt-2 text-xs text-subtle">Linking the expense to its PPA is what makes it show in Budget Utilization once approved.</p>}
+      <SearchSelect label="Program" value={program} onChange={(v) => onChange({ program: v, project: '', activity: '' })}
+        options={programs.map((p) => ({ value: p._id, label: p.title }))} loading={programsQ.isLoading}
+        emptyLabel={programs.length ? 'Choose a program' : 'No approved program yet'} placeholder="Type part of the program name…" noneText="No approved program matches"
+        hint={hint ? 'Type to search. Only approved programs (Ongoing or Completed) are listed. Not sure? Leave it blank; the Chairperson links it before approving.' : undefined} />
+      {program && (projects.length > 0 || project) && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <SearchSelect label="Project (optional)" value={project} onChange={(v) => onChange({ program, project: v, activity: '' })}
+            options={projects.map((p) => ({ value: p._id, label: p.title }))} emptyLabel="The whole program" placeholder="Type part of the project name…" noneText="No project matches" />
+          {project && (activities.length > 0 || activity) && (
+            <SearchSelect label="Activity (optional)" value={activity} onChange={(v) => onChange({ program, project, activity: v })}
+              options={activities.map((x) => ({ value: x._id, label: x.title }))} emptyLabel="The whole project" placeholder="Type part of the activity name…" noneText="No activity matches" />
+          )}
+        </div>
+      )}
     </fieldset>
   );
 }

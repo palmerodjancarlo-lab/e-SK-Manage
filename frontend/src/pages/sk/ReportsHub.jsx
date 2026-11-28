@@ -4,14 +4,15 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { FileSpreadsheet, FileText, Trash2, ScrollText, ChevronRight, FolderOpen, Landmark, PieChart } from 'lucide-react';
+import { Trash2, ScrollText, FolderOpen } from 'lucide-react';
 import api from '../../lib/api';
 import {
   PageHeader, Spinner, Badge, Button, EmptyState, Modal, IconButton,
   Table, THead, TBody, TR, TH, TD,
 } from '../../components/ui';
 import { useAuth } from '../../context/auth-store';
-import { isHead } from '../../lib/roles';
+import { isHead, roleLabel } from '../../lib/roles';
+import ReportTasks from '../../components/reports/ReportTasks';
 import { REPORT_STATUS_LABEL, REPORT_STATUS_TONE, REPORT_TYPE_LABEL, reportTitle } from '../../lib/reports';
 import ArchiveLink from '../../components/ui/ArchiveLink';
 
@@ -21,12 +22,14 @@ const routeFor = (type) => ({ cbydp: 'cbydp', annual_budget: 'annual-budget', ut
 // Ones saved before stay listed for the record and can be deleted, but no longer open.
 const RETIRED = ['accomplishment'];
 
+// The SK's official documents, with who prepares each (the same rule as report assignments)
 const KINDS = [
-  { to: 'annual-budget', title: 'Annual Budget', icon: Landmark, text: 'The SK Annual Budget in its official four-part form (portrait), from the year’s Annual Budget and PPAs.' },
-  { to: 'utilization', title: 'Fund Utilization', icon: PieChart, text: 'What was actually received and spent against the Annual Budget: each PPA’s appropriation, spending, balance and % used. Also the accomplishment report for the MYDO.' },
-  { to: 'abyip', title: 'ABYIP', icon: FileSpreadsheet, text: 'Annual Barangay Youth Investment Program — the yearly plan built from your PPAs and funds.' },
-  { to: 'cbydp', title: 'CBYDP', icon: FileText, text: '3-year Comprehensive Barangay Youth Development Plan, grouped by Center of Participation.' },
+  { type: 'annual_budget', to: 'annual-budget', title: 'Annual Budget', by: 'SK Treasurer', text: 'The year’s budget on the official form, to sign and submit.' },
+  { type: 'utilization', to: 'utilization', title: 'Fund Utilization Report', by: 'SK Treasurer', text: 'What was received and spent, program by program. For the MYDO.' },
+  { type: 'abyip', to: 'abyip', title: 'ABYIP', by: 'SK Secretary', text: 'Annual Barangay Youth Investment Program, made from this year’s programs.' },
+  { type: 'cbydp', to: 'cbydp', title: 'CBYDP', by: 'SK Secretary', text: 'Comprehensive Barangay Youth Development Plan, for three years.' },
 ];
+const YEAR = new Date().getFullYear();
 
 export default function ReportsHub() {
   const qc = useQueryClient();
@@ -48,29 +51,43 @@ export default function ReportsHub() {
 
   return (
     <>
-      <PageHeader title="Plans & Reports" description="Prepare the SK’s official documents — Annual Budget, ABYIP and CBYDP — then print or export them." actions={<ArchiveLink tab="reports" />} />
+      <PageHeader title="Plans & Reports" description="Make the SK’s official documents from your records, then print or download them." actions={<ArchiveLink tab="reports" />} />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {KINDS.map((k) => {
-          const Icon = k.icon;
-          return (
-            <Link key={k.to} to={`${base}/reports/${k.to}`}
-              className="group flex flex-col rounded-2xl border border-border bg-surface p-5 shadow-card transition-colors hover:border-primary/40 hover:bg-primary/[0.03]">
-              <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary"><Icon aria-hidden="true" className="h-6 w-6" /></span>
-              <h2 className="mt-3 font-bold text-fg">{k.title}</h2>
-              <p className="mt-1 flex-1 text-sm text-muted">{k.text}</p>
-              <span className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-primary">
-                Prepare new <ChevronRight aria-hidden="true" className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-              </span>
-            </Link>
-          );
-        })}
-      </div>
+      <section aria-labelledby="forms-title" className="card overflow-hidden">
+        <h2 id="forms-title" className="border-b border-border px-5 py-3 text-base font-bold text-fg">Official documents, FY {YEAR}</h2>
+        <ul className="divide-y divide-border">
+          {KINDS.map((k) => {
+            // the newest saved copy for this year tells where the document stands
+            const latest = reports.filter((r) => r.type === k.type && Number(r.fiscalYear) === YEAR)
+              .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
+            return (
+              <li key={k.to} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4">
+                <div className="min-w-0 flex-1 basis-64">
+                  <p className="font-semibold text-fg">{k.title}</p>
+                  <p className="text-sm text-muted">{k.text}</p>
+                  <p className="mt-0.5 text-xs text-subtle">Prepared by the {k.by}</p>
+                </div>
+                <span className="w-28 text-sm">
+                  {isLoading ? null : latest
+                    ? <Badge variant={REPORT_STATUS_TONE[latest.status] || 'default'}>{REPORT_STATUS_LABEL[latest.status] || latest.status}</Badge>
+                    : <span className="text-subtle">Not started</span>}
+                </span>
+                <Link to={latest ? `${base}/reports/${k.to}?id=${latest._id}` : `${base}/reports/${k.to}`}
+                  className="inline-flex min-h-[40px] items-center rounded-lg border border-border px-4 text-sm font-semibold text-primary transition-colors hover:border-primary/40 hover:bg-primary/5">
+                  {latest ? 'Open' : 'Prepare'}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      <ReportTasks head={isHead(user?.role)} userId={user?._id} />
 
       <section className="mt-8" aria-labelledby="saved-reports">
-        <h2 id="saved-reports" className="mb-3 text-xs font-bold uppercase tracking-[0.12em] text-subtle">Saved reports</h2>
+        <h2 id="saved-reports" className="mb-3 text-lg font-bold text-fg">Saved reports</h2>
         {isLoading ? <div className="flex justify-center py-12" role="status"><Spinner className="h-6 w-6 text-primary" /><span className="sr-only">Loading…</span></div>
-          : reports.length === 0 ? <EmptyState icon={ScrollText} title="No saved reports yet" description="Prepare a report above, then press “Save draft” or “Finalize” to keep it here." />
+          : reports.length === 0 ? <EmptyState icon={ScrollText} title="No saved reports yet" description="Saved and finalized documents are listed here." />
           : (
             <Table label="Saved reports" stack>
               <THead><TR>
@@ -87,7 +104,7 @@ export default function ReportsHub() {
                       <span className="block text-xs text-subtle">{REPORT_TYPE_LABEL[r.type] || r.type}{RETIRED.includes(r.type) && ' · no longer used, replaced by the Annual Budget'}</span>
                     </TD>
                     <TD label="Status"><Badge variant={REPORT_STATUS_TONE[r.status] || 'default'}>{REPORT_STATUS_LABEL[r.status] || r.status}</Badge></TD>
-                    <TD label="Prepared by" className="text-muted">{r.generatedBy ? `${r.generatedBy.firstName} ${r.generatedBy.lastName}` : '—'}</TD>
+                    <TD label="Prepared by" className="text-muted">{r.generatedBy ? <>{r.generatedBy.firstName} {r.generatedBy.lastName}<span className="block text-xs text-subtle">{roleLabel(r.generatedBy.role)}</span></> : '—'}</TD>
                     <TD label="Last updated" className="whitespace-nowrap text-muted">{fmt(r.updatedAt || r.createdAt)}</TD>
                     <TD className="text-right">
                       <div className="flex justify-end gap-1">

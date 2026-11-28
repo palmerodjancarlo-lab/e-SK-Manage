@@ -108,6 +108,20 @@ test('digital PDFs use their own text layer instead of OCR', async () => {
   expect(body.ocr.total).toBe(490)
 })
 
+test('a document with no amount, date or receipt number is refused and its upload removed', async () => {
+  const cloudinary = require('../config/cloudinary')
+  cloudinary.uploader.destroy.mockClear()
+  const res = await scan('hardware-receipt.png', {
+    type: 'application/pdf',
+    extra: { pdfText: 'Happy birthday Juan! See you at the party with the barkada.' },
+  })
+  const body = await res.json()
+  expect(res.status).toBe(400)
+  expect(body.notReceipt).toBe(true)
+  expect(body.message).toMatch(/doesn’t look like a receipt/)
+  expect(cloudinary.uploader.destroy).toHaveBeenCalledWith('esk-manage/receipts/receipt_test', expect.anything())
+})
+
 test('the old field name is rejected clearly instead of failing silently', async () => {
   const res = await scan('hardware-receipt.png', { field: 'receipt' })
   expect(res.status).toBe(400)

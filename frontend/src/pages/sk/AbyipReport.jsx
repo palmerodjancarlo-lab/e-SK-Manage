@@ -168,8 +168,9 @@ export default function AbyipReport() {
     <div className="space-y-6">
       <ReportToolbar
         title={`ABYIP · FY ${doc.fiscalYear}`}
-        description="Annual Barangay Youth Investment Program — pre-filled from your programs and funds, fully editable."
+        description="Annual Barangay Youth Investment Program, pre-filled from your programs and funds, fully editable."
         backTo={`${base}/reports`} saved={!!savedId} status={status} dirty={dirty} saving={saving}
+        reportId={savedId} onReopened={() => setStatus('draft')}
         periodLabel="Fiscal year" periodValue={savedId ? doc.fiscalYear : year}
         periodOptions={[...new Set([...YEARS, doc.fiscalYear])].map((y) => ({ value: y, label: `FY ${y}` }))}
         onPeriodChange={setYear} onRefresh={() => load(year)}
@@ -177,7 +178,7 @@ export default function AbyipReport() {
       />
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <NumField label={`Beginning Balance (${doc.fiscalYear - 1})`} value={doc.fundingHeader.beginningBalance} onChange={(v) => setHeader('beginningBalance', v)} placeholder="Blank — type if any" />
+        <NumField label={`Beginning Balance (${doc.fiscalYear - 1})`} value={doc.fundingHeader.beginningBalance} onChange={(v) => setHeader('beginningBalance', v)} placeholder="Leave blank if none" />
         <NumField label="10% of Barangay General Fund" value={doc.fundingHeader.tenPercentGF} onChange={(v) => setHeader('tenPercentGF', v)} />
         <NumField label="Other receipts (fund-raising)" value={doc.fundingHeader.fundRaising} onChange={(v) => setHeader('fundRaising', v)} />
         <div className="rounded-xl border border-primary/30 bg-primary/5 p-3">

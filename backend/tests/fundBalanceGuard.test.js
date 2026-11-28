@@ -51,21 +51,25 @@ test('voiding a fund the balance can spare (a duplicate) is allowed', async () =
   expect(f.isVoided).toBe(true)
 })
 
-test('lowering a fund below what was spent is refused, and says the lowest allowed amount', async () => {
-  const f = fund(100000)
-  Fund.findById = jest.fn().mockResolvedValue(f)
-  const res = makeRes()
-  await editFund(httpMocks.createRequest({ user: head, params: { id: 'f1' }, body: { amount: 50000 } }), res)
-  expect(res._status).toBe(400)
-  expect(res._json.message).toMatch(/70,000/)
-  expect(f.save).not.toHaveBeenCalled()
+test('the amount, date and source of a recorded fund cannot be edited; void and re-record instead (audit F-08)', async () => {
+  for (const body of [{ amount: 50000 }, { amount: 80000 }, { dateReceived: '2026-02-01' }, { source: 'Other' }, { sourceType: 'grant' }]) {
+    const f = { ...fund(100000), dateReceived: new Date('2026-01-16'), sourceType: 'barangay_allocation' }
+    Fund.findById = jest.fn().mockResolvedValue(f)
+    const res = makeRes()
+    await editFund(httpMocks.createRequest({ user: head, params: { id: 'f1' }, body }), res)
+    expect(res._status).toBe(409)
+    expect(res._json.message).toMatch(/void this fund/)
+    expect(f.save).not.toHaveBeenCalled()
+    expect(f.amount).toBe(100000)
+  }
 })
 
-test('lowering within the balance is fine', async () => {
-  const f = fund(100000)
+test('describing details can still be edited, and the unchanged amount may be sent back', async () => {
+  const f = { ...fund(100000), purpose: '', statusHistory: [] }
   Fund.findById = jest.fn().mockResolvedValue(f)
   const res = makeRes()
-  await editFund(httpMocks.createRequest({ user: head, params: { id: 'f1' }, body: { amount: 80000 } }), res)
+  await editFund(httpMocks.createRequest({ user: head, params: { id: 'f1' }, body: { amount: 100000, purpose: 'First release' } }), res)
   expect(res._status).toBeUndefined()
-  expect(f.amount).toBe(80000)
+  expect(f.purpose).toBe('First release')
+  expect(f.statusHistory.map((h) => h.action)).toEqual(['edited'])
 })

@@ -169,6 +169,7 @@ export default function AnnualBudgetReport() {
         title={`Annual Budget · FY ${doc.fiscalYear}`}
         description="The SK Annual Budget in its official form, from the year’s Annual Budget and PPAs. Prints portrait with the official logos."
         backTo={`${base}/reports`} saved={!!savedId} status={status} dirty={dirty} saving={saving}
+        reportId={savedId} onReopened={() => setStatus('draft')}
         periodLabel="Fiscal year" periodValue={savedId ? doc.fiscalYear : year}
         periodOptions={[...new Set([...YEARS, doc.fiscalYear])].map((y) => ({ value: y, label: `FY ${y}` }))}
         onPeriodChange={setYear} onRefresh={() => load(year)}

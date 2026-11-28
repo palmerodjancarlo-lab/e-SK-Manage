@@ -6,13 +6,16 @@ import { Fragment, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { Link, useLocation } from 'react-router-dom';
-import { ChevronLeft, FolderKanban, ClipboardList, Layers, AlertTriangle, Printer, PieChart, Eye, EyeOff } from 'lucide-react';
+import { ChevronLeft, FolderKanban, ClipboardList, Layers, AlertTriangle, Printer, PieChart, Eye, EyeOff, Receipt, HandCoins, Wallet } from 'lucide-react';
 import api from '../../lib/api';
 import { Card, CardContent, Spinner, EmptyState, PageHeader } from '../../components/ui';
 import AnnualBudgetPanel from '../../components/finance/AnnualBudgetPanel';
+import AdjustmentsPanel from '../../components/finance/AdjustmentsPanel';
+import StatementsPanel from '../../components/finance/StatementsPanel';
+import { QuestionsPanel } from '../../components/finance/BudgetQuestions';
 import { cn, pesoFixed as peso } from '../../lib/utils';
 import { STATUS_DOT, statusLabel } from '../../lib/programs';
-import { CLASS_ORDER, CLASS_SHORT } from '../../lib/budget';
+import { CLASS_PLAIN, CLASS_ORDER, CLASS_SHORT, useAnnualBudget } from '../../lib/budget';
 import { useAuth } from '../../context/auth-store';
 import { isHead, ROLES } from '../../lib/roles';
 
@@ -46,7 +49,7 @@ function Overview({ year, onOpen }) {
   const q = useQuery({ queryKey: ['budget', 'overview', year], queryFn: async () => (await api.get('/budget/overview', { params: { year } })).data.programs });
   const programs = q.data || [];
   if (q.isLoading) return <div className="flex justify-center py-16" role="status"><Spinner className="h-7 w-7 text-primary" /><span className="sr-only">Loading…</span></div>;
-  if (programs.length === 0) return <EmptyState icon={FolderKanban} title={`No PPAs for FY ${year}`} description="Programs with this fiscal year appear here with their appropriation and spending." />;
+  if (programs.length === 0) return <EmptyState icon={FolderKanban} title={`No PPAs for FY ${year}`} description="Programs for this year appear here with their budget and what was spent." />;
 
   const groups = programs.reduce((acc, p) => { (acc[p.area || 'Other programs'] ||= []).push(p); return acc; }, {});
   const sum = programs.filter((p) => p.status !== 'cancelled').reduce((s, p) => {
@@ -59,8 +62,8 @@ function Overview({ year, onOpen }) {
       <table className="w-full min-w-[860px] text-sm">
         <thead>
           <tr className="bg-surface2 text-left text-xs font-bold uppercase tracking-wide text-muted">
-            <th scope="col" className="px-3 py-2">PPA</th>
-            {CLASS_ORDER.map((k) => <th key={k} scope="col" className="px-3 py-2 text-right">{CLASS_SHORT[k]}<span className="block font-normal normal-case">spent / appropriated</span></th>)}
+            <th scope="col" className="px-3 py-2">Program</th>
+            {CLASS_ORDER.map((k) => <th key={k} scope="col" className="px-3 py-2 text-right">{CLASS_PLAIN[k]}<span className="block font-normal normal-case">spent / budget</span></th>)}
             <th scope="col" className="px-3 py-2 text-right">Total</th>
             <th scope="col" className="w-40 px-3 py-2">Used</th>
           </tr>
@@ -144,13 +147,13 @@ function Detail({ id, onBack }) {
             ))}
           </div>
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {[['Appropriation', program.totalBudget], ['Allocated to projects', program.allocated], ['Spent', program.spent], ['Remaining', program.remaining]].map(([l, v]) => (
+            {[['Budget', program.totalBudget], ['Given to its projects', program.allocated], ['Spent', program.spent], ['Left', program.remaining]].map(([l, v]) => (
               <div key={l} className="rounded-xl bg-surface2/60 p-3"><p className="text-xs uppercase tracking-wide text-muted">{l}</p><p className="text-lg font-extrabold tabular-nums text-fg">{peso(v)}</p></div>
             ))}
           </div>
           {program.unallocated > 0 && <p className="mt-2 text-xs text-muted">{peso(program.unallocated)} is not yet allocated to a project.</p>}
           {Object.keys(program.overBy || {}).length > 0 && (
-            <p className="mt-2 flex items-start gap-1.5 text-xs font-semibold text-danger"><AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />Spending is over the appropriation in {Object.keys(program.overBy).map((k) => CLASS_SHORT[k]).join(', ')} — from expenses approved before the budget checks.</p>
+            <p className="mt-2 flex items-start gap-1.5 text-xs font-semibold text-danger"><AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />Spending is over the appropriation in {Object.keys(program.overBy).map((k) => CLASS_SHORT[k]).join(', ')}, from expenses approved before the budget checks.</p>
           )}
         </CardContent>
       </Card>
@@ -195,30 +198,44 @@ function Detail({ id, onBack }) {
 
 // The Chairperson decides whether kabataan see each program's budget and what is left
 // (manuscript objective 3c). Everyone else sees which way it is set.
+// What KK members see on their Budget and Programs pages — one card, one switch each.
+// Only the Chairperson changes them; every change is in the Audit Logs.
+const MEMBER_VIEW = [
+  { key: 'showProgramBudgets', label: 'Each program’s budget and what is left', icon: Eye },
+  { key: 'showReceipts', label: 'Approved expenses with their receipts', icon: Receipt },
+  { key: 'showFundsReceived', label: 'Money the SK received (source, amount, reason)', icon: HandCoins },
+];
 function KabataanBudgetSwitch({ canChange }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['kabataan-view'], queryFn: async () => (await api.get('/budget/kabataan-view')).data });
   const m = useMutation({
-    mutationFn: (show) => api.put('/budget/kabataan-view', { showProgramBudgets: show }),
+    mutationFn: (body) => api.put('/budget/kabataan-view', body),
     onSuccess: (r) => { toast.success(r.data.message); qc.invalidateQueries({ queryKey: ['kabataan-view'] }); },
     onError: (e) => toast.error(e.response?.data?.message || 'Could not change it.'),
   });
   if (q.isLoading || !q.data) return null;
-  const on = q.data.showProgramBudgets;
-  const Icon = on ? Eye : EyeOff;
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-3 sm:flex-row sm:items-center sm:justify-between">
-      <p className="flex items-start gap-2 text-sm text-fg">
-        <Icon aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-        <span>{on ? 'Kabataan see each public program’s budget, what was used and what is left.' : 'Kabataan see only what each program used, not its budget.'}</span>
+    <div className="rounded-xl border border-border bg-surface p-4">
+      <p className="text-sm font-bold text-fg">What KK members see</p>
+      <p className="text-xs text-muted">{canChange ? 'Choose what appears on the members’ Budget and Programs pages.' : 'Set by the SK Chairperson.'}</p>
+      {/* the SK's budget for the year is not a choice: members always see the approved Annual Budget */}
+      <p className="mt-3 flex items-start gap-3 border-b border-border pb-3 text-sm text-fg">
+        <Wallet aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-muted" />
+        <span>The SK’s budget for the year, with what was spent and what is left: <span className="font-semibold">always shown</span>
+          <span className="block text-xs text-subtle">It comes straight from the approved Annual Budget. No one can change or hide it.</span></span>
       </p>
-      {canChange && (
-        <label className="inline-flex shrink-0 cursor-pointer items-center gap-2 text-sm font-semibold text-fg">
-          <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--primary))]" checked={on} disabled={m.isPending}
-            onChange={(e) => m.mutate(e.target.checked)} />
-          Show program budgets to kabataan
-        </label>
-      )}
+      <ul className="mt-3 space-y-2">
+        {MEMBER_VIEW.map((o) => (
+          <li key={o.key}>
+            <label className={cn('flex items-center gap-3 text-sm text-fg', canChange && 'cursor-pointer')}>
+              <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--primary))]" checked={!!q.data[o.key]} disabled={!canChange || m.isPending}
+                onChange={(e) => m.mutate({ [o.key]: e.target.checked })} />
+              <o.icon aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
+              {o.label}
+            </label>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -245,18 +262,28 @@ export default function BudgetBreakdown() {
             </Link>
           </>
         ) : null}
-        description="The year’s plan: the funds available, each PPA’s appropriation by class (PS, MOOE, CO), and what has been spent from it. Money received and spent day to day is in Funds & Expenses." />
+        description="This year’s plan: the SK Fund, each program’s budget, and how much has been spent." />
       {openId ? <Detail id={openId} onBack={() => setOpenId(null)} /> : (
         <>
           <AnnualBudgetPanel canEdit={canEdit} canApprove={isHead(user?.role)} year={year} onYearChange={setYear} />
+          <YearAdjustments year={year} role={user?.role} userId={user?._id} />
+          <StatementsPanel year={year} role={user?.role} userId={user?._id} />
+          <QuestionsPanel role={user?.role} />
           <div>
-            <h2 className="font-bold text-fg">FY {year} utilization by PPA</h2>
-            <p className="text-sm text-muted">Spent is approved expenses only. Each expense is charged to its PPA’s PS, MOOE or CO.{canEdit && ' Print it with Utilization report above.'}</p>
+            <h2 className="font-bold text-fg">{year} programs: budget used</h2>
+            <p className="text-sm text-muted">Only approved expenses count as spent.{canEdit && ' To print this, use Utilization report at the top.'}</p>
           </div>
-          <KabataanBudgetSwitch canChange={isHead(user?.role)} />
           <Overview year={year} onOpen={setOpenId} />
+          <KabataanBudgetSwitch canChange={isHead(user?.role)} />
         </>
       )}
     </div>
   );
+}
+
+// Realignments and supplemental budgets of the year (audit F-13): only for an approved Annual Budget
+function YearAdjustments({ year, role, userId }) {
+  const q = useAnnualBudget(year);
+  if (q.isLoading) return null;
+  return <AdjustmentsPanel year={year} approved={q.data?.annualBudget?.status === 'approved'} role={role} userId={userId} />;
 }

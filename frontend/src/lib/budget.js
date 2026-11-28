@@ -23,6 +23,10 @@ export const useCommittees = () => useQuery({
 
 // Short class names for chips and table headers
 export const CLASS_SHORT = { ps: 'PS', mooe: 'MOOE', co: 'CO' };
+// What each class means, for screens: officials without accounting training read these
+// Capital Outlay (equipment) is only for items worth ₱50,000 or more; the server checks the same
+export const CO_MIN = 50000;
+export const CLASS_PLAIN = { ps: 'Staff pay (PS)', mooe: 'Supplies & activities (MOOE)', co: 'Equipment (CO)' };
 export const CLASS_ORDER = ['ps', 'mooe', 'co'];
 export const CLASS_FIELD = { ps: 'personnelServices', mooe: 'mooe', co: 'capitalOutlay' };
 

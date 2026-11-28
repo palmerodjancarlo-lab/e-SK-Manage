@@ -53,10 +53,8 @@ export async function scanDocument(file, onStage = () => {}) {
   return data;
 }
 
-/** Upload a document as proof only (no reading). */
+/** Attach a receipt or proof to a saved record. It is read too, so a photo that is not a
+ *  receipt (no amount, date or receipt number) is refused the same way as in the scanner. */
 export async function uploadProof(file) {
-  const fd = new FormData();
-  fd.append('file', isPdfFile(file) ? file : await shrinkImage(file));
-  const { data } = await api.post('/upload/receipt', fd, { timeout: 60000 });
-  return data.url;
+  return (await scanDocument(file)).url;
 }
