@@ -32,6 +32,8 @@ export default function Donations() {
   const qc = useQueryClient();
   const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState(null);
+  const [openMode, setOpenMode] = useState(null); // a row's Accept / Acknowledge opens the donation on that step
+  const openOn = (id, mode = null) => { setOpen(id); setOpenMode(mode); };
   const q = useQuery({ queryKey: ['donations'], queryFn: async () => (await api.get('/donations')).data.donations || [] });
   const list = useMemo(() => q.data || [], [q.data]);
   const refresh = () => { qc.invalidateQueries({ queryKey: ['donations'] }); qc.invalidateQueries({ queryKey: ['fin-funds'] }); qc.invalidateQueries({ queryKey: ['fin-summary'] }); };
@@ -68,13 +70,14 @@ export default function Donations() {
               <TH>What</TH>
               <SortableTH sortKey="value" sort={table.sort} onSort={table.toggleSort} className="text-right">Value</SortableTH>
               <SortableTH sortKey="status" sort={table.sort} onSort={table.toggleSort}>Status</SortableTH>
+              {(head || canRecord) && <TH className="text-right"><span className="sr-only">Actions</span></TH>}
             </TR></THead>
             <TBody>
               {table.pageRows.map((d) => (
                 <TR key={d._id}>
                   <TD label="Date" className="whitespace-nowrap">{fmt(d.dateReceived)}</TD>
                   <TD label="Donor">
-                    <button type="button" className="text-right font-semibold text-fg hover:text-primary hover:underline sm:text-left" onClick={() => setOpen(d._id)}>{d.donor.name}</button>
+                    <button type="button" className="text-right font-semibold text-fg hover:text-primary hover:underline sm:text-left" onClick={() => openOn(d._id)}>{d.donor.name}</button>
                     {d.program?.title && <span className="block text-xs text-muted">For {d.program.title}</span>}
                   </TD>
                   <TD label="What"><span className="inline-flex items-center gap-1.5">{d.kind === 'in_kind' && <Package aria-hidden="true" className="h-3.5 w-3.5 text-muted" />}{whatOf(d)}</span></TD>
@@ -85,6 +88,15 @@ export default function Donations() {
                       {d.status === 'accepted' && !d.acknowledgement?.date && <Badge variant="warning">Not yet acknowledged</Badge>}
                     </div>
                   </TD>
+                  {(head || canRecord) && (
+                    <TD className="text-right">
+                      {head && d.status === 'offered' ? (
+                        <Button size="sm" onClick={() => openOn(d._id, 'accept')}><Check className="h-4 w-4" /> Accept</Button>
+                      ) : canRecord && d.status === 'accepted' && !d.acknowledgement?.date ? (
+                        <Button size="sm" variant="outline" onClick={() => openOn(d._id, 'ack')}><FileCheck2 className="h-4 w-4" /> Acknowledge</Button>
+                      ) : null}
+                    </TD>
+                  )}
                 </TR>
               ))}
             </TBody>
@@ -92,7 +104,7 @@ export default function Donations() {
           </>
         )}
       {adding && <DonationForm onClose={() => setAdding(false)} onDone={() => { setAdding(false); refresh(); }} />}
-      {current && <DonationDetail d={current} head={head} canRecord={canRecord} onClose={() => setOpen(null)} onChanged={refresh} />}
+      {current && <DonationDetail key={`${current._id}-${openMode || ''}`} d={current} head={head} canRecord={canRecord} initialMode={openMode} onClose={() => openOn(null)} onChanged={refresh} />}
     </>
   );
 }
@@ -159,7 +171,8 @@ function DonationForm({ onClose, onDone }) {
             </div>
           )}
         <div className="grid gap-4 sm:grid-cols-2">
-          <Select label="For a program (optional)" value={f.program} onChange={set('program')}>
+          <Select label="For a program (optional)" value={f.program} onChange={set('program')}
+            hint={f.kind === 'cash' ? 'Money donated goes to the SK’s savings. It isn’t spent right away: it can fund this program later, through a supplemental budget.' : undefined}>
             <option value="">General use</option>
             {(progQ.data || []).map((p) => <option key={p._id} value={p._id}>{p.title}</option>)}
           </Select>
@@ -175,8 +188,8 @@ function DonationForm({ onClose, onDone }) {
   );
 }
 
-function DonationDetail({ d, head, canRecord, onClose, onChanged }) {
-  const [mode, setMode] = useState(null); // 'accept' | 'decline' | 'ack' | 'use'
+function DonationDetail({ d, head, canRecord, initialMode = null, onClose, onChanged }) {
+  const [mode, setMode] = useState(initialMode); // 'accept' | 'decline' | 'ack' | 'use'
   const [text, setText] = useState('');
   const [date, setDate] = useState(localDateInput());
   const [use, setUse] = useState({ custodian: d.custodian || '', usedFor: d.usedFor || '' });

@@ -10,6 +10,7 @@ import {
 import api from '../../lib/api';
 import { useAuth } from '../../context/auth-store';
 import AppShell from './AppShell';
+import NotificationBell from './NotificationBell';
 import { SYSADMIN_PAGES, isSysadmin } from '../../lib/roles';
 import { useMoneyTodo } from '../../lib/moneyTodo';
 
@@ -41,7 +42,7 @@ const buildNav = ({ pendingVerification = 0, pendingExpenses = 0 } = {}) => [
     { to: '/admin/budget', label: 'Annual Budget', icon: PieChart },
     { to: '/admin/finance', label: 'Funds & Expenses', icon: Wallet, badge: pendingExpenses || undefined },
     { to: '/admin/donations', label: 'Donations', icon: HandHeart },
-    { to: '/admin/registers', label: 'Finance registers', icon: BookOpen },
+    { to: '/admin/registers', label: 'Fund utilization', icon: BookOpen },
     { to: '/admin/reports', label: 'Plans & Reports', icon: FileText },
   ] },
   { id: 'people', label: 'Kabataan & Officials', items: [
@@ -85,6 +86,7 @@ export default function AdminLayout() {
       roleLabel={ROLE_LABEL[user?.role] || 'Administrator'}
       onLogout={doLogout}
       accountTo="/admin/settings"
+      topbar={<NotificationBell />}
     >
       <Outlet />
     </AppShell>

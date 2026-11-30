@@ -5,8 +5,8 @@ const { protect } = require('../middleware/authMiddleware')
 const { can } = require('../middleware/authorize') // who may do what: config/permissions.js
 const {
   getPrograms, getProgram, createProgram, updateProgram, deleteProgram,
-  getProjects, createProject, updateProject, deleteProject,
-  getActivities, createActivity, updateActivity, deleteActivity,
+  getProjects, createProject, reviewProject, updateProject, deleteProject,
+  getActivities, createActivity, reviewActivity, updateActivity, deleteActivity,
   recordAttendance, getAttendance,
   addPhoto, deletePhoto, getPublicPrograms,
   addProgressUpdate, reviewStageRequest, getStageSuggestions, deleteProgressUpdate, addDocument, deleteDocument,
@@ -49,15 +49,19 @@ router.delete('/:id/documents/:docId',     protect, can('ppa.contribute'), delet
 
 // ── Projects under a program
 router.get('/:programId/projects',   protect, can('ppa.view'), getProjects)
-router.post('/:programId/projects',  protect, can('ppa.manage'), createProject)
-router.put('/projects/:id',          protect, can('ppa.manage'), updateProject)
-router.delete('/projects/:id',       protect, can('ppa.manage'), deleteProject)
+// The Chairperson or the Secretary adds and edits them (checked in the controller); what the
+// Secretary adds waits for the Chairperson's approval (utils/review.js)
+router.post('/:programId/projects',  protect, can('ppa.contribute'), createProject)
+router.put('/projects/:id/review',   protect, can('ppa.manage'), reviewProject)
+router.put('/projects/:id',          protect, can('ppa.contribute'), updateProject)
+router.delete('/projects/:id',       protect, can('ppa.contribute'), deleteProject)
 
 // ── Activities under a project
 router.get('/projects/:projectId/activities',  protect, can('ppa.view'), getActivities)
-router.post('/projects/:projectId/activities', protect, can('ppa.manage'), createActivity)
-router.put('/activities/:id',                  protect, can('ppa.manage'), updateActivity)
-router.delete('/activities/:id',               protect, can('ppa.manage'), deleteActivity)
+router.post('/projects/:projectId/activities', protect, can('ppa.contribute'), createActivity)
+router.put('/activities/:id/review',           protect, can('ppa.manage'), reviewActivity)
+router.put('/activities/:id',                  protect, can('ppa.contribute'), updateActivity)
+router.delete('/activities/:id',               protect, can('ppa.contribute'), deleteActivity)
 
 // ── Attendance (SK officials record attendance, not kabataan)
 router.get('/activities/:id/attendance',  protect, can('ppa.attendance'), getAttendance)

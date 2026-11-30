@@ -26,6 +26,7 @@ const MeetingSchema = new mongoose.Schema({
     required: [true, 'Date is required'],
   },
   time:        String,
+  endTime:     { type: String, default: '' }, // optional, e.g. "11:00 AM" (groupmate review, 2026-11-29)
   venue:       String,
   municipality: String,
   agenda:      String,

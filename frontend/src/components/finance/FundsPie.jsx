@@ -22,7 +22,7 @@ export default function FundsPie({ programs = [], notCharged = 0, budget = 0, on
   ];
   const spent = spentSlices.reduce((s, x) => s + x.value, 0);
   const remaining = budget > 0 ? Math.max(0, budget - spent) : 0;
-  const slices = [...spentSlices, ...(remaining > 0 ? [{ key: 'left', name: 'Not yet committed', value: remaining, color: LEFT, left: true }] : [])];
+  const slices = [...spentSlices, ...(remaining > 0 ? [{ key: 'left', name: 'Not yet spent', value: remaining, color: LEFT, left: true }] : [])];
   const whole = budget > 0 ? Math.max(budget, spent) : spent;
   const pct = (v) => (whole ? Math.round((v / whole) * 100) : 0);
 
@@ -43,15 +43,15 @@ export default function FundsPie({ programs = [], notCharged = 0, budget = 0, on
         </ResponsiveContainer>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
           {budget > 0 ? (
-            <><span className="font-display text-2xl font-bold tabular-nums text-fg">{pct(spent)}%</span><span className="text-xs text-subtle">of the budget committed</span></>
+            <><span className="font-display text-2xl font-bold tabular-nums text-fg">{pct(spent)}%</span><span className="text-xs text-subtle">of the budget spent</span></>
           ) : (
-            <><span className="text-xs text-subtle">Committed</span><span className="font-display text-lg font-bold tabular-nums text-fg">{peso(spent)}</span></>
+            <><span className="text-xs text-subtle">Spent</span><span className="font-display text-lg font-bold tabular-nums text-fg">{peso(spent)}</span></>
           )}
         </div>
       </div>
 
       <div className="min-w-0">
-        <p className="mb-2 text-xs font-bold uppercase tracking-wide text-subtle">{budget > 0 ? 'Committed, by program' : 'Committed spending, by program'}</p>
+        <p className="mb-2 text-xs font-bold uppercase tracking-wide text-subtle">{budget > 0 ? 'Spent, by program' : 'Spending, by program'}</p>
         <ol className="space-y-1">
           {slices.map((s) => {
             const row = (
@@ -72,7 +72,7 @@ export default function FundsPie({ programs = [], notCharged = 0, budget = 0, on
             );
           })}
         </ol>
-        <p className="mt-2 px-2 text-xs text-subtle">Percentages are shares of {budget > 0 ? `the ${peso(whole)} budget` : `the ${peso(whole)} committed`}.</p>
+        <p className="mt-2 px-2 text-xs text-subtle">Percentages are shares of {budget > 0 ? `the ${peso(whole)} budget` : `the ${peso(whole)} spent`}.</p>
       </div>
     </div>
   );

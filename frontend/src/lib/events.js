@@ -15,8 +15,10 @@ export const eventTypeClass = (type) => EVENT_TYPE_STYLE[type] || 'bg-surface2 t
 export const EVENT_GRACE_MS = 3 * 3600e3;
 export const isPastEvent = (m, now) => new Date(m.date).getTime() < now - EVENT_GRACE_MS;
 
+// "8:00 AM – 11:00 AM" when the event has an end time
+export const timeRange = (m) => (m?.time ? (m.endTime ? `${m.time} – ${m.endTime}` : m.time) : '');
 export const eventTime = (m) =>
-  m.time || new Date(m.date).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
+  timeRange(m) || new Date(m.date).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
 
 // "9:00 AM", "9am", "14:30", "2 pm" → { h, m } (24-hour), or null if it can't be read
 export const parseTimeText = (text) => {

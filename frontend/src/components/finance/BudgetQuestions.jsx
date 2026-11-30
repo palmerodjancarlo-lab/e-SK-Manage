@@ -25,10 +25,9 @@ function Thread({ q }) {
   );
 }
 
-export function MemberQuestions({ year }) {
+export function MemberQuestions() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['questions', 'mine'], queryFn: async () => (await api.get('/suggestions/questions')).data.questions || [] });
-  const pubs = useQuery({ queryKey: ['publications', 'members', year], queryFn: async () => (await api.get('/publications', { params: { year } })).data.publications || [] });
   const [f, setF] = useState({ title: '', details: '', publication: '' });
   const [reply, setReply] = useState({});
   const refresh = () => qc.invalidateQueries({ queryKey: ['questions'] });
@@ -49,12 +48,6 @@ export function MemberQuestions({ year }) {
       <div className="mt-3 space-y-3 rounded-2xl border border-border bg-surface p-4">
         <Input label="Your question, in a few words" value={f.title} maxLength={120} onChange={(e) => setF((x) => ({ ...x, title: e.target.value }))} placeholder="e.g. What were the ₱3,000 supplies in March?" />
         <Textarea label="Details" rows={3} value={f.details} onChange={(e) => setF((x) => ({ ...x, details: e.target.value }))} />
-        {(pubs.data || []).length > 0 && (
-          <Select label="About a statement (optional)" value={f.publication} onChange={(e) => setF((x) => ({ ...x, publication: e.target.value }))}>
-            <option value="">Not about a specific statement</option>
-            {pubs.data.map((p) => <option key={p._id} value={p._id}>Quarter ending {p.statement.quarterEnding}</option>)}
-          </Select>
-        )}
         <Button loading={ask.isPending} disabled={f.title.trim().length < 4 || f.details.trim().length < 10} onClick={() => ask.mutate()}>Send question</Button>
       </div>
       {(q.data || []).length > 0 && (

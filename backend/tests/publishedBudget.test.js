@@ -41,6 +41,8 @@ beforeEach(() => {
   Expense.countDocuments = jest.fn().mockResolvedValue(0)
   ab = { fiscalYear: year, status: 'approved', approvedAt: new Date(), beginningBalance: 0, tenPercentShare: 80000, otherReceipts: 0, supplements: [] }
   AnnualBudget.findOne = jest.fn(() => ({ lean: async () => ab }))
+  // what members see as used is the year's spending, as on the Annual Budget page
+  jest.spyOn(require('../utils/budgetLedger'), 'annualSummary').mockResolvedValue({ spent: { total: 30000 } })
 })
 
 describe('the budget figure members see', () => {

@@ -34,4 +34,7 @@ suggestionSchema.statics.KINDS = KINDS
 suggestionSchema.statics.STATUSES = STATUSES
 suggestionSchema.statics.QUESTION_STATUSES = QUESTION_STATUSES
 
+// who created / who last changed (the panel's audit fields on every table)
+suggestionSchema.plugin(require('../utils/auditFields').auditFields)
+
 module.exports = mongoose.model('Suggestion', suggestionSchema)

@@ -71,6 +71,9 @@ beforeEach(() => {
   AnnualBudget.findOne = jest.fn(() => q(annual))
   Program.find = jest.fn(() => q(programRows))
   Expense.aggregate = jest.fn(async () => spendRows)
+  // no open projects or activities unless a test says so (a program is Completed only when they are)
+  Project.find = jest.fn(() => q([]))
+  Activity.find = jest.fn(() => q([]))
   // the 25%/15% caps are taken from the funds available unless a test sets the base (audit F-36)
   Setting.findOne = jest.fn(() => ({ select: () => ({ lean: async () => null }) }))
   AuditLog.create = jest.fn().mockResolvedValue({})
@@ -364,26 +367,16 @@ describe('kabataan see each program’s budget (objective 3c), unless the Chairp
     expect(g.projects[0].activities[0].budget).toBe(5000)
   })
 
-  test('hidden when the Chairperson turns it off: only what was used', async () => {
+  test('always shown, even if an old setting said to hide them (full transparency)', async () => {
     const out = await load({ showProgramBudgets: false })
-    expect(out.showBudgets).toBe(false)
-    const g = out.programs[0]
-    expect(g.budget).toBeUndefined()
-    expect(g.projects[0].budget).toBeUndefined()
-    expect(g.spent).toBe(1200)
+    expect(out.showBudgets).toBe(true)
+    expect(out.programs[0].budget).toBe(50000)
+    expect(out.programs[0].projects[0].budget).toBe(30000)
   })
 
-  test('the switch must be a yes or no, and every change is logged', async () => {
-    Setting.findOneAndUpdate = jest.fn().mockResolvedValue({})
-    AuditLog.create = jest.fn().mockResolvedValue({})
-    const bad = makeRes()
-    await budgetCtrl.setKabataanView(makeReq({ showProgramBudgets: 'no' }), bad)
-    expect(bad._status).toBe(400)
-    const res = makeRes()
-    await budgetCtrl.setKabataanView(makeReq({ showProgramBudgets: false }), res)
-    expect(Setting.findOneAndUpdate.mock.calls[0][1].$set.showProgramBudgets).toBe(false)
-    expect(AuditLog.create).toHaveBeenCalledWith(expect.objectContaining({ action: 'KABATAAN_PROGRAM_BUDGETS' }))
-    expect(res._json.showProgramBudgets).toBe(false)
+  test('there is no switch to hide them any more', () => {
+    expect(budgetCtrl.setKabataanView).toBeUndefined()
+    expect(budgetCtrl.getKabataanView).toBeUndefined()
   })
 })
 
@@ -504,5 +497,23 @@ describe('receipts (the ISO evaluators: spent money must have its receipt)', () 
     const res = makeRes()
     await attachExpenseReceipt(makeReq({ receiptPhoto: 'javascript:alert(1)' }, { id: 'e9' }), res)
     expect(res._status).toBe(400)
+  })
+})
+
+// A program is Completed only when its projects are, and a project only when its activities are
+// (cancelled ones don't count), so the recorded progress is true (2026-11-29)
+describe('finished only when the parts are finished', () => {
+  test('a program with a project still Ongoing cannot be marked Completed', async () => {
+    const p = { _id: 'p1', title: 'Liga', status: 'ongoing', documents: [{ name: 'Res', status: 'verified' }] }
+    Project.find = jest.fn(() => q([{ title: 'Finals', status: 'ongoing' }]))
+    const err = await programs.__test_stageError(p, 'implemented')
+    expect(err).toMatch(/Its project is not Completed yet \(“Finals”\)\. Complete or cancel it before marking the program Completed/)
+    expect(Project.find.mock.calls[0][0]).toMatchObject({ program: 'p1', status: { $in: ['planned', 'ongoing'] } })
+  })
+
+  test('once every project is Completed or cancelled, it can be', async () => {
+    const p = { _id: 'p1', title: 'Liga', status: 'ongoing', documents: [{ name: 'Res', status: 'verified' }] }
+    Project.find = jest.fn(() => q([]))
+    expect(await programs.__test_stageError(p, 'implemented')).toBeNull()
   })
 })

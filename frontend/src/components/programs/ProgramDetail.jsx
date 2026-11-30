@@ -187,7 +187,7 @@ export function UpdateForm({ program, canStage, onDone }) {
     <form className="space-y-3 rounded-xl border border-border p-3" onSubmit={(e) => { e.preventDefault(); if (ready && !m.isPending) m.mutate(); }}>
       <Textarea label={correcting ? 'Why the stage is being corrected (required)' : cancelling ? 'Reason for cancelling (required)' : 'Post a progress update'} rows={2} value={note} onChange={(e) => setNote(e.target.value)}
         hint={correcting ? 'Kept in the stage history as a correction, and in the Audit Logs. At least 10 characters.' : cancelling ? 'Kept on the program and shown with its stage. At least 10 characters.' : undefined}
-        placeholder={cancelling ? 'e.g. The venue is unavailable and the budget was realigned to the Sports Fest per SK Resolution No. 9.' : current === 'proposed' ? 'e.g. SK Resolution No. 7 approved; venue booked.' : 'e.g. Elimination games finished; 96 players took part.'} />
+        placeholder={cancelling ? 'e.g. The venue is unavailable this year. Its budget becomes savings at the end of the year.' : current === 'proposed' ? 'e.g. SK Resolution No. 7 approved; venue booked.' : 'e.g. Elimination games finished; 96 players took part.'} />
       {canStage && (
         <label className="flex cursor-pointer items-start gap-2.5 text-sm">
           <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[rgb(var(--primary))]" checked={fixing} onChange={(e) => { setFixing(e.target.checked); if (!e.target.checked && isBackStage(current, status)) setStatus(''); }} />

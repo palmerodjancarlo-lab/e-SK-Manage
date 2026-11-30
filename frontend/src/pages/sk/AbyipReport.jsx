@@ -5,7 +5,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import api from '../../lib/api';
 import { Button, Spinner } from '../../components/ui';
 import ReportToolbar from '../../components/reports/ReportToolbar';
-import { persistReport, printHtml, downloadExcel, letterhead, abyipSignatoryBlock, abyipSignatories } from '../../lib/reports';
+import { persistReport, printHtml, downloadExcel, letterhead, abyipSignatoryBlock, abyipSignatories, addMissingRows } from '../../lib/reports';
 
 const CUR = new Date().getFullYear();
 const YEARS = [CUR + 1, CUR, CUR - 1, CUR - 2];
@@ -15,6 +15,8 @@ const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 
 const cellCls = 'w-full resize-none bg-transparent px-1 py-1 text-xs text-fg outline-none focus:bg-primary/5 rounded';
 const numCls = cellCls + ' text-right tabular-nums';
+// a text cell grows with what is typed, so a long entry shows in full (no scroll arrows inside the cell)
+const taCls = cellCls + ' min-h-[2.75rem] overflow-hidden [field-sizing:content]';
 
 function NumField({ label, value, onChange, placeholder }) {
   return (
@@ -61,16 +63,27 @@ export default function AbyipReport() {
       if (reportId) {
         const r = await api.get(`/finance/reports/${reportId}`);
         const saved = r.data.report?.data;
-        setStatus(r.data.report?.status || 'draft');
+        const st = r.data.report?.status || 'draft';
+        setStatus(st);
         setDirty(false);
         if (saved) {
+          const fy = saved.fiscalYear || r.data.report.fiscalYear || y;
+          let areas = (saved.areas && saved.areas.length) ? saved.areas : [{ area: 'General Administrative Program', rows: [] }];
+          let added = 0;
+          // a draft takes in the programs added since it was saved (a finalized ABYIP stays as certified)
+          if (st === 'draft') {
+            const fresh = await api.get('/finance/reports/abyip/prefill', { params: { year: fy } }).then((x) => x.data.areas || []).catch(() => []);
+            ({ groups: areas, added } = addMissingRows(areas, fresh, { group: 'area', skip: saved.removed }));
+          }
           setDoc({
             fromAnnualBudget: !!saved.fromAnnualBudget,
-            fiscalYear: saved.fiscalYear || r.data.report.fiscalYear || y,
+            fiscalYear: fy,
             fundingHeader: saved.fundingHeader || { beginningBalance: '', tenPercentGF: 0, fundRaising: 0 },
-            areas: (saved.areas && saved.areas.length) ? saved.areas : [{ area: 'General Administrative Program', rows: [] }],
+            areas,
             signatories: abyipSignatories(saved.signatories),
+            removed: saved.removed || [],
           });
+          if (added) { setDirty(true); toast.success(`${added} ${added === 1 ? 'program was' : 'programs were'} added since this draft was saved. Save the draft to keep ${added === 1 ? 'it' : 'them'}.`); }
           return;
         }
       }
@@ -98,9 +111,11 @@ export default function AbyipReport() {
   const setArea = (ai, k, v) => edit((d) => { const areas = [...d.areas]; areas[ai] = { ...areas[ai], [k]: v }; return { ...d, areas }; });
   const setCell = (ai, ri, k, v) => edit((d) => { const areas = [...d.areas]; const rows = [...areas[ai].rows]; rows[ri] = { ...rows[ri], [k]: v }; areas[ai] = { ...areas[ai], rows }; return { ...d, areas }; });
   const addRow = (ai) => edit((d) => { const areas = [...d.areas]; areas[ai] = { ...areas[ai], rows: [...areas[ai].rows, blank()] }; return { ...d, areas }; });
-  const delRow = (ai, ri) => edit((d) => { const areas = [...d.areas]; areas[ai] = { ...areas[ai], rows: areas[ai].rows.filter((_, i) => i !== ri) }; return { ...d, areas }; });
+  // a program row removed on purpose is not added back the next time the draft opens
+  const forget = (d, rows) => [...(d.removed || []), ...rows.map((r) => r.program).filter(Boolean).map(String)];
+  const delRow = (ai, ri) => edit((d) => { const areas = [...d.areas]; const row = areas[ai].rows[ri]; areas[ai] = { ...areas[ai], rows: areas[ai].rows.filter((_, i) => i !== ri) }; return { ...d, areas, removed: forget(d, [row]) }; });
   const addArea = () => edit((d) => ({ ...d, areas: [...d.areas, { area: 'New Program Area', rows: [blank()] }] }));
-  const delArea = (ai) => edit((d) => ({ ...d, areas: d.areas.filter((_, i) => i !== ai) }));
+  const delArea = (ai) => edit((d) => ({ ...d, areas: d.areas.filter((_, i) => i !== ai), removed: forget(d, d.areas[ai].rows) }));
 
   const colTotals = doc.areas.reduce((acc, a) => {
     a.rows.forEach((r) => { acc.mooe += n(r.mooe); acc.ps += n(r.ps); acc.co += n(r.co); });
@@ -134,7 +149,7 @@ export default function AbyipReport() {
       const areaRow = `<tr><td colspan="11" style="background:#f2b6b6;font-weight:bold;padding:4px 6px;border:1px solid #333;">${esc(a.area)}</td></tr>`;
       const rows = a.rows.map((r) => {
         const t = n(r.mooe) + n(r.ps) + n(r.co);
-        const td = (v, al = 'left') => `<td style="border:1px solid #333;padding:3px 5px;text-align:${al};">${v}</td>`;
+        const td = (v, al = 'left') => `<td style="border:1px solid #333;padding:3px 5px;text-align:${al};white-space:pre-line;">${v}</td>`; // a line per indicator
         return `<tr>${td(esc(r.referenceCode))}${td(esc(r.ppa))}${td(esc(r.description))}${td(esc(r.expectedResults))}${td(esc(r.performanceIndicator))}${td(esc(r.dateOfImplementation))}${td(r.mooe ? money(r.mooe) : '', 'right')}${td(r.ps ? money(r.ps) : '', 'right')}${td(r.co ? money(r.co) : '', 'right')}<td style="border:1px solid #333;padding:3px 5px;text-align:right;font-weight:bold;">₱ ${money(t)}</td>${td(esc(r.personResponsible))}</tr>`;
       }).join('');
       return areaRow + rows;
@@ -213,16 +228,16 @@ export default function AbyipReport() {
                 {a.rows.map((r, ri) => (
                   <tr key={ri} className="align-top">
                     <td className="border border-border px-1"><input value={r.referenceCode} aria-label={`Reference code, row ${ri + 1}`} onChange={(e) => setCell(ai, ri, 'referenceCode', e.target.value)} className={cellCls} /></td>
-                    <td className="border border-border px-1"><textarea rows={2} value={r.ppa} aria-label={`PPA, row ${ri + 1}`} onChange={(e) => setCell(ai, ri, 'ppa', e.target.value)} className={cellCls} /></td>
-                    <td className="border border-border px-1"><textarea rows={2} value={r.description} aria-label={`Description, row ${ri + 1}`} onChange={(e) => setCell(ai, ri, 'description', e.target.value)} className={cellCls} /></td>
-                    <td className="border border-border px-1"><textarea rows={2} value={r.expectedResults} aria-label={`Expected result, row ${ri + 1}`} onChange={(e) => setCell(ai, ri, 'expectedResults', e.target.value)} className={cellCls} /></td>
-                    <td className="border border-border px-1"><textarea rows={2} value={r.performanceIndicator} aria-label={`Performance indicator, row ${ri + 1}`} onChange={(e) => setCell(ai, ri, 'performanceIndicator', e.target.value)} className={cellCls} /></td>
+                    <td className="border border-border px-1"><textarea rows={2} value={r.ppa} aria-label={`PPA, row ${ri + 1}`} onChange={(e) => setCell(ai, ri, 'ppa', e.target.value)} className={taCls} /></td>
+                    <td className="border border-border px-1"><textarea rows={2} value={r.description} aria-label={`Description, row ${ri + 1}`} onChange={(e) => setCell(ai, ri, 'description', e.target.value)} className={taCls} /></td>
+                    <td className="border border-border px-1"><textarea rows={2} value={r.expectedResults} aria-label={`Expected result, row ${ri + 1}`} onChange={(e) => setCell(ai, ri, 'expectedResults', e.target.value)} className={taCls} /></td>
+                    <td className="border border-border px-1"><textarea rows={2} value={r.performanceIndicator} aria-label={`Performance indicator, row ${ri + 1}`} onChange={(e) => setCell(ai, ri, 'performanceIndicator', e.target.value)} className={taCls} /></td>
                     <td className="border border-border px-1"><input value={r.dateOfImplementation} aria-label={`Date of implementation, row ${ri + 1}`} onChange={(e) => setCell(ai, ri, 'dateOfImplementation', e.target.value)} className={cellCls} /></td>
                     <td className="border border-border px-1"><input type="number" value={r.mooe} aria-label={`MOOE, row ${ri + 1}`} onChange={(e) => setCell(ai, ri, 'mooe', e.target.value)} className={numCls} /></td>
                     <td className="border border-border px-1"><input type="number" value={r.ps} aria-label={`Personal services, row ${ri + 1}`} onChange={(e) => setCell(ai, ri, 'ps', e.target.value)} className={numCls} /></td>
                     <td className="border border-border px-1"><input type="number" value={r.co} aria-label={`Capital outlay, row ${ri + 1}`} onChange={(e) => setCell(ai, ri, 'co', e.target.value)} className={numCls} /></td>
                     <td className="whitespace-nowrap border border-border px-2 text-right font-bold tabular-nums text-fg">₱ {money(n(r.mooe) + n(r.ps) + n(r.co))}</td>
-                    <td className="border border-border px-1"><textarea rows={2} value={r.personResponsible} aria-label={`Person responsible, row ${ri + 1}`} onChange={(e) => setCell(ai, ri, 'personResponsible', e.target.value)} className={cellCls} /></td>
+                    <td className="border border-border px-1"><textarea rows={2} value={r.personResponsible} aria-label={`Person responsible, row ${ri + 1}`} onChange={(e) => setCell(ai, ri, 'personResponsible', e.target.value)} className={taCls} /></td>
                     <td className="px-1 text-center"><button type="button" onClick={() => delRow(ai, ri)} className="text-danger hover:opacity-70" title="Remove row" aria-label={`Remove row ${ri + 1}`}><Trash2 className="h-3.5 w-3.5" /></button></td>
                   </tr>
                 ))}

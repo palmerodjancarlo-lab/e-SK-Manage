@@ -14,7 +14,6 @@ import { audienceText } from '../../lib/audience';
 import { useProgramAccess, useProgramRefresh } from '../../lib/programAccess';
 import { Button, Modal, Spinner, EmptyState } from '../../components/ui';
 import { ProgramPicture, StagePill } from '../../components/programs/ProgramList';
-import StageTrack from '../../components/programs/StageTrack';
 import AtGlance from '../../components/programs/AtGlance';
 import BudgetTrail from '../../components/programs/BudgetTrail';
 import ProgressPanel from '../../components/programs/ProgressPanel';
@@ -23,6 +22,7 @@ import DocumentsPanel from '../../components/programs/DocumentsPanel';
 import RecordStamp from '../../components/ui/RecordStamp';
 import { DueStage, StageRequest, UpdateForm, RemoveButton } from '../../components/programs/ProgramDetail';
 import { ProjectForm } from '../../components/programs/ProjectsPanel';
+import ReviewNote from '../../components/programs/ReviewNote';
 import { ProgForm } from '../admin/Programs';
 import CommitteesModal from '../../components/programs/CommitteesModal';
 
@@ -32,10 +32,11 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const card = 'rounded-2xl border border-border/80 bg-surface shadow-card';
 
 // A project as a card, like a program in the list: picture, status, title, facts, View details
-function ProjectCard({ project: p, program, base, canManage, onEdit, onArchive }) {
-  const acts = useQuery({ queryKey: ['project-activities', p._id], queryFn: async () => (await api.get(`/programs/projects/${p._id}/activities`)).data.activities || [] });
-  const n = (acts.data || []).filter((a) => a.status !== 'cancelled').length;
-  const planned = p.totalActivityCost || 0;
+function ProjectCard({ project: p, program, base, canManage, canChange, onEdit, onArchive, onReviewed }) {
+  // work done and money, from the project list (GET /programs/:id/projects)
+  const g = p.progress || { total: 0, completed: 0, pct: 0 };
+  const work = g.total ? `${g.completed} of ${plural(g.total, 'activity', 'activities')} done · ${g.pct}%` : 'No activities yet';
+  const money = `${peso(p.spent || 0)} spent of ${peso(p.allocatedBudget || 0)}`;
   const to = `${base}/programs/${program._id}/projects/${p._id}`;
   const photo = (p.photos || [])[0]?.url;
   return (
@@ -48,29 +49,31 @@ function ProjectCard({ project: p, program, base, canManage, onEdit, onArchive }
           <div className="min-w-0 flex-1">
             <h3 className="font-display text-base font-bold leading-snug text-fg sm:text-lg"><Link to={to} className="hover:text-primary">{p.title}</Link></h3>
             {p.description && <p className="mt-0.5 hidden max-w-[68ch] text-sm text-muted sm:line-clamp-2">{p.description}</p>}
+            <ReviewNote item={p} kind="project" canDecide={canManage} onDone={onReviewed} className="mt-2 hidden sm:block" />
             <p className="mt-2 hidden flex-wrap items-center gap-x-4 gap-y-1 text-[0.8125rem] text-subtle sm:flex">
               <span className="inline-flex items-center gap-1.5"><CalendarDays aria-hidden="true" className="h-4 w-4" />{range(p.startDate, p.adjustedEndDate || p.endDate)}</span>
-              <span className="inline-flex items-center gap-1.5 tabular-nums"><Wallet aria-hidden="true" className="h-4 w-4" />{peso(planned)} planned of {peso(p.allocatedBudget || 0)}</span>
-              <span className="inline-flex items-center gap-1.5"><Layers aria-hidden="true" className="h-4 w-4" />{acts.isLoading ? 'Counting activities…' : plural(n, 'activity', 'activities')}</span>
+              <span className="inline-flex items-center gap-1.5 tabular-nums"><Wallet aria-hidden="true" className="h-4 w-4" />{money}</span>
+              <span className="inline-flex items-center gap-1.5 tabular-nums"><Layers aria-hidden="true" className="h-4 w-4" />{work}</span>
             </p>
           </div>
           <div className="hidden shrink-0 flex-col items-end gap-3 md:flex">
             <StagePill stage={p.status === 'planned' ? 'proposed' : p.status === 'completed' ? 'implemented' : p.status} />
-            <ProjectTools to={to} canManage={canManage} onEdit={onEdit} onArchive={onArchive} title={p.title} />
+            <ProjectTools to={to} canManage={canChange} onEdit={onEdit} onArchive={onArchive} title={p.title} />
           </div>
         </div>
       </div>
       <div className="sm:hidden">
         {p.description && <p className="mt-2 line-clamp-2 text-sm text-muted">{p.description}</p>}
+        <ReviewNote item={p} kind="project" canDecide={canManage} onDone={onReviewed} className="mt-2" />
         <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.8125rem] text-subtle">
           <span className="inline-flex items-center gap-1.5"><CalendarDays aria-hidden="true" className="h-4 w-4" />{range(p.startDate, p.adjustedEndDate || p.endDate)}</span>
-          <span className="inline-flex items-center gap-1.5 tabular-nums"><Wallet aria-hidden="true" className="h-4 w-4" />{peso(planned)} of {peso(p.allocatedBudget || 0)}</span>
-          <span className="inline-flex items-center gap-1.5"><Layers aria-hidden="true" className="h-4 w-4" />{plural(n, 'activity', 'activities')}</span>
+          <span className="inline-flex items-center gap-1.5 tabular-nums"><Wallet aria-hidden="true" className="h-4 w-4" />{money}</span>
+          <span className="inline-flex items-center gap-1.5 tabular-nums"><Layers aria-hidden="true" className="h-4 w-4" />{work}</span>
         </p>
       </div>
       <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-3 md:hidden">
         <StagePill stage={p.status === 'planned' ? 'proposed' : p.status === 'completed' ? 'implemented' : p.status} className="px-2.5 text-[0.8125rem]" />
-        <ProjectTools to={to} canManage={canManage} onEdit={onEdit} onArchive={onArchive} title={p.title} />
+        <ProjectTools to={to} canManage={canChange} onEdit={onEdit} onArchive={onArchive} title={p.title} />
       </div>
     </li>
   );
@@ -93,7 +96,7 @@ const TABS = [['projects', 'Projects'], ['updates', 'Updates'], ['progress', 'Pr
 export default function ProgramPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user, base, canManage, canEdit, canContribute } = useProgramAccess();
+  const { user, base, canManage, canEdit, canContribute, canDraft, canChangeItem } = useProgramAccess();
   const refresh = useProgramRefresh();
   const [tab, setTab] = useState('projects');
   const [editing, setEditing] = useState(false);
@@ -155,8 +158,8 @@ export default function ProgramPage() {
             </div>
           </div>
         </div>
-        <div className="mt-6 border-t border-border pt-5"><StageTrack status={p.status} /></div>
-        {canManage && <div className="mt-4"><DueStage id={p._id} /></div>}
+        {/* the stage shows once, at the top; the next step (e.g. Mark Liquidated) stays here */}
+        {canManage && <div className="mt-5"><DueStage id={p._id} /></div>}
         {p.status === 'cancelled' && p.cancelReason && <p className="mt-4 rounded-xl border border-danger/30 bg-danger/5 px-3 py-2 text-sm text-fg"><span className="font-semibold text-danger">Cancelled:</span> {p.cancelReason}</p>}
         {p.stageRequest?.to && <div className="mt-4"><StageRequest program={p} canDecide={canManage} onDone={refresh} /></div>}
       </section>
@@ -178,18 +181,18 @@ export default function ProgramPage() {
         <section aria-label="Projects" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm text-muted">{projects.length ? `${plural(projects.length, 'project')} in this program. Open one to see its activities.` : 'No projects yet.'}</p>
-            {canManage && <Button size="sm" onClick={() => setProjForm({ data: {} })}><Plus className="h-4 w-4" /> Add project</Button>}
+            {canDraft && <Button size="sm" onClick={() => setProjForm({ data: {} })}><Plus className="h-4 w-4" /> Add project</Button>}
           </div>
           {projQ.isLoading ? <div className="flex justify-center py-10"><Spinner className="h-6 w-6 text-primary" /></div>
             : !projects.length ? (
               <div className={cn(card, 'flex flex-col items-center gap-2 px-4 py-10 text-center')}>
                 <FolderOpen aria-hidden="true" className="h-8 w-8 text-subtle" />
-                <p className="text-sm text-muted">{canManage ? 'Break this program into projects, then add the activities kabataan attend.' : 'The Chairperson hasn’t added projects to this program yet.'}</p>
+                <p className="text-sm text-muted">{canManage ? 'Break this program into projects, then add the activities kabataan attend.' : canDraft ? 'Add its projects. The SK Chairperson approves each one you add.' : 'The Chairperson hasn’t added projects to this program yet.'}</p>
               </div>
             ) : (
               <ul className="space-y-3">
                 {projects.map((x) => (
-                  <ProjectCard key={x._id} project={x} program={p} base={base} canManage={canManage}
+                  <ProjectCard key={x._id} project={x} program={p} base={base} canManage={canManage} canChange={canChangeItem(x)} onReviewed={refresh}
                     onEdit={() => setProjForm({ data: x })}
                     onArchive={() => setConfirm({ label: `Move project “${x.title}” and its activities to the Archive? The Chairperson can restore them from the Archive.`, url: `/programs/projects/${x._id}` })} />
                 ))}
@@ -222,7 +225,7 @@ export default function ProgramPage() {
         </section>
       )}
 
-      {tab === 'progress' && <section aria-label="Progress" className={cn(card, 'p-4 sm:p-6')}><ProgressPanel program={p} canManage={canManage} canPlan={canEdit(p)} canContribute={contribute} onChanged={refresh} /></section>}
+      {tab === 'progress' && <section aria-label="Progress" className={cn(card, 'p-4 sm:p-6')}><ProgressPanel program={p} projects={projQ.data || []} canManage={canManage} canPlan={canEdit(p)} canContribute={contribute} onChanged={refresh} /></section>}
       {tab === 'budget' && <section aria-label="Budget and funding" className={cn(card, 'p-4 sm:p-6')}><BudgetTrail program={p} /></section>}
       {tab === 'photos' && <section aria-label="Photos" className={cn(card, 'p-4 sm:p-6')}><PhotosPanel program={p} canManage={canManage} onChanged={refresh} /></section>}
       {tab === 'files' && <section aria-label="Files" className={cn(card, 'p-4 sm:p-6')}><DocumentsPanel key={p._id} type="program" owner={p} canContribute={contribute} canReview={canManage} userId={user?._id} onChanged={refresh} /></section>}

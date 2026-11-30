@@ -12,7 +12,7 @@ import { Badge, Button, Input, Select, Textarea, IconButton } from '../ui';
 import { useConfirm } from '../../context/confirm-store';
 
 const fmt = (d) => (d ? new Date(d).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }) : '');
-const DOC_TYPES = [['proposal', 'Proposal'], ['resolution', 'SK Resolution'], ['budget', 'Budget'], ['attendance', 'Attendance sheet'], ['report', 'Report'], ['quotation', 'Quotation / canvass'], ['contract', 'Contract / agreement'], ['photo', 'Photo'], ['other', 'Other']];
+const DOC_TYPES = [['proposal', 'Proposal'], ['activity_design', 'Activity design (itemized budget)'], ['resolution', 'SK Resolution'], ['budget', 'Budget'], ['attendance', 'Attendance sheet'], ['report', 'Report'], ['quotation', 'Quotation / canvass'], ['contract', 'Contract / agreement'], ['photo', 'Photo'], ['other', 'Other']];
 const TYPE_WORD = Object.fromEntries(DOC_TYPES);
 const STATE = { verified: ['success', 'Verified'], rejected: ['danger', 'Rejected'], superseded: ['default', 'Replaced'], pending: ['warning', 'Not yet reviewed'] };
 const base = (type, id) => (type === 'program' ? `/programs/${id}` : `/programs/${type}/${id}`);

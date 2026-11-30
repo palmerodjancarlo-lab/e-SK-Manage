@@ -11,13 +11,13 @@ import {
   Table, THead, TBody, TR, TH, TD,
 } from '../../components/ui';
 import { useAuth } from '../../context/auth-store';
-import { isHead, roleLabel } from '../../lib/roles';
+import { isHead, roleLabel, ROLES } from '../../lib/roles';
 import ReportTasks from '../../components/reports/ReportTasks';
 import { REPORT_STATUS_LABEL, REPORT_STATUS_TONE, REPORT_TYPE_LABEL, reportTitle } from '../../lib/reports';
 import ArchiveLink from '../../components/ui/ArchiveLink';
 
 const fmt = (d) => (d ? new Date(d).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }) : '—');
-const routeFor = (type) => ({ cbydp: 'cbydp', annual_budget: 'annual-budget', utilization: 'utilization' }[type] || 'abyip');
+const routeFor = (type) => ({ cbydp: 'cbydp', annual_budget: 'annual-budget', utilization: 'utilization', accomplishment_report: 'accomplishment-report' }[type] || 'abyip');
 // Financial reports (stored type 'accomplishment') were replaced by the Annual Budget document.
 // Ones saved before stay listed for the record and can be deleted, but no longer open.
 const RETIRED = ['accomplishment'];
@@ -26,10 +26,13 @@ const RETIRED = ['accomplishment'];
 const KINDS = [
   { type: 'annual_budget', to: 'annual-budget', title: 'Annual Budget', by: 'SK Treasurer', text: 'The year’s budget on the official form, to sign and submit.' },
   { type: 'utilization', to: 'utilization', title: 'Fund Utilization Report', by: 'SK Treasurer', text: 'What was received and spent, program by program. For the MYDO.' },
-  { type: 'abyip', to: 'abyip', title: 'ABYIP', by: 'SK Secretary', text: 'Annual Barangay Youth Investment Program, made from this year’s programs.' },
-  { type: 'cbydp', to: 'cbydp', title: 'CBYDP', by: 'SK Secretary', text: 'Comprehensive Barangay Youth Development Plan, for three years.' },
+  { type: 'abyip', to: 'abyip', title: 'ABYIP', by: 'SK Treasurer', text: 'Annual Barangay Youth Investment Program, made from this year’s programs.' },
+  { type: 'cbydp', to: 'cbydp', title: 'CBYDP', by: 'SK Treasurer', text: 'Comprehensive Barangay Youth Development Plan, for three years.' },
+  { type: 'accomplishment_report', to: 'accomplishment-report', title: 'Accomplishment Report', by: 'SK Secretary', text: 'What the SK carried out: each activity, when and where, who attended and what was spent.' },
 ];
 const YEAR = new Date().getFullYear();
+// The SK Secretary's only report is the Accomplishment Report; the Treasurer prepares the rest (team, 2026-11-30)
+const SECRETARY_SEES = ['accomplishment_report'];
 
 export default function ReportsHub() {
   const qc = useQueryClient();
@@ -38,10 +41,13 @@ export default function ReportsHub() {
   const loc = useLocation();
   const base = loc.pathname.startsWith('/admin') ? '/admin' : '/sk';
   const [del, setDel] = useState(null);
+  const secretary = user?.role === ROLES.SECRETARY;
+  const kinds = secretary ? KINDS.filter((k) => SECRETARY_SEES.includes(k.type)) : KINDS;
 
   const { data: reports = [], isLoading } = useQuery({
     queryKey: ['reports'],
     queryFn: async () => (await api.get('/finance/reports')).data.reports || [],
+    select: (list) => (secretary ? list.filter((r) => SECRETARY_SEES.includes(r.type)) : list),
   });
   const delM = useMutation({
     mutationFn: (id) => api.delete(`/finance/reports/${id}`),
@@ -56,7 +62,7 @@ export default function ReportsHub() {
       <section aria-labelledby="forms-title" className="card overflow-hidden">
         <h2 id="forms-title" className="border-b border-border px-5 py-3 text-base font-bold text-fg">Official documents, FY {YEAR}</h2>
         <ul className="divide-y divide-border">
-          {KINDS.map((k) => {
+          {kinds.map((k) => {
             // the newest saved copy for this year tells where the document stands
             const latest = reports.filter((r) => r.type === k.type && Number(r.fiscalYear) === YEAR)
               .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];

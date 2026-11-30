@@ -43,7 +43,7 @@ function buildHtml(doc) {
     `<td style="${B}padding:3px 6px 3px ${6 + pad}px;text-align:${al};vertical-align:top;${bold ? 'font-weight:bold;' : ''}${extra}">${v}</td>`;
   const amt = (v, bold = false, show = true) => cell(show ? `₱&nbsp;${money(v)}` : '', { al: 'right', bold, extra: 'white-space:nowrap;' });
   const row = (label, amount, { pad = 0, bold = false, er = '', pi = '', showAmount = true, top = false } = {}) =>
-    `<tr${top ? ' style="border-top:1px solid #333;"' : ''}>${cell(label, { pad, bold })}${amt(amount, bold, showAmount)}${cell(esc(er))}${cell(esc(pi))}</tr>`;
+    `<tr${top ? ' style="border-top:1px solid #333;"' : ''}>${cell(label, { pad, bold })}${amt(amount, bold, showAmount)}${cell(esc(er), { extra: 'white-space:pre-line;' })}${cell(esc(pi), { extra: 'white-space:pre-line;' })}</tr>`;
   const band = (text, light = false) =>
     `<tr><td colspan="4" style="border:1px solid #333;padding:4px 6px;font-weight:bold;background:${light ? '#f4c7c3' : RED};color:${light ? '#111' : '#fff'};">${esc(text)}</td></tr>`;
   const r = doc.receipts;

@@ -13,6 +13,9 @@ const Expense = require('../models/Expense')
 const AnnualBudget = require('../models/AnnualBudget')
 const Fund = require('../models/Fund')
 const Setting = require('../models/Setting')
+const Project = require('../models/Project')
+const Activity = require('../models/Activity')
+const { cancelledError } = require('./cancelledOn')
 const { CLASS_KEYS, PS_CAP, TRAINING_CAP, appropriationOf, classOf, normalizeStage } = require('../config/budget')
 
 const { round, add, sub, pct } = money
@@ -40,18 +43,69 @@ const spendingByProgram = async ({ status = 'approved', programIds = null } = {}
   return out
 }
 
-// Sum of appropriations of a fiscal year's PPAs (cancelled ones don't count)
+// Sum of appropriations of a fiscal year's PPAs. The SK doesn't move money from one program to
+// another during the year (SK Chairperson, 2026-11-29): a program cancelled after it was approved
+// keeps its whole budget for the year, and what it didn't spend becomes savings at year end, for a
+// later year's budget. Only a program cancelled while still Proposed (never approved) gives its
+// budget back; anything spent from it still counts.
 const appropriatedFor = async (fiscalYear, { exceptId = null } = {}) => {
-  const q = { fiscalYear, status: COUNTS }
+  const q = { fiscalYear }
   if (exceptId) q._id = { $ne: oid(exceptId) }
-  const programs = await Program.find(q).select('budget trainingFund').lean()
+  const programs = await Program.find(q).select('budget trainingFund status statusHistory').lean()
+  const cancelled = programs.filter((p) => p.status === 'cancelled' && !wasApproved(p))
+  const spentOf = cancelled.length ? await spendingByProgram({ programIds: cancelled.map((p) => p._id) }) : {}
   const sum = { ps: 0, mooe: 0, co: 0, total: 0, training: 0 }
   for (const p of programs) {
-    const a = appropriationOf(p)
+    const a = keptOf(p, spentOf[String(p._id)])
     for (const k of ['ps', 'mooe', 'co', 'total']) sum[k] = add(sum[k], a[k])
     if (p.trainingFund) sum.training = add(sum.training, a.total)
   }
   return sum
+}
+
+// Was this program ever approved (moved past Proposed)? From its status history; a cancelled
+// program with no history (older records) counts as approved, so its money is not reused.
+const wasApproved = (p) => {
+  const h = p.statusHistory || []
+  if (!h.length) return true
+  return h.some((x) => x.to && x.to !== 'cancelled' && normalizeStage(x.to) !== 'proposed')
+}
+
+// The part of a program's appropriation that counts for the year: all of it, unless it was cancelled
+// before being approved; then only what was spent from it (per class)
+const keptOf = (p, spent) => {
+  const a = appropriationOf(p)
+  if (p.status !== 'cancelled' || wasApproved(p)) return a
+  if (!spent) return { ps: 0, mooe: 0, co: 0, total: 0 }
+  const k = { ps: Math.min(a.ps, spent.ps), mooe: Math.min(a.mooe, spent.mooe), co: Math.min(a.co, spent.co) }
+  // spending not yet given a class is taken from what is left of the appropriation
+  const rest = Math.max(0, Math.min(sub(a.total, add(k.ps, k.mooe, k.co)), spent.unclassified || 0))
+  return { ...k, total: add(k.ps, k.mooe, k.co, rest) }
+}
+
+// The year's spending, counted the same way on every page (dashboard, Annual Budget, registers,
+// members' budget page): expenses charged to that fiscal year's PPAs (cancelled ones too), and
+// expenses not charged to any PPA that were approved in that year (or, if not yet approved, dated in it).
+const yearRange = (y) => ({ $gte: new Date(`${y}-01-01T00:00:00+08:00`), $lt: new Date(`${y + 1}-01-01T00:00:00+08:00`) })
+const notChargedIn = (y) => ({ program: null, $or: [{ approvedAt: yearRange(y) }, { approvedAt: null, dateSpent: yearRange(y) }] })
+const yearExpenseMatch = async (fiscalYear, status = 'approved') => {
+  const ids = (await Program.find({ fiscalYear }).select('_id').lean()).map((p) => p._id)
+  return { status, isVoided: false, $or: [{ program: { $in: ids } }, notChargedIn(fiscalYear)] }
+}
+
+// Approved (or pending) spending of the year not charged to any PPA, per class
+const notChargedSpending = async (fiscalYear, status = 'approved') => {
+  const rows = await Expense.aggregate(money.cents([
+    { $match: { status, isVoided: false, ...notChargedIn(fiscalYear) } },
+    { $group: { _id: '$budgetClass', total: { $sum: '$amount' } } },
+  ]))
+  const out = { ps: 0, mooe: 0, co: 0, unclassified: 0, total: 0 }
+  for (const r of rows) {
+    const key = CLASS_KEYS.includes(r._id) ? r._id : 'unclassified'
+    out[key] = add(out[key], r.total)
+    out.total = add(out.total, r.total)
+  }
+  return out
 }
 
 // beginning balance + 10% share + other receipts + applied supplemental budgets
@@ -129,9 +183,21 @@ const checkAnnualBudget = async (fiscalYear, figures) => {
 const checkExpenseFits = async (expense) => {
   if (!CLASS_KEYS.includes(expense.budgetClass)) return 'Choose what was bought before approving (Charge to program → What was bought). It decides which part of the program’s budget pays for it.'
   if (!expense.program) return 'Charge this expense to a PPA before approving — every disbursement must come from an appropriation.'
-  const program = await Program.findById(expense.program).select('title budget status').lean()
+  const program = await Program.findById(expense.program).select('title budget status statusHistory updatedAt').lean()
   if (!program) return 'The PPA of this expense no longer exists. Link it to another PPA first.'
-  if (program.status === 'cancelled') return `“${program.title}” is cancelled — charge this expense to another PPA.`
+  // A cancelled PPA takes only receipts dated on or before the day it was cancelled — money spent
+  // before it stopped stays recorded where it was spent (team, 2026-11-30). A program cancelled
+  // before it was ever approved had no money to spend.
+  if (program.status === 'cancelled') {
+    if (!wasApproved(program)) return `“${program.title}” was cancelled before it was approved, so no money can be charged to it.`
+    const cErr = cancelledError(program, expense.dateSpent)
+    if (cErr) return cErr
+  }
+  for (const [Model, ref] of [[Activity, expense.activity], [Project, expense.project]]) {
+    if (!ref) continue
+    const cErr = cancelledError(await Model.findById(ref).select('title status statusHistory updatedAt').lean(), expense.dateSpent)
+    if (cErr) return cErr
+  }
   // A proposal is not yet approved: no money is spent from it until the Chairperson moves it to Ongoing
   if (normalizeStage(program.status) === 'proposed') return `“${program.title}” is still Proposed. The Chairperson must approve it first (in Programs: attach the SK resolution or approved proposal, then move it to Ongoing) before money is spent from it.`
   const a = appropriationOf(program)
@@ -141,8 +207,8 @@ const checkExpenseFits = async (expense) => {
   if (expense.amount > left) {
     const label = classOf(cls).label.replace(/ \(.*\)$/, '')
     return a[cls] === 0
-      ? `“${program.title}” has no ${label} appropriation. Add it to the PPA's budget (realignment) before approving.`
-      : `This is ${peso(expense.amount)} but “${program.title}” has only ${peso(Math.max(0, left))} of ${label} left. Increase the PPA's appropriation first (realignment).`
+      ? `“${program.title}” has no ${label} appropriation. Charge it to the part of the budget the program has, or add money to it with a supplemental budget (Annual Budget → Budget adjustments).`
+      : `This is ${peso(expense.amount)} but “${program.title}” has only ${peso(Math.max(0, left))} of ${label} left. Money isn't moved from other programs; a supplemental budget (Annual Budget → Budget adjustments) can add to it.`
   }
   return null
 }
@@ -157,7 +223,7 @@ const annualSummary = async (fiscalYear) => {
   const [ab, app, programs, receivedRows] = await Promise.all([
     AnnualBudget.findOne({ fiscalYear }).populate('updatedBy', 'firstName lastName').lean(),
     appropriatedFor(fiscalYear),
-    Program.find({ fiscalYear, status: COUNTS }).select('_id').lean(),
+    Program.find({ fiscalYear }).select('_id status').lean(),
     Fund.aggregate(money.cents([
       { $match: { isVoided: false, needsVerification: { $ne: true }, dateReceived: { $gte: start, $lt: end } } },
       { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } },
@@ -167,6 +233,10 @@ const annualSummary = async (fiscalYear) => {
   const [spent, pending] = ids.length
     ? await Promise.all([spendingByProgram({ programIds: ids }), spendingByProgram({ status: 'pending', programIds: ids })])
     : [{}, {}]
+  // spending not charged to a PPA still leaves the year's money
+  const [freeSpent, freePending] = await Promise.all([notChargedSpending(fiscalYear), notChargedSpending(fiscalYear, 'pending')])
+  if (freeSpent.total) spent._notCharged = freeSpent
+  if (freePending.total) pending._notCharged = freePending
   const addRows = (rows) => Object.values(rows).reduce((s, r) => {
     CLASS_KEYS.forEach((k) => { s[k] = add(s[k], r[k]) })
     s.unclassified = add(s.unclassified, r.unclassified || 0)
@@ -200,87 +270,11 @@ const annualSummary = async (fiscalYear) => {
     pending: addRows(pending),
     // what is left of the year's money once spending is counted (the SK's "ending balance")
     endingBalance: available == null ? null : sub(available, spentSum.total),
-    programs: ids.length,
+    notCharged: freeSpent.total,   // part of spent: approved expenses not charged to any PPA
+    programs: programs.filter((p) => p.status !== 'cancelled').length,
     received: round(receivedRows[0]?.total || 0),
     receivedCount: receivedRows[0]?.count || 0,
   }
-}
-
-// ── Budget adjustments (audit F-13) ─────────────────────────────────────────────────────────
-// Can these lines be made? Returns { errors: [], warnings: [], sources: [...] }. Checked when a request
-// is made, at every step, and again just before it is applied. Nothing is changed here.
-//   lines: [{ fromProgram?, fromClass?, toProgram, toClass, amount }]
-//   extra: money a supplemental budget adds to the year's funds available
-//   excludeId: the request being checked (its own lines are not counted as reserved)
-const checkAdjustment = async ({ fiscalYear, type, lines, extra = 0, excludeId = null }) => {
-  const errors = []
-  const warnings = []
-  const BudgetAdjustment = require('../models/BudgetAdjustment')
-  if (!lines.length) return { errors: ['Add at least one line.'], warnings, sources: [] }
-  const ids = [...new Set(lines.flatMap((l) => [l.fromProgram, l.toProgram]).filter(Boolean).map(String))]
-  const programs = await Program.find({ _id: { $in: ids.map(oid) } }).select('title budget status fiscalYear trainingFund').lean()
-  const byId = Object.fromEntries(programs.map((p) => [String(p._id), p]))
-  for (const l of lines) {
-    const to = byId[String(l.toProgram)]
-    if (!to) { errors.push('A destination program no longer exists.'); continue }
-    if (to.fiscalYear !== fiscalYear) errors.push(`“${to.title}” is not a FY ${fiscalYear} program.`)
-    if (normalizeStage(to.status) === 'cancelled') errors.push(`“${to.title}” is cancelled.`)
-    if (type === 'realignment') {
-      const from = byId[String(l.fromProgram)]
-      if (!from) { errors.push('A source program no longer exists.'); continue }
-      if (from.fiscalYear !== fiscalYear) errors.push(`“${from.title}” is not a FY ${fiscalYear} program.`)
-      if (String(l.fromProgram) === String(l.toProgram) && l.fromClass === l.toClass) errors.push(`A line moves money from “${from.title}” to the same place.`)
-    }
-  }
-  if (errors.length) return { errors, warnings, sources: [] }
-
-  // what each source has that is not yet committed: appropriation − approved expenses (obligations,
-  // paid or not) − other open requests taking from it
-  const sources = []
-  if (type === 'realignment') {
-    const need = {}
-    for (const l of lines) { const k = `${l.fromProgram}|${l.fromClass}`; need[k] = add(need[k] || 0, l.amount) }
-    const srcIds = [...new Set(lines.map((l) => String(l.fromProgram)))]
-    const [spent, pending, open] = await Promise.all([
-      spendingByProgram({ programIds: srcIds }),
-      spendingByProgram({ status: 'pending', programIds: srcIds }),
-      BudgetAdjustment.find({ fiscalYear, status: { $in: ['requested', 'sk_approved', 'for_review', 'ready'] }, ...(excludeId ? { _id: { $ne: oid(excludeId) } } : {}) }).select('lines').lean(),
-    ])
-    for (const [k, amount] of Object.entries(need)) {
-      const [pid, cls] = k.split('|')
-      const p = byId[pid]
-      const appropriation = appropriationOf(p)[cls]
-      const obligated = spent[pid]?.[cls] || 0
-      const reserved = add(...open.flatMap((o) => o.lines).filter((x) => String(x.fromProgram) === pid && x.fromClass === cls).map((x) => x.amount), 0)
-      const free = sub(sub(appropriation, obligated), reserved)
-      const waiting = pending[pid]?.[cls] || 0
-      sources.push({ program: pid, title: p.title, cls, appropriation, obligated, reserved, free, pending: waiting, amount })
-      const label = classOf(cls).label.replace(/ \(.*\)$/, '')
-      if (amount > free) errors.push(`“${p.title}” ${label}: only ${peso(Math.max(0, free))} is not yet committed (appropriation ${peso(appropriation)}, approved expenses ${peso(obligated)}${reserved ? `, other open requests ${peso(reserved)}` : ''}); this takes ${peso(amount)}.`)
-      else if (waiting > 0 && amount > sub(free, waiting)) warnings.push(`“${p.title}” ${label} has ${peso(waiting)} of expenses waiting for approval; after this adjustment some of them may no longer fit.`)
-    }
-  }
-
-  // the year after the change: total within funds available, and the 25% / 15% limits
-  const ab = await AnnualBudget.findOne({ fiscalYear }).lean()
-  if (!ab) return { errors: [`FY ${fiscalYear} has no Annual Budget.`], warnings, sources }
-  const app = await appropriatedFor(fiscalYear)
-  const next = { ...app }
-  for (const l of lines) {
-    next[l.toClass] = add(next[l.toClass], l.amount); next.total = add(next.total, l.amount)
-    if (byId[String(l.toProgram)].trainingFund) next.training = add(next.training, l.amount)
-    if (type === 'realignment') {
-      next[l.fromClass] = sub(next[l.fromClass], l.amount); next.total = sub(next.total, l.amount)
-      if (byId[String(l.fromProgram)].trainingFund) next.training = sub(next.training, l.amount)
-    }
-  }
-  const available = add(availableOf(ab), extra)
-  if (next.total > available) errors.push(`FY ${fiscalYear} would appropriate ${peso(next.total)}, more than the ${peso(available)} available.`)
-  const baseKey = await capBaseSetting()
-  const base = baseKey === 'share' ? round(ab.tenPercentShare || 0) : available
-  if (next.ps > pct(base, PS_CAP)) errors.push(`Personal Services would total ${peso(next.ps)}, over 25% (${peso(pct(base, PS_CAP))}).`)
-  if (next.training > pct(base, TRAINING_CAP)) errors.push(`The training fund would total ${peso(next.training)}, over 15% (${peso(pct(base, TRAINING_CAP))}).`)
-  return { errors, warnings, sources }
 }
 
 // Keep the year's appropriations as approved (taken once; never changed afterwards)
@@ -296,5 +290,6 @@ const snapshotOriginal = async (fiscalYear) => {
 
 module.exports = {
   spendingByProgram, appropriatedFor, availableOf, checkProgramBudget, checkAnnualBudget,
-  checkExpenseFits, annualSummary, round, peso, capBaseSetting, checkAdjustment, snapshotOriginal,
+  checkExpenseFits, annualSummary, round, peso, capBaseSetting, snapshotOriginal,
+  yearExpenseMatch, notChargedIn, notChargedSpending, keptOf, wasApproved,
 }

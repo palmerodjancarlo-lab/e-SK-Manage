@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { Archive as ArchiveIcon, Plus, Pencil, Trash2, FolderKanban, Search, CalendarRange, Wallet, ChevronRight, Activity, CircleDashed, Hash, Users, EyeOff, ListChecks, Info, AlertTriangle, CheckCircle2, UsersRound, MapPin, Lightbulb, FileDown } from 'lucide-react';
+import { Archive as ArchiveIcon, Plus, X, Pencil, Trash2, FolderKanban, Search, CalendarRange, Wallet, ChevronRight, Activity, CircleDashed, Hash, Users, EyeOff, ListChecks, Info, AlertTriangle, CheckCircle2, UsersRound, MapPin, Lightbulb, FileDown } from 'lucide-react';
 import api from '../../lib/api';
 import { pesoFixed as peso, cn } from '../../lib/utils';
 import { isHead, ROLES } from '../../lib/roles';
@@ -25,7 +25,8 @@ import { ProgramRow, Pager } from '../../components/programs/ProgramList';
 import * as XLSX from 'xlsx';
 
 const CATS = ['Youth Development', 'Health', 'Livelihood', 'Education', 'Environment', 'Sports', 'Peace and Order', 'Other'];
-const CENTERS = ['Health', 'Education', 'Economic Empowerment', 'Social Inclusion and Equity', 'Governance', 'Active Citizenship', 'Environment', 'Global Mobility', 'Peace-Building and Security'];
+// CBYDP centers of participation; Sports added at the SK's request, and any other can be typed in
+const CENTERS = ['Health', 'Education', 'Economic Empowerment', 'Social Inclusion and Equity', 'Governance', 'Active Citizenship', 'Environment', 'Global Mobility', 'Peace-Building and Security', 'Sports'];
 const IMPL = ['January - December', '1st Quarter (Jan-Mar)', '2nd Quarter (Apr-Jun)', '3rd Quarter (Jul-Sep)', '4th Quarter (Oct-Dec)', '1st Semester (Jan-Jun)', '2nd Semester (Jul-Dec)'];
 // The ABYIP's "Date of implementation", written from the start and end dates (same as the server)
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -50,6 +51,50 @@ function SectionLabel({ children, hint }) {
       <p className="text-xs font-bold uppercase tracking-wide text-subtle">{children}</p>
       {hint && <p className="mt-0.5 text-xs text-muted">{hint}</p>}
     </div>
+  );
+}
+
+// A list of short lines, one field each (e.g. performance indicators): Enter or "Add another" adds a
+// line, × removes one. Saved as one text with a line per item, so the printouts list them one per line.
+// Older text written with "*", "-" or "•" bullets opens as separate lines without the marks.
+const toLines = (text) => String(text || '').split(/\r?\n/).map((l) => l.replace(/^\s*[-*•]\s*/, '').trim()).filter(Boolean);
+function LinesField({ label, value, onChange, placeholder, addLabel = 'Add another' }) {
+  const [lines, setLines] = useState(() => { const l = toLines(value); return l.length ? l : ['']; });
+  const box = useRef(null);
+  // the line to focus once it is on screen, moved there before the next key is handled, so typing
+  // right after Enter goes into the new line
+  const focusNext = useRef(null);
+  useLayoutEffect(() => {
+    if (focusNext.current == null) return;
+    box.current?.querySelectorAll('input')[focusNext.current]?.focus();
+    focusNext.current = null;
+  });
+  const update = (next) => { setLines(next); onChange(next.map((l) => l.replace(/^\s*[-*•]\s*/, '').trim()).filter(Boolean).join('\n')); };
+  const focusAt = (i) => { focusNext.current = i; };
+  const add = (at = lines.length) => { update([...lines.slice(0, at), '', ...lines.slice(at)]); focusAt(at); };
+  const remove = (i) => { const next = lines.filter((_, j) => j !== i); update(next.length ? next : ['']); focusAt(Math.max(0, i - 1)); };
+  return (
+    <fieldset ref={box}>
+      <legend className="mb-1.5 text-sm font-medium text-muted">{label}</legend>
+      <ul className="space-y-2">
+        {lines.map((l, i) => (
+          <li key={i} className="flex items-center gap-2">
+            <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
+            <input value={l} aria-label={`${label}, line ${i + 1}`} placeholder={i === 0 ? placeholder : ''} maxLength={200}
+              onChange={(e) => update(lines.map((x, j) => (j === i ? e.target.value : x)))}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(i + 1); } if (e.key === 'Backspace' && !l && lines.length > 1) { e.preventDefault(); remove(i); } }}
+              className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-border bg-surface px-3 text-sm text-fg focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30" />
+            {lines.length > 1 && (
+              <button type="button" onClick={() => remove(i)} aria-label={`Remove line ${i + 1}`}
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-danger/10 hover:text-danger"><X aria-hidden="true" className="h-4 w-4" /></button>
+            )}
+          </li>
+        ))}
+      </ul>
+      <button type="button" onClick={() => add()} className="mt-2 inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-primary hover:bg-primary/5">
+        <Plus aria-hidden="true" className="h-4 w-4" /> {addLabel}
+      </button>
+    </fieldset>
   );
 }
 
@@ -308,9 +353,11 @@ export function ProgForm({ modal, onClose, onDone, onCommittees, limited = false
   // Editing a PPA's budget asks why (each budget allocation must be traceable)
   const budgetChanged = isEdit && (num(form.budget.mooe) !== num(d.budget?.mooe) || num(form.budget.personnelServices) !== num(d.budget?.personnelServices) || num(form.budget.capitalOutlay) !== num(d.budget?.capitalOutlay));
   const fy = num(form.fiscalYear) || CUR;
-  // An approved year's budgets change only through Budget adjustments (audit F-13; the server enforces it)
+  // The budget is typed when the program is created, and can be corrected while it is still Proposed.
+  // Once the Chairperson approves the program (Ongoing and after) in a year whose Annual Budget is
+  // approved, it changes only through Budget adjustments (the server checks the same)
   const fyBudget = useAnnualBudget(fy);
-  const budgetLocked = fyBudget.data?.annualBudget?.status === 'approved';
+  const budgetLocked = isEdit && stageOf(d.status) !== 'proposed' && fyBudget.data?.annualBudget?.status === 'approved';
   // Equipment (CO) below ₱50,000 is refused when set or changed (an older program keeps its amount)
   const coNow = num(form.budget.capitalOutlay);
   const coLow = coNow > 0 && coNow < CO_MIN && (!isEdit || coNow !== num(d.budget?.capitalOutlay));
@@ -394,18 +441,35 @@ export function ProgForm({ modal, onClose, onDone, onCommittees, limited = false
             <Select label="Budget year" name="fiscalYear" value={form.fiscalYear} onChange={on}>
               {YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
             </Select>
-            {!split && (
+            {budgetLocked ? (
+              // an approved program in an approved year: the amount changes through Budget adjustments
+              <div>
+                <p className="mb-1.5 text-sm font-medium text-muted">Total budget</p>
+                <p className="flex min-h-[48px] items-center rounded-lg border border-border bg-surface2/50 px-3 text-base font-bold tabular-nums text-fg">{peso(bTotal)}</p>
+              </div>
+            ) : !split && (
               <Input label="Total budget (₱)" type="number" min="0" step="0.01" inputMode="decimal" placeholder="0.00"
-                value={form.budget.mooe} onChange={(e) => onBudget('mooe', e.target.value)} disabled={budgetLocked}
+                value={form.budget.mooe} onChange={(e) => onBudget('mooe', e.target.value)}
                 hint="Counted as Supplies & activities (MOOE), what most programs spend on." />
             )}
           </div>
+          {budgetLocked ? (
+            <div className="rounded-xl border border-primary/30 bg-primary/5 p-4 text-sm text-fg">
+              <p className="font-bold">This program is already approved, so its amount isn’t typed here.</p>
+              <p className="mt-1 text-muted">Money isn’t moved from other programs. What this program doesn’t use becomes the SK’s savings at the end of the year. To add money to it:</p>
+              <ol className="mt-2.5 list-decimal space-y-1 pl-5">
+                <li>Open <b>Annual Budget</b> and find <b>Budget adjustments</b>, then tap <b>Request adjustment</b>.</li>
+                <li>Request a <b>supplemental budget</b> and pick this program to receive it.</li>
+                <li>Record the <b>SK Resolution</b>, then tap <b>Apply</b>. The money shows on this program.</li>
+              </ol>
+            </div>
+          ) : (<>
           {split ? (
             <div className="space-y-4">
               {CLASS_ORDER.map((k) => (
                 <div key={k}>
                   <Input label={`${CLASS_PLAIN[k]} (₱)`} type="number" min="0" step="0.01" inputMode="decimal"
-                    value={form.budget[CLASS_FIELD[k]]} onChange={(e) => onBudget(CLASS_FIELD[k], e.target.value)} disabled={budgetLocked} placeholder="0.00"
+                    value={form.budget[CLASS_FIELD[k]]} onChange={(e) => onBudget(CLASS_FIELD[k], e.target.value)} placeholder="0.00"
                     error={k === 'co' && coLow ? coMsg : undefined}
                     hint={k === 'co' ? `Only for items worth ₱${CO_MIN.toLocaleString('en-PH')} or more.` : undefined} />
                   <ClassHelp cls={classes[k]} />
@@ -421,7 +485,7 @@ export function ProgForm({ modal, onClose, onDone, onCommittees, limited = false
             <span className="text-muted">Total budget</span>
             <span className="font-extrabold tabular-nums text-fg">{peso(bTotal)}</span>
           </div>
-          {budgetLocked && <p className="rounded-xl border border-border bg-surface2/50 px-3 py-2.5 text-xs text-fg">The FY {fy} Annual Budget is approved, so this budget changes only through <span className="font-semibold">Annual Budget → Budget adjustments</span> (a realignment or a supplemental budget). The approved budget is kept.</p>}
+          </>)}
           <YearBudgetCheck year={fy} total={bTotal} ps={num(form.budget.personnelServices)} original={original} />
           {!limited && (
             <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-surface2/50 p-3">
@@ -489,12 +553,11 @@ export function ProgForm({ modal, onClose, onDone, onCommittees, limited = false
           </div>
           <Textarea label="Objective (CBYDP)" name="objective" value={form.objective} onChange={on} rows={2} />
           <Textarea label="Expected results (ABYIP)" name="expectedResults" value={form.expectedResults} onChange={on} rows={2} />
-          <Textarea label="Performance indicator" name="performanceIndicator" value={form.performanceIndicator} onChange={on} rows={2} placeholder="e.g. Number of participants who joined and completed the tournament" />
+          <LinesField label="Performance indicators" value={form.performanceIndicator} onChange={(v) => setField('performanceIndicator', v)}
+            placeholder="e.g. At least 6 sitio teams joined" addLabel="Add another indicator" />
           <div className="grid gap-4 sm:grid-cols-2">
-            <Select label="Center of participation (CBYDP)" name="centerOfParticipation" value={form.centerOfParticipation} onChange={on}>
-              <option value="">Select…</option>
-              {CENTERS.map((c) => <option key={c}>{c}</option>)}
-            </Select>
+            <ComboField label="Center of participation (CBYDP)" options={CENTERS} value={form.centerOfParticipation} onChange={(v) => setField('centerOfParticipation', v)}
+              placeholder="e.g. Agriculture" />
             <ComboField label="Reference code (account code)" options={codeOptions} value={form.referenceCode} onChange={(v) => setField('referenceCode', v)}
               placeholder="e.g. 5-02-03-990" hint="From the barangay chart of accounts." />
           </div>

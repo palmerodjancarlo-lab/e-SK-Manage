@@ -2,7 +2,9 @@
 // (the ISO evaluators: "specify who was assigned to generate a report").
 const mongoose = require('mongoose')
 
-const KINDS = ['annual_budget', 'utilization', 'abyip', 'cbydp']
+// reports, plus work the Chairperson hands out (groupmate review, 2026-11-29): Programs & Projects and
+// Meetings & Events to the SK Secretary, Announcements to any official but the Treasurer
+const KINDS = ['annual_budget', 'utilization', 'abyip', 'cbydp', 'accomplishment_report', 'programs', 'events', 'announcements']
 
 const reportTaskSchema = new mongoose.Schema({
   kind:       { type: String, enum: KINDS, required: true },

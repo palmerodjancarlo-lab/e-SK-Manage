@@ -1,11 +1,13 @@
-// src/components/layout/NotificationBell.jsx — top-bar bell with the member's notifications
+// src/components/layout/NotificationBell.jsx — top-bar bell with the signed-in person's notifications
+// (members: events, announcements, programs, their account; officials: what is waiting on them and
+// what the other officials posted)
 // Polls every minute. When something new arrives it shows a toast and refreshes
 // the profile, so a "Verified" status appears without reloading the page.
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { Bell, BellOff, ShieldCheck, ShieldAlert, Info, CheckCheck, CalendarPlus, CalendarClock, CalendarX } from 'lucide-react';
+import { Bell, BellOff, ShieldCheck, ShieldAlert, Info, CheckCheck, CalendarPlus, CalendarClock, CalendarX, ListChecks, Megaphone, FolderKanban, BellRing, Wallet, MessageCircleQuestion, FileText } from 'lucide-react';
 import api from '../../lib/api';
 import { cn, timeAgo } from '../../lib/utils';
 
@@ -15,6 +17,18 @@ const TYPE_ICON = {
   EVENT_POSTED: { icon: CalendarPlus, tone: 'bg-primary/10 text-primary' },
   EVENT_CHANGED: { icon: CalendarClock, tone: 'bg-warning/10 text-warning' },
   EVENT_CANCELLED: { icon: CalendarX, tone: 'bg-danger/10 text-danger' },
+  EVENT_REMINDER: { icon: BellRing, tone: 'bg-gold/25 text-gold-fg' },
+  ANNOUNCEMENT_POSTED: { icon: Megaphone, tone: 'bg-primary/10 text-primary' },
+  PROGRAM_PUBLIC: { icon: FolderKanban, tone: 'bg-success/10 text-success' },
+  PROGRAM_UPDATE: { icon: FolderKanban, tone: 'bg-primary/10 text-primary' },
+  PROGRAM_PROPOSED: { icon: FolderKanban, tone: 'bg-info/10 text-info' },
+  // an official's To Do, and the checks that come in the moment they are recorded
+  TODO: { icon: ListChecks, tone: 'bg-warning/10 text-warning' },
+  MONEY_TO_CHECK: { icon: Wallet, tone: 'bg-warning/10 text-warning' },
+  STAGE_REQUEST: { icon: FolderKanban, tone: 'bg-warning/10 text-warning' },
+  MILESTONE_REPORTED: { icon: FolderKanban, tone: 'bg-warning/10 text-warning' },
+  BUDGET_QUESTION: { icon: MessageCircleQuestion, tone: 'bg-warning/10 text-warning' },
+  REPORT_ASSIGNED: { icon: FileText, tone: 'bg-warning/10 text-warning' },
 };
 
 export default function NotificationBell() {
@@ -101,7 +115,7 @@ export default function NotificationBell() {
           {items.length === 0 ? (
             <div className="px-6 py-8 text-center">
               <p className="text-sm font-semibold text-fg">No notifications</p>
-              <p className="mt-1 text-xs text-muted">Updates about your account will show up here.</p>
+              <p className="mt-1 text-xs text-muted">News from the SK and things waiting for you show up here.</p>
             </div>
           ) : (
             <ul className="max-h-[min(70dvh,26rem)] divide-y divide-border overflow-y-auto">

@@ -17,4 +17,7 @@ const registrationSchema = new mongoose.Schema({
 // One sign-up per member per announcement
 registrationSchema.index({ announcement: 1, user: 1 }, { unique: true })
 
+// who created / who last changed (the panel's audit fields on every table)
+registrationSchema.plugin(require('../utils/auditFields').auditFields)
+
 module.exports = mongoose.model('Registration', registrationSchema)

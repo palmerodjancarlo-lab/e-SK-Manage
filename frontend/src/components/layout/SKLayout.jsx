@@ -7,6 +7,7 @@ import {
   LayoutDashboard, Megaphone, CalendarDays, Wallet, FolderKanban, Gift, Users, FileText, Settings, ClipboardCheck, PieChart, Archive, HandHeart, BookOpen } from 'lucide-react';
 import { useAuth } from '../../context/auth-store';
 import { roleLabel, ROLES, HEAD_ROLES } from '../../lib/roles';
+import NotificationBell from './NotificationBell';
 import AppShell from './AppShell';
 
 const CHAIR = HEAD_ROLES;
@@ -23,8 +24,8 @@ const SECTIONS = [
     { to: '/sk/budget', label: 'Annual Budget', icon: PieChart, roles: ALL }, // Treasurer prepares it; others read it
     { to: '/sk/finance', label: 'Funds & Expenses', icon: Wallet, roles: ALL }, // view-only for secretary & kagawad
     { to: '/sk/donations', label: 'Donations', icon: HandHeart, roles: ALL }, // the Treasurer records; others view
-    { to: '/sk/registers', label: 'Finance registers', icon: BookOpen, roles: ALL }, // read-only registers (Phase 8)
-    { to: '/sk/reports', label: 'Plans & Reports', icon: FileText, roles: [...CHAIR, ROLES.TREASURER, ROLES.SECRETARY] }, // the Secretary prepares plans too
+    { to: '/sk/registers', label: 'Fund utilization', icon: BookOpen, roles: ALL }, // the year's expenses and donations, read-only
+    { to: '/sk/reports', label: 'Plans & Reports', icon: FileText, roles: [...CHAIR, ROLES.TREASURER, ROLES.SECRETARY] }, // the Treasurer prepares the plans; the Secretary the Accomplishment Report
   ] },
   { id: 'people', label: 'Kabataan', items: [
     { to: '/sk/members', label: 'Member Registry', icon: Users, roles: [...CHAIR, ROLES.SECRETARY, ROLES.TREASURER] },
@@ -59,6 +60,7 @@ export default function SKLayout() {
       roleLabel={roleLabel(user?.role)}
       onLogout={doLogout}
       accountTo="/sk/settings"
+      topbar={<NotificationBell />}
     >
       <Outlet />
     </AppShell>

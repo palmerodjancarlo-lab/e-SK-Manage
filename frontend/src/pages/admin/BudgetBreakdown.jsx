@@ -3,19 +3,16 @@
 // Program → Project → Activity. "Spent" is approved, non-voided expenses only.
 // cspell:words kabataan kagawad Tawiran
 import { Fragment, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import toast from 'react-hot-toast';
+import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router-dom';
 import { ChevronLeft, FolderKanban, ClipboardList, Layers, AlertTriangle, Printer, PieChart, Eye, EyeOff, Receipt, HandCoins, Wallet } from 'lucide-react';
 import api from '../../lib/api';
 import { Card, CardContent, Spinner, EmptyState, PageHeader } from '../../components/ui';
 import AnnualBudgetPanel from '../../components/finance/AnnualBudgetPanel';
-import AdjustmentsPanel from '../../components/finance/AdjustmentsPanel';
-import StatementsPanel from '../../components/finance/StatementsPanel';
 import { QuestionsPanel } from '../../components/finance/BudgetQuestions';
 import { cn, pesoFixed as peso } from '../../lib/utils';
 import { STATUS_DOT, statusLabel } from '../../lib/programs';
-import { CLASS_PLAIN, CLASS_ORDER, CLASS_SHORT, useAnnualBudget } from '../../lib/budget';
+import { CLASS_PLAIN, CLASS_ORDER, CLASS_SHORT } from '../../lib/budget';
 import { useAuth } from '../../context/auth-store';
 import { isHead, ROLES } from '../../lib/roles';
 
@@ -196,50 +193,6 @@ function Detail({ id, onBack }) {
   );
 }
 
-// The Chairperson decides whether kabataan see each program's budget and what is left
-// (manuscript objective 3c). Everyone else sees which way it is set.
-// What KK members see on their Budget and Programs pages — one card, one switch each.
-// Only the Chairperson changes them; every change is in the Audit Logs.
-const MEMBER_VIEW = [
-  { key: 'showProgramBudgets', label: 'Each program’s budget and what is left', icon: Eye },
-  { key: 'showReceipts', label: 'Approved expenses with their receipts', icon: Receipt },
-  { key: 'showFundsReceived', label: 'Money the SK received (source, amount, reason)', icon: HandCoins },
-];
-function KabataanBudgetSwitch({ canChange }) {
-  const qc = useQueryClient();
-  const q = useQuery({ queryKey: ['kabataan-view'], queryFn: async () => (await api.get('/budget/kabataan-view')).data });
-  const m = useMutation({
-    mutationFn: (body) => api.put('/budget/kabataan-view', body),
-    onSuccess: (r) => { toast.success(r.data.message); qc.invalidateQueries({ queryKey: ['kabataan-view'] }); },
-    onError: (e) => toast.error(e.response?.data?.message || 'Could not change it.'),
-  });
-  if (q.isLoading || !q.data) return null;
-  return (
-    <div className="rounded-xl border border-border bg-surface p-4">
-      <p className="text-sm font-bold text-fg">What KK members see</p>
-      <p className="text-xs text-muted">{canChange ? 'Choose what appears on the members’ Budget and Programs pages.' : 'Set by the SK Chairperson.'}</p>
-      {/* the SK's budget for the year is not a choice: members always see the approved Annual Budget */}
-      <p className="mt-3 flex items-start gap-3 border-b border-border pb-3 text-sm text-fg">
-        <Wallet aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-muted" />
-        <span>The SK’s budget for the year, with what was spent and what is left: <span className="font-semibold">always shown</span>
-          <span className="block text-xs text-subtle">It comes straight from the approved Annual Budget. No one can change or hide it.</span></span>
-      </p>
-      <ul className="mt-3 space-y-2">
-        {MEMBER_VIEW.map((o) => (
-          <li key={o.key}>
-            <label className={cn('flex items-center gap-3 text-sm text-fg', canChange && 'cursor-pointer')}>
-              <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--primary))]" checked={!!q.data[o.key]} disabled={!canChange || m.isPending}
-                onChange={(e) => m.mutate({ [o.key]: e.target.checked })} />
-              <o.icon aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
-              {o.label}
-            </label>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 export default function BudgetBreakdown() {
   const { user } = useAuth();
   const [openId, setOpenId] = useState(null);
@@ -266,24 +219,15 @@ export default function BudgetBreakdown() {
       {openId ? <Detail id={openId} onBack={() => setOpenId(null)} /> : (
         <>
           <AnnualBudgetPanel canEdit={canEdit} canApprove={isHead(user?.role)} year={year} onYearChange={setYear} />
-          <YearAdjustments year={year} role={user?.role} userId={user?._id} />
-          <StatementsPanel year={year} role={user?.role} userId={user?._id} />
           <QuestionsPanel role={user?.role} />
           <div>
             <h2 className="font-bold text-fg">{year} programs: budget used</h2>
             <p className="text-sm text-muted">Only approved expenses count as spent.{canEdit && ' To print this, use Utilization report at the top.'}</p>
           </div>
           <Overview year={year} onOpen={setOpenId} />
-          <KabataanBudgetSwitch canChange={isHead(user?.role)} />
         </>
       )}
     </div>
   );
 }
 
-// Realignments and supplemental budgets of the year (audit F-13): only for an approved Annual Budget
-function YearAdjustments({ year, role, userId }) {
-  const q = useAnnualBudget(year);
-  if (q.isLoading) return null;
-  return <AdjustmentsPanel year={year} approved={q.data?.annualBudget?.status === 'approved'} role={role} userId={userId} />;
-}

@@ -20,18 +20,18 @@ const makeRes = () => { const r = httpMocks.createResponse(); r.json = jest.fn((
 
 beforeEach(() => {
   jest.clearAllMocks()
-  ReportTask.KINDS = ['annual_budget', 'utilization', 'abyip', 'cbydp']
+  ReportTask.KINDS = ['annual_budget', 'utilization', 'abyip', 'cbydp', 'accomplishment_report', 'programs', 'events', 'announcements']
   AuditLog.create = jest.fn().mockResolvedValue({})
   Notification.create = jest.fn().mockResolvedValue({})
 })
 
-test('the Chairperson assigns the ABYIP to the Secretary, who is notified', async () => {
+test('the Chairperson assigns the Accomplishment Report to the Secretary, who is notified', async () => {
   User.findOne = jest.fn(() => ({ select: () => Promise.resolve(sec) }))
   ReportTask.create = jest.fn().mockImplementation(async (d) => ({ _id: 't1', ...d }))
   const res = makeRes()
-  await createTask(makeReq({ kind: 'abyip', fiscalYear: 2026, assignedTo: sec._id, dueDate: '2026-12-15' }, chair), res)
+  await createTask(makeReq({ kind: 'accomplishment_report', fiscalYear: 2026, assignedTo: sec._id, dueDate: '2026-12-15' }, chair), res)
   expect(res._status).toBe(201)
-  expect(ReportTask.create).toHaveBeenCalledWith(expect.objectContaining({ kind: 'abyip', assignedTo: sec._id }))
+  expect(ReportTask.create).toHaveBeenCalledWith(expect.objectContaining({ kind: 'accomplishment_report', assignedTo: sec._id }))
   expect(Notification.create).toHaveBeenCalledWith(expect.objectContaining({ user: sec._id, type: 'REPORT_ASSIGNED' }))
 })
 
@@ -42,16 +42,26 @@ test('only someone who prepares reports can be assigned', async () => {
   expect(res._status).toBe(400)
 })
 
-test('budget reports go only to the Treasurer; the ABYIP and CBYDP only to the Secretary (never the Chairperson)', async () => {
+test('the Annual Budget, Fund Utilization, ABYIP and CBYDP go only to the Treasurer; the Accomplishment Report, Programs and Events to the Secretary; Announcements to the Secretary or an SK Member (never the Chairperson)', async () => {
   User.findOne = jest.fn(() => ({ select: () => Promise.resolve(null) }))
-  const expected = { annual_budget: 'sk_treasurer', utilization: 'sk_treasurer', abyip: 'sk_secretary', cbydp: 'sk_secretary' }
-  for (const [kind, role] of Object.entries(expected)) {
+  const expected = { annual_budget: ['sk_treasurer'], utilization: ['sk_treasurer'], abyip: ['sk_treasurer'], cbydp: ['sk_treasurer'], accomplishment_report: ['sk_secretary'],
+    programs: ['sk_secretary'], events: ['sk_secretary'], announcements: ['sk_secretary', 'sk_kagawad'] }
+  for (const [kind, roles] of Object.entries(expected)) {
     const res = makeRes()
-    await createTask(makeReq({ kind, fiscalYear: 2026, assignedTo: '64b0000000000000000000f9' }, chair), res)
-    expect(User.findOne).toHaveBeenLastCalledWith(expect.objectContaining({ role, isActive: true }))
+    await createTask(makeReq({ kind, fiscalYear: 2026, assignedTo: '64b0000000000000000000f9', note: 'Post the Liga sign-ups' }, chair), res)
+    expect(User.findOne).toHaveBeenLastCalledWith(expect.objectContaining({ role: { $in: roles }, isActive: true }))
     expect(res._status).toBe(400)
-    expect(res._json.message).toMatch(role === 'sk_treasurer' ? /SK Treasurer/ : /SK Secretary/)
+    expect(res._json.message).toMatch(roles[0] === 'sk_treasurer' ? /SK Treasurer/ : /SK Secretary/)
   }
+  expect(ReportTask.create).not.toHaveBeenCalled()
+})
+
+test('a task (not a report) needs a note saying what to do', async () => {
+  User.findOne = jest.fn(() => ({ select: () => Promise.resolve({ _id: sec._id, firstName: 'Carla', lastName: 'Diaz', role: 'sk_secretary' }) }))
+  const res = makeRes()
+  await createTask(makeReq({ kind: 'events', fiscalYear: 2026, assignedTo: String(sec._id), note: '' }, chair), res)
+  expect(res._status).toBe(400)
+  expect(res._json.message).toMatch(/what needs to be done/)
   expect(ReportTask.create).not.toHaveBeenCalled()
 })
 

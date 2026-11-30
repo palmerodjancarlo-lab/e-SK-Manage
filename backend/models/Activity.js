@@ -51,6 +51,8 @@ const activitySchema = new mongoose.Schema({
   // Supporting documents (audit F-14): utils/documentSchema.js
   documents: [require('../utils/documentSchema').documentSchema],
   createdBy: { type:mongoose.Schema.Types.ObjectId, ref:'User', required:true },
+  // Added by the SK Secretary: waits for the SK Chairperson's approval (utils/review.js)
+  review: { type: require('../utils/review').reviewSchema, default: () => ({ state: 'approved' }) },
   notes:     { type:String },
 }, { timestamps:true })
 

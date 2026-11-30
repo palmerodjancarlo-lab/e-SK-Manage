@@ -142,15 +142,44 @@ function AnnDetail({ ann, onClose }) {
 const PAGE = 10;
 const CAT_ORDER = ['General', 'Sports', 'Suggestion', 'Events', 'Programs', 'Opportunities', 'Reminder'];
 
-// limit: how many to show (Home shows the latest few). full: the Events page's Announcements tab, with
-// search, category and order, the same cards the officers see (without their tools), and page numbers.
-export default function AnnouncementFeed({ limit, full = false, className }) {
+// limit: how many to show in the short list. full: the Events page's Announcements tab, with search,
+// category and order, the same cards the officers see (without their tools), and page numbers.
+// preview: the member Home, the latest few of those cards (pinned first), without the search.
+// compact: the member Home's news tile, the latest few as short rows (title, category, when) that open the post.
+export default function AnnouncementFeed({ limit, full = false, preview, compact, className }) {
   const [detailId, setDetailId] = useState(null);
   const q = useQuery({ queryKey: ['announcements'], queryFn: async () => (await api.get('/announcements')).data.announcements });
   const all = (q.data || []).filter((a) => a.category !== 'History')
     .sort((a, b) => Number(!!b.isPinned) - Number(!!a.isPinned));
   const feed = limit ? all.slice(0, limit) : all;
-  if (full) return <FullFeed all={all} loading={q.isLoading} detail={all.find((a) => a._id === detailId)} onOpen={setDetailId} onClose={() => setDetailId(null)} />;
+  if (compact) {
+    if (q.isLoading) return <div className="h-40 animate-pulse rounded-lg bg-surface2" />;
+    if (!all.length) return <p className="py-6 text-center text-sm text-muted">News from the SK will appear here.</p>;
+    const latest = [...all].sort((x, y) => (Number(!!y.isPinned) - Number(!!x.isPinned)) || (new Date(y.createdAt) - new Date(x.createdAt))).slice(0, compact);
+    return (
+      <>
+        <ul className="divide-y divide-border">
+          {latest.map((a) => (
+            <li key={a._id}>
+              <button type="button" onClick={() => setDetailId(a._id)}
+                className="group flex w-full items-start gap-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-semibold text-fg group-hover:text-primary">{a.isPinned && <Pin aria-label="Pinned" className="mr-1 inline h-3.5 w-3.5 text-primary" />}{a.title}</span>
+                  <span className="mt-0.5 block truncate text-sm text-muted">{a.content || a.category}</span>
+                </span>
+                <span className="shrink-0 pt-0.5 text-right text-xs text-subtle">
+                  <span className="block font-semibold text-muted">{a.category}</span>
+                  {timeAgo(a.createdAt)}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <AnnDetail ann={all.find((a) => a._id === detailId)} onClose={() => setDetailId(null)} />
+      </>
+    );
+  }
+  if (full || preview) return <FullFeed all={all} loading={q.isLoading} preview={preview} detail={all.find((a) => a._id === detailId)} onOpen={setDetailId} onClose={() => setDetailId(null)} />;
 
   return (
     <div className={className}>
@@ -185,7 +214,7 @@ export default function AnnouncementFeed({ limit, full = false, className }) {
   );
 }
 
-function FullFeed({ all, loading, detail, onOpen, onClose }) {
+function FullFeed({ all, loading, preview, detail, onOpen, onClose }) {
   const [now] = useState(() => Date.now());
   const [term, setTerm] = useState('');
   const [cat, setCat] = useState('All');
@@ -202,6 +231,17 @@ function FullFeed({ all, loading, detail, onOpen, onClose }) {
 
   if (loading) return <div className="flex justify-center py-8" role="status"><Spinner className="h-6 w-6 text-primary" /><span className="sr-only">Loading…</span></div>;
   if (!all.length) return <div className="rounded-2xl border border-border/80 bg-surface p-6"><EmptyState icon={Megaphone} title="Nothing yet" description="News from the SK will appear here." /></div>;
+  if (preview) {
+    const latest = [...all].sort((x, y) => (Number(!!y.isPinned) - Number(!!x.isPinned)) || (new Date(y.createdAt) - new Date(x.createdAt))).slice(0, preview);
+    return (
+      <>
+        <ul className="space-y-3">
+          {latest.map((a) => <AnnRow key={a._id} a={a} now={now} member summary={metaSummary(a.meta)} labelOf={statusLabel} onOpen={() => onOpen(a._id)} />)}
+        </ul>
+        <AnnDetail ann={detail} onClose={onClose} />
+      </>
+    );
+  }
   return (
     <section aria-label="Announcements" className="space-y-4">
       <AnnToolbar q={term} onQ={(v) => { setTerm(v); setPage(1); }} cat={cat} onCat={(v) => { setCat(v); setPage(1); }}

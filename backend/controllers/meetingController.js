@@ -107,23 +107,43 @@ const getMeeting = async (req, res) => {
 }
 
 const pick = require('../utils/pick')
-const MEETING_EDITABLE = ['title', 'type', 'date', 'time', 'venue', 'municipality', 'agenda', 'description',
+const MEETING_EDITABLE = ['title', 'type', 'date', 'time', 'endTime', 'venue', 'municipality', 'agenda', 'description',
   'criterion', 'needsVolunteers', 'volunteerRole', 'volunteerSlots', 'sitios', 'openToSex']
 // Only Tawiran's own sitios; an empty list means the whole barangay
 const cleanSitios = (v) => (Array.isArray(v) ? [...new Set(v.filter((s) => SITIOS.includes(s)))] : undefined)
+
+// The time an event runs: "8:00 AM – 11:00 AM", or just the start
+const timeRange = (m) => (m.time ? (m.endTime ? `${m.time} – ${m.endTime}` : m.time) : '')
+// "9:00 AM" → minutes after midnight, or null
+const minutesOf = (t) => {
+  const x = String(t || '').trim().toLowerCase().match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/)
+  if (!x) return null
+  let h = Number(x[1]); const m = Number(x[2] || 0)
+  if (x[3] === 'pm' && h < 12) h += 12
+  if (x[3] === 'am' && h === 12) h = 0
+  return h * 60 + m
+}
+// An end time needs a start time and must come after it
+const endTimeError = (time, endTime) => {
+  if (!endTime) return null
+  if (!time) return 'Choose the start time before the end time.'
+  const a = minutesOf(time), b = minutesOf(endTime)
+  if (a == null || b == null) return 'Choose the time from the lists.'
+  return b > a ? null : 'The end time must be after the start time.'
+}
 
 // Structured details shown on the meeting's auto-announcement
 // "KK Assembly is on Tuesday, 24 November, 9:00 AM, at the SK Hall." (the auto announcement's text)
 const eventSentence = (m) => {
   const day = m.date ? new Date(m.date).toLocaleDateString('en-PH', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Manila' }) : ''
-  return `${m.title} is ${day ? `on ${day}` : 'coming up'}${m.time ? `, ${m.time}` : ''}${m.venue ? `, at ${m.venue}` : ''}.`
+  return `${m.title} is ${day ? `on ${day}` : 'coming up'}${m.time ? `, ${timeRange(m)}` : ''}${m.venue ? `, at ${m.venue}` : ''}.`
 }
 
 const meetingMeta = (meeting, pts) => ({
   kind:          'meeting',
   eventType:     meeting.type || '',
   date:          meeting.date || null,
-  time:          meeting.time || '',
+  time:          timeRange(meeting),
   venue:         meeting.venue ? `${meeting.venue}${meeting.municipality ? ', ' + meeting.municipality : ''}` : '',
   agenda:        meeting.agenda || '',
   points:        pts,
@@ -138,6 +158,8 @@ const createMeeting = async (req, res) => {
     // Events are scheduled from today on (the ISO evaluators)
     if (!req.body.date) return res.status(400).json({ message: 'Choose the date of the event.' })
     if (isBeforeToday(req.body.date)) return res.status(400).json({ message: 'The event date can’t be in the past.' })
+    const tErr = endTimeError(req.body.time, req.body.endTime)
+    if (tErr) return res.status(400).json({ message: tErr })
     const criterion = eventCriterion(req.body.criterion)
     const pts       = pointsFor(criterion)
     const qrToken = crypto.randomBytes(32).toString('hex')
@@ -175,7 +197,7 @@ const createMeeting = async (req, res) => {
       action:  'CREATE_MEETING',
       details: `Created ${meeting.type}: ${meeting.title}`,
     })
-    if (isUpcoming(meeting)) await notifyEventPosted(meeting)
+    if (isUpcoming(meeting)) await notifyEventPosted(meeting, req.user)
 
     res.status(201).json({ message: 'Meeting created', meeting })
   } catch (error) {
@@ -193,8 +215,10 @@ const updateMeeting = async (req, res) => {
       changes.criterion = eventCriterion(changes.criterion)
       changes.pointsReward = pointsFor(changes.criterion)
     }
-    const before = await Meeting.findById(req.params.id).select('date time venue municipality').lean()
+    const before = await Meeting.findById(req.params.id).select('date time endTime venue municipality').lean()
     if (!before) return res.status(404).json({ message: 'Meeting not found' })
+    const tErr = endTimeError(changes.time !== undefined ? changes.time : before.time, changes.endTime !== undefined ? changes.endTime : before.endTime)
+    if (tErr) return res.status(400).json({ message: tErr })
     if (changes.date && new Date(changes.date).getTime() !== new Date(before.date).getTime() && isBeforeToday(changes.date)) {
       return res.status(400).json({ message: 'An event can’t be moved to a past date.' })
     }
@@ -204,7 +228,7 @@ const updateMeeting = async (req, res) => {
     // Members are told when the date, time or venue of an upcoming event changes
     const changed = [
       String(before.date ? new Date(before.date).getTime() : '') !== String(meeting.date ? new Date(meeting.date).getTime() : '') && 'date',
-      (before.time || '') !== (meeting.time || '') && 'time',
+      ((before.time || '') !== (meeting.time || '') || (before.endTime || '') !== (meeting.endTime || '')) && 'time',
       ((before.venue || '') !== (meeting.venue || '') || (before.municipality || '') !== (meeting.municipality || '')) && 'venue',
     ].filter(Boolean)
     if (changed.length && isUpcoming(meeting)) await notifyEventChanged(meeting, changed)
@@ -336,7 +360,7 @@ const volunteerMeeting = async (req, res) => {
       return res.status(400).json({ message: 'Volunteer slots are already full.' })
     }
 
-    meeting.volunteers.push({ user: req.user._id, note: (req.body.note || '').trim() })
+    meeting.volunteers.push({ user: req.user._id, note: String(req.body?.note || '').trim() })
     await meeting.save()
 
     await AuditLog.create({
@@ -674,7 +698,7 @@ const getAttendanceSheet = async (req, res) => {
     }).catch(() => {})
 
     res.json({
-      meeting: { _id: meeting._id, title: meeting.title, type: meeting.type, date: meeting.date, time: meeting.time || '', venue: meeting.venue || '', municipality: meeting.municipality || '' },
+      meeting: { _id: meeting._id, title: meeting.title, type: meeting.type, date: meeting.date, time: meeting.time || '', endTime: meeting.endTime || '', venue: meeting.venue || '', municipality: meeting.municipality || '' },
       attendees, officials, rsvps, council,
     })
   } catch (error) {
@@ -695,7 +719,7 @@ const getAttendanceSummary = async (req, res) => {
 
     const [meetings, activities] = await Promise.all([
       Meeting.find({ date: { $gte: from, $lte: to } }).sort({ date: 1 }).populate('checkedIn.user', PERSON),
-      Activity.find({ startDate: { $gte: from, $lte: to } }).sort({ startDate: 1 }).populate('attendance.user', PERSON),
+      Activity.find({ startDate: { $gte: from, $lte: to }, ...require('../utils/review').APPROVED }).sort({ startDate: 1 }).populate('attendance.user', PERSON),
     ])
 
     // Kabataan (members) and SK officials are counted and listed separately
@@ -802,7 +826,7 @@ const deleteComment = async (req, res) => {
 }
 
 module.exports = {
-  markPresentMany,
+  markPresentMany, endTimeError, timeRange,
   getMeetings, getMeeting, createMeeting, updateMeeting, deleteMeeting,
   rsvpMeeting, updateAttendance, volunteerMeeting, getVolunteers, saveMinutes,
   generateQR, deactivateQR,

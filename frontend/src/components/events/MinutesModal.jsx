@@ -7,6 +7,7 @@ import { Printer, Save, FileText } from 'lucide-react';
 import api from '../../lib/api';
 import { Modal, Button, Textarea } from '../ui';
 import { escHtml, printHtml, letterhead } from '../../lib/reports';
+import { timeRange } from '../../lib/events';
 
 const longDate = (d) => new Date(d).toLocaleDateString('en-PH', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 
@@ -15,7 +16,7 @@ export default function MinutesModal({ meeting: m, canEdit, onClose, onSaved }) 
   const [text, setText] = useState(saved.text || '');
   const [attendees, setAttendees] = useState(saved.attendees || '');
   const dirty = text !== (saved.text || '') || attendees !== (saved.attendees || '');
-  const when = `${longDate(m.date)}${m.time ? ` · ${m.time}` : ''}`;
+  const when = `${longDate(m.date)}${m.time ? ` · ${timeRange(m)}` : ''}`;
 
   const saveM = useMutation({
     mutationFn: () => api.put(`/meetings/${m._id}/minutes`, { text, attendees }),

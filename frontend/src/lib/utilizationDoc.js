@@ -3,7 +3,7 @@
 import { letterhead, escHtml as esc } from './reports';
 import { statusLabel, stageOf } from './programs';
 
-const stageLabel = (s) => statusLabel(stageOf(s));
+const stageLabel = (s) => (s ? statusLabel(stageOf(s)) : '—');
 const n = (v) => Number(v) || 0;
 const r2 = (v) => Math.round(n(v) * 100) / 100;
 const money = (v) => n(v).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -64,7 +64,7 @@ export function buildUtilizationHtml(doc) {
         ${sumRow('Total spent (approved expenses)', t.spent)}
         ${t.pending ? sumRow('Expenses waiting for approval (not yet counted)', t.pending) : ''}
         ${sumRow('Unappropriated balance', t.unappropriated)}
-        ${sumRow('Funds received less spending (cash on hand)', t.cashOnHand)}
+        ${sumRow('Funds received less spending', t.cashOnHand)}
         ${sumRow('ENDING BALANCE (funds available less spending)', t.endingBalance, true)}
       </tbody>
     </table>`;

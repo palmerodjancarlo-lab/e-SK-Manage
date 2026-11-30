@@ -87,6 +87,7 @@ export default function AnnualBudgetPanel({ canEdit = false, canApprove = false,
                   {a.pending.total > 0 && <Line label="Waiting for approval" value={peso(a.pending.total)} indent tone="text-warning" />}
                   <Line label="Budget not yet spent" value={peso(a.endingBalance)} strong tone={a.endingBalance < 0 ? 'text-danger' : 'text-fg'} />
                 </dl>
+                <p className="text-xs text-muted">Money isn’t moved from one program to another during the year. What is not spent when the year ends becomes the SK’s savings, entered as the next Annual Budget’s beginning balance.</p>
                 <CapCard label="Personal Services" used={a.appropriated.ps} share={a.psShare} cap={a.psCap} limit={25} baseWords={baseWords} />
                 <CapCard label="Mandatory and continuing training" used={a.appropriated.training || 0} share={a.trainingShare} cap={a.trainingCap} limit={15} baseWords={baseWords} />
                 <p className="text-xs text-muted">
@@ -132,6 +133,10 @@ function AnnualBudgetForm({ year, current, canApprove, onClose }) {
   // The SK Chairperson asked that kabataan can open the signed copy; it can be switched off here
   const [docShown, setDocShown] = useState(current?.document?.showToKabataan !== false);
   const on = (e) => setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
+  // The SK's savings: what last year's approved budget had left (money is not moved between programs
+  // during the year; what isn't used is saved for a later year's budget). Shown, never filled in.
+  const prevQ = useAnnualBudget(year - 1);
+  const prev = prevQ.data?.annualBudget?.status === 'approved' && prevQ.data.endingBalance > 0 ? prevQ.data.endingBalance : null;
   const total = (Number(form.beginningBalance) || 0) + (Number(form.tenPercentShare) || 0) + (Number(form.otherReceipts) || 0);
   const m = useMutation({
     mutationFn: async () => {
@@ -161,7 +166,7 @@ function AnnualBudgetForm({ year, current, canApprove, onClose }) {
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={m.isPending} onClick={() => m.mutate()}>Save</Button></>}>
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
         {locked && <p role="note" className="rounded-xl border border-border bg-surface2/60 px-4 py-3 text-sm text-fg">This budget is approved, so its figures and signed copy are locked. Changes after approval go through a supplemental budget.</p>}
-        <Input label="Part I. Beginning cash balance (₱)" name="beginningBalance" type="number" min="0" step="0.01" value={form.beginningBalance} onChange={on} hint="Leave 0 if there is none." disabled={locked} />
+        <Input label="Part I. Beginning cash balance (₱)" name="beginningBalance" type="number" min="0" step="0.01" value={form.beginningBalance} onChange={on} hint={prev != null ? `The SK’s savings from last year. FY ${year - 1}’s Annual Budget ended with ${peso(prev)} not spent; use the amount on the SK’s approved Annual Budget.` : 'The SK’s savings from last year: what earlier budgets didn’t spend. Leave 0 if there is none.'} disabled={locked} />
         <Input label="Part II. Ten percent (10%) of the general fund of the barangay (₱)" name="tenPercentShare" type="number" min="0" step="0.01" value={form.tenPercentShare} onChange={on} disabled={locked} />
         <Input label="Other receipts (₱)" name="otherReceipts" type="number" min="0" step="0.01" value={form.otherReceipts} onChange={on} hint="Miscellaneous income or fund-raising, if any." disabled={locked} />
         <div className="flex items-center justify-between rounded-xl border border-primary/30 bg-primary/5 px-4 py-2.5 text-sm">

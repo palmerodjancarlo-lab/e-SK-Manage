@@ -6,7 +6,6 @@ import { ChevronDown } from 'lucide-react';
 import { peso, cn } from '../../lib/utils';
 import { statusLabel } from '../../lib/programs';
 
-const day = (d) => (d ? new Date(d).toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' }) : '');
 const Swatch = ({ cls }) => <span aria-hidden="true" className={cn('mr-1.5 inline-block h-2.5 w-2.5 rounded-sm align-[-1px]', cls)} />;
 
 function Heading({ title, text }) {
@@ -49,7 +48,7 @@ export function ProgramPlan({ overview: o }) {
   return (
     <section className="border-t border-border pt-5">
       <Heading title="How the budget is divided"
-        text={o.showBudgets ? 'Each program’s budget. “Committed” is money the SK approved to spend; “paid out” is what was actually paid.' : 'What each program has committed and paid out. “Committed” is money the SK approved to spend; “paid out” is what was actually paid.'} />
+        text="Each program’s budget, what was spent (approved expenses) and what is left." />
       {!list.length ? <p className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted">Programs appear here once the SK starts them.</p> : (
         <>
           <ul className="divide-y divide-border">
@@ -62,11 +61,10 @@ export function ProgramPlan({ overview: o }) {
                     <p className="min-w-0 font-semibold text-fg">{p.title} <span className="text-xs font-normal text-subtle">· {statusLabel(p.stage)}</span></p>
                     {p.allocated != null && <p className="text-sm tabular-nums text-fg">Budget <b>{peso(p.allocated)}</b></p>}
                   </div>
-                  <div className="relative mt-2 h-2.5 overflow-hidden rounded-full bg-surface2" role="img" aria-label={`${p.title}: ${peso(p.obligated)} committed, ${peso(p.disbursed)} paid out${p.allocated != null ? ` of ${peso(p.allocated)}` : ''}`}>
-                    <span className="absolute inset-y-0 left-0 rounded-full bg-[rgb(var(--chart-1)/0.45)]" style={{ width: `${Math.min(100, (p.obligated / base) * 100)}%` }} />
-                    <span className="absolute inset-y-0 left-0 rounded-full bg-[rgb(var(--chart-1))]" style={{ width: `${Math.min(100, (p.disbursed / base) * 100)}%` }} />
+                  <div className="relative mt-2 h-2.5 overflow-hidden rounded-full bg-surface2" role="img" aria-label={`${p.title}: ${peso(p.obligated)} spent${p.allocated != null ? ` of ${peso(p.allocated)}` : ''}`}>
+                    <span className="absolute inset-y-0 left-0 rounded-full bg-[rgb(var(--chart-1))]" style={{ width: `${Math.min(100, (p.obligated / base) * 100)}%` }} />
                   </div>
-                  <p className="mt-1 text-xs tabular-nums text-muted">{peso(p.obligated)} committed · {peso(p.disbursed)} paid out{p.allocated != null ? ` · ${peso(Math.max(0, p.allocated - p.obligated))} not yet committed` : ''}</p>
+                  <p className="mt-1 text-xs tabular-nums text-muted">{peso(p.obligated)} spent{p.allocated != null ? ` · ${peso(Math.max(0, p.allocated - p.obligated))} left` : ''}</p>
                   {p.progress != null && (
                     <div className="mt-2 flex items-center gap-3 text-xs">
                       <span className="w-24 shrink-0 text-muted">Work done</span>
@@ -90,36 +88,10 @@ export function ProgramPlan({ overview: o }) {
               );
             })}
           </ul>
-          <p className="mt-1 flex flex-wrap gap-x-4 text-xs text-subtle"><span><Swatch cls="bg-[rgb(var(--chart-1))]" />Paid out</span><span><Swatch cls="bg-[rgb(var(--chart-1)/0.45)]" />Committed</span><span><Swatch cls="bg-success" />Work done (checked by the SK Chairperson)</span></p>
+          <p className="mt-1 flex flex-wrap gap-x-4 text-xs text-subtle"><span><Swatch cls="bg-[rgb(var(--chart-1))]" />Spent</span><span><Swatch cls="bg-success" />Work done (checked by the SK Chairperson)</span></p>
         </>
       )}
     </section>
   );
 }
 
-// Budget changes the SK approved and applied this year
-export function BudgetChanges({ overview: o }) {
-  if (!o?.approved) return null;
-  const list = o.adjustments || [];
-  return (
-    <section className="border-t border-border pt-5">
-      <Heading title="Approved budget changes" text="When the SK moves money between programs, or adds money to the budget, it is approved by an SK Resolution and listed here." />
-      {!list.length ? <p className="text-sm text-muted">No changes to the {new Date().getFullYear()} budget so far.</p> : (
-        <ul className="divide-y divide-border">
-          {list.map((a) => (
-            <li key={a._id} className="py-3">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                <p className="font-semibold text-fg">{a.type === 'supplemental' ? 'Money added to the budget' : 'Money moved between programs'}</p>
-                <p className="font-semibold tabular-nums text-fg">{peso(a.total)}</p>
-              </div>
-              <ul className="mt-1 text-sm text-muted">
-                {a.lines.map((l, i) => <li key={i}>{l.from ? `${l.from} → ${l.to}` : `To ${l.to}`}: <span className="tabular-nums">{peso(l.amount)}</span></li>)}
-              </ul>
-              <p className="mt-1 text-xs text-subtle">{[a.resolution && `SK Resolution No. ${a.resolution}${a.resolutionDate ? ` (${day(a.resolutionDate)})` : ''}`, a.date && `applied ${day(a.date)}`].filter(Boolean).join(' · ')}</p>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}

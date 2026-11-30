@@ -12,6 +12,7 @@ import { peso, cn, localDateInput } from '../../lib/utils';
 import { STATUS_DOT, statusLabel, statusChoices, isBackStatus, PROGRAM_STATUSES } from '../../lib/programs';
 import { Button, Input, Textarea, Select, Modal, IconButton, Spinner, Avatar } from '../ui';
 import { downloadActivityAttendanceXlsx, printActivityAttendance } from '../../lib/attendance';
+import { useProgramAccess } from '../../lib/programAccess';
 
 const ACTIVITY_TYPES = ['Meeting', 'Workshop', 'Community Service', 'Training', 'Sports', 'Health', 'Livelihood', 'Other'];
 const fmt = (d) => (d ? new Date(d).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }) : '');
@@ -166,6 +167,7 @@ function ProjectCard({ project: p, canManage, onEdit, onDelete, onAddActivity, o
 
 export function ProjectForm({ program, projects = [], data: d, onClose, onDone }) {
   const isEdit = !!d._id;
+  const { canManage } = useProgramAccess(); // only the Chairperson sets the status; the Secretary's waits for approval
   // What is left of the program's appropriation for this project
   const appropriation = Number(program.totalBudget) || 0;
   const others = projects.filter((x) => x._id !== d._id).reduce((s, x) => s + (Number(x.allocatedBudget) || 0), 0);
@@ -177,6 +179,8 @@ export function ProjectForm({ program, projects = [], data: d, onClose, onDone }
   });
   const [fix, setFix] = useState({ on: false, reason: '' }); // the Chairperson correcting a status set by mistake
   const back = isEdit && isBackStatus(d.status, form.status);
+  const [why, setWhy] = useState(''); // why it is being cancelled
+  const cancelling = isEdit && form.status === 'cancelled' && d.status !== 'cancelled' && !back;
   const on = (e) => setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
   const m = useMutation({
     mutationFn: (p) => (isEdit ? api.put(`/programs/projects/${d._id}`, p) : api.post(`/programs/${program._id}/projects`, p)),
@@ -188,7 +192,8 @@ export function ProjectForm({ program, projects = [], data: d, onClose, onDone }
     if (!form.title.trim()) return toast.error('Give the project a name.');
     if (form.startDate && form.endDate && form.endDate < form.startDate) return toast.error('The end date is before the start date.');
     if (back && fix.reason.trim().length < 10) return toast.error('Write why the status is being corrected (at least 10 characters).');
-    m.mutate({ ...form, title: form.title.trim(), allocatedBudget: Number(form.allocatedBudget) || 0, ...(back ? { correction: true, statusReason: fix.reason.trim() } : {}) });
+    if (cancelling && why.trim().length < 10) return toast.error('Write why it is being cancelled (at least 10 characters).');
+    m.mutate({ ...form, title: form.title.trim(), allocatedBudget: Number(form.allocatedBudget) || 0, ...(back ? { correction: true, statusReason: fix.reason.trim() } : cancelling ? { statusReason: why.trim() } : {}) });
   };
   return (
     <Modal open onClose={onClose} title={isEdit ? 'Edit project' : 'Add a project'} description={program.title} size="lg"
@@ -196,12 +201,13 @@ export function ProjectForm({ program, projects = [], data: d, onClose, onDone }
       <form onSubmit={submit} className="space-y-4" noValidate>
         <Input label="Project name" name="title" value={form.title} onChange={on} placeholder="e.g. Inter-sitio Basketball League" />
         <Textarea label="Description" name="description" rows={2} value={form.description} onChange={on} />
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Select label="Status" name="status" value={form.status} onChange={on} hint={isEdit && !fix.on ? 'Can’t be moved back once changed.' : undefined}>{(fix.on ? PROGRAM_STATUSES : statusChoices(d.status)).map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}</Select>
+        <div className={cn('grid gap-4', canManage ? 'sm:grid-cols-3' : 'sm:grid-cols-2')}>
+          {canManage && <Select label="Status" name="status" value={form.status} onChange={on} hint={isEdit && !fix.on ? 'Can’t be moved back once changed.' : undefined}>{(fix.on ? PROGRAM_STATUSES : statusChoices(d.status)).map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}</Select>}
           <Input label="Start date" name="startDate" type="date" value={form.startDate} onChange={on} />
           <Input label="End date" name="endDate" type="date" value={form.endDate} onChange={on} />
         </div>
-        {isEdit && <CorrectStatus fix={fix} setFix={(v) => { setFix(v); if (!v.on) setForm((f) => ({ ...f, status: d.status })); }} back={back} />}
+        {isEdit && canManage && <CorrectStatus fix={fix} setFix={(v) => { setFix(v); if (!v.on) setForm((f) => ({ ...f, status: d.status })); }} back={back} />}
+        {cancelling && <Textarea label="Why is it being cancelled?" rows={2} value={why} onChange={(e) => setWhy(e.target.value)} hint="Its activities not yet done are cancelled with it. Completed ones, attendance and expenses stay. The reason is kept in its history." />}
         <Input label="Allocated budget (₱)" name="allocatedBudget" type="number" min="0" step="0.01" value={form.allocatedBudget} onChange={on}
           error={Number(form.allocatedBudget) > left ? `Only ${peso(left)} of the program’s ${peso(appropriation)} is left to allocate.` : undefined}
           hint={`${peso(left)} of the program’s ${peso(appropriation)} appropriation is left to allocate. Its activities’ estimated costs must fit inside this.`} />
@@ -213,6 +219,7 @@ export function ProjectForm({ program, projects = [], data: d, onClose, onDone }
 
 export function ActivityForm({ project, data: d, onClose, onDone }) {
   const isEdit = !!d._id;
+  const { canManage } = useProgramAccess(); // only the Chairperson sets the status
   const qc = useQueryClient();
   // What is left of the project's allocated budget for this activity
   const siblings = qc.getQueryData(['project-activities', project._id]) || [];
@@ -225,6 +232,8 @@ export function ActivityForm({ project, data: d, onClose, onDone }) {
   });
   const [fix, setFix] = useState({ on: false, reason: '' });
   const back = isEdit && isBackStatus(d.status, form.status);
+  const [why, setWhy] = useState(''); // why it is being cancelled
+  const cancelling = isEdit && form.status === 'cancelled' && d.status !== 'cancelled' && !back;
   const on = (e) => setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
   const m = useMutation({
     mutationFn: (p) => (isEdit ? api.put(`/programs/activities/${d._id}`, p) : api.post(`/programs/projects/${project._id}/activities`, p)),
@@ -236,7 +245,8 @@ export function ActivityForm({ project, data: d, onClose, onDone }) {
     if (!form.title.trim() || !form.startDate || !form.endDate) return toast.error('Name, start date and end date are required.');
     if (form.endDate < form.startDate) return toast.error('The end date is before the start date.');
     if (back && fix.reason.trim().length < 10) return toast.error('Write why the status is being corrected (at least 10 characters).');
-    m.mutate({ ...form, title: form.title.trim(), estimatedCost: Number(form.estimatedCost) || 0, ...(back ? { correction: true, statusReason: fix.reason.trim() } : {}) });
+    if (cancelling && why.trim().length < 10) return toast.error('Write why it is being cancelled (at least 10 characters).');
+    m.mutate({ ...form, title: form.title.trim(), estimatedCost: Number(form.estimatedCost) || 0, ...(back ? { correction: true, statusReason: fix.reason.trim() } : cancelling ? { statusReason: why.trim() } : {}) });
   };
   return (
     <Modal open onClose={onClose} title={isEdit ? 'Edit activity' : 'Add an activity'} description={project.title} size="lg"
@@ -245,9 +255,10 @@ export function ActivityForm({ project, data: d, onClose, onDone }) {
         <Input label="Activity name" name="title" value={form.title} onChange={on} placeholder="e.g. Elimination games" />
         <div className="grid gap-4 sm:grid-cols-2">
           <Select label="Type" name="type" value={form.type} onChange={on}>{ACTIVITY_TYPES.map((t) => <option key={t}>{t}</option>)}</Select>
-          {isEdit && <Select label="Status" name="status" value={form.status} onChange={on} hint={fix.on ? undefined : 'Can’t be moved back once changed.'}>{(fix.on ? PROGRAM_STATUSES : statusChoices(d.status)).map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}</Select>}
+          {isEdit && canManage && <Select label="Status" name="status" value={form.status} onChange={on} hint={fix.on ? undefined : 'Can’t be moved back once changed.'}>{(fix.on ? PROGRAM_STATUSES : statusChoices(d.status)).map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}</Select>}
         </div>
-        {isEdit && <CorrectStatus fix={fix} setFix={(v) => { setFix(v); if (!v.on) setForm((f) => ({ ...f, status: d.status })); }} back={back} />}
+        {isEdit && canManage && <CorrectStatus fix={fix} setFix={(v) => { setFix(v); if (!v.on) setForm((f) => ({ ...f, status: d.status })); }} back={back} />}
+        {cancelling && <Textarea label="Why is it being cancelled?" rows={2} value={why} onChange={(e) => setWhy(e.target.value)} hint="Its attendance, points and expenses stay. The reason is kept in its history." />}
         <div className="grid gap-4 sm:grid-cols-2">
           <Input label="Start date" name="startDate" type="date" value={form.startDate} onChange={on} />
           <Input label="End date" name="endDate" type="date" value={form.endDate} onChange={on} />

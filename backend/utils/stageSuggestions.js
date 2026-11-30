@@ -10,7 +10,8 @@ const fmt = (d) => new Date(d).toLocaleDateString('en-PH', { month: 'short', day
 // program: { status, startDate, endDate, documents }; pending: its expenses waiting for approval.
 // Returns { to, reason, note } — `to` is '' when it needs attention but there is no stage to move to
 // yet — or null when nothing is due.
-const suggestStage = (program, pending = 0) => {
+// openProjects: how many of its projects are still Proposed or Ongoing
+const suggestStage = (program, pending = 0, openProjects = 0) => {
   const stage = normalizeStage(program.status)
   if (stage === 'proposed') {
     if ((program.documents || []).length) {
@@ -22,6 +23,7 @@ const suggestStage = (program, pending = 0) => {
     return null
   }
   if (stage === 'ongoing' && program.endDate && isBeforeToday(program.endDate)) {
+    if (openProjects) return { to: '', reason: `Its end date (${fmt(program.endDate)}) has passed, but ${openProjects === 1 ? 'one of its projects is' : `${openProjects} of its projects are`} not Completed yet. Complete or cancel ${openProjects === 1 ? 'it' : 'them'} first.`, note: '' }
     return { to: 'implemented', reason: `Its end date (${fmt(program.endDate)}) has passed.`, note: `Marked ${stageLabel('implemented')}: its end date (${fmt(program.endDate)}) has passed.` }
   }
   if (stage === 'implemented' && !pending) {
@@ -30,4 +32,28 @@ const suggestStage = (program, pending = 0) => {
   return null
 }
 
-module.exports = { suggestStage }
+// Every PPA whose next stage is due, things to move first (GET /programs/stage-suggestions, and the
+// reminders that put them in the Chairperson's notification bell)
+const listStageSuggestions = async () => {
+  const Program = require('../models/Program')
+  const Expense = require('../models/Expense')
+  const programs = await Program.find({ status: { $in: ['proposed', 'planned', 'ongoing', 'implemented', 'completed'] } })
+    .select('title status startDate endDate documents fiscalYear').lean()
+  const pendingRows = programs.length
+    ? await Expense.aggregate([{ $match: { program: { $in: programs.map((p) => p._id) }, status: 'pending', isVoided: false } }, { $group: { _id: '$program', n: { $sum: 1 } } }])
+    : []
+  const pending = Object.fromEntries(pendingRows.map((r) => [String(r._id), r.n]))
+  const Project = require('../models/Project')
+  const openRows = programs.length
+    ? await Project.aggregate([{ $match: { program: { $in: programs.map((p) => p._id) }, status: { $in: ['planned', 'ongoing'] } } }, { $group: { _id: '$program', n: { $sum: 1 } } }])
+    : []
+  const openProjects = Object.fromEntries(openRows.map((r) => [String(r._id), r.n]))
+  const suggestions = programs.map((p) => {
+    const s = suggestStage(p, pending[String(p._id)] || 0, openProjects[String(p._id)] || 0)
+    return s && { _id: p._id, title: p.title, from: normalizeStage(p.status), ...s, toLabel: s.to ? stageLabel(s.to) : '' }
+  }).filter(Boolean)
+  suggestions.sort((a, b) => Number(!a.to) - Number(!b.to) || a.title.localeCompare(b.title))
+  return suggestions
+}
+
+module.exports = { suggestStage, listStageSuggestions }

@@ -16,6 +16,7 @@ import { SK_NAME } from '../lib/brand';
 import { cn } from '../lib/utils';
 import Seals from '../components/ui/Seals';
 import { useLanding, splitHighlight } from '../lib/landingContent';
+import { timeRange } from '../lib/events';
 
 const YEAR = new Date().getFullYear();
 
@@ -243,7 +244,7 @@ function Updates({ c }) {
                     <p className="font-display text-xl font-bold tracking-[-0.02em] text-fg">{e.title}</p>
                     <p className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-muted">
                       <span>{fmtDate(e.date, { weekday: 'long' })}{e.type ? ` · ${e.type}` : ''}</span>
-                      {e.time && <span className="inline-flex items-center gap-1"><Clock aria-hidden="true" className="h-3.5 w-3.5" />{e.time}</span>}
+                      {e.time && <span className="inline-flex items-center gap-1"><Clock aria-hidden="true" className="h-3.5 w-3.5" />{timeRange(e)}</span>}
                       {e.venue && <span className="inline-flex items-center gap-1"><MapPin aria-hidden="true" className="h-3.5 w-3.5" />{e.venue}</span>}
                     </p>
                   </div>

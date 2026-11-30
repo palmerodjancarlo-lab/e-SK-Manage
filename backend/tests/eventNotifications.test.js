@@ -46,10 +46,11 @@ test('posting an upcoming event notifies every active kabataan', async () => {
   const m = { _id: 'm1', title: 'Table Games Tournament', type: 'Sports', date: inDays(5), time: '8:00 AM', venue: 'Covered Court' }
   Meeting.create = jest.fn().mockResolvedValue(m)
   await createMeeting(makeReq({ title: m.title, type: m.type, date: m.date }), makeRes())
-  expect(User.find).toHaveBeenCalledWith({ role: 'kabataan', isActive: true })
-  const docs = sent()
+  // the members it is for (here: everyone, no sitio or sex set; archived accounts left out)
+  expect(User.find).toHaveBeenCalledWith({ role: 'kabataan', isActive: true, archivedAt: null })
+  const docs = sent().filter((d) => d.link === '/kabataan/events')
   expect(docs.map((d) => d.user)).toEqual(['k1', 'k2'])
-  expect(docs[0]).toMatchObject({ type: 'EVENT_POSTED', title: 'New sports: Table Games Tournament', link: '/kabataan/events' })
+  expect(docs[0]).toMatchObject({ type: 'EVENT_POSTED', title: 'New sports event: Table Games Tournament', link: '/kabataan/events' })
   expect(docs[0].message).toMatch(/Covered Court/)
 })
 

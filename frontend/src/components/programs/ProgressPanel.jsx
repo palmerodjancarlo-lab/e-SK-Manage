@@ -1,6 +1,8 @@
-// Physical progress of a PPA (audit F-31): optional milestones whose weights total 100%. An official
-// reports one done with evidence; the SK Chairperson verifies it or sends it back. Only verified
-// milestones count. It is never worked out from money (that is the Budget & funding tab).
+// Physical progress of a PPA, worked out by the system (backend utils/progress.js): each project's
+// completed activities out of its activities that are not cancelled, and the program's projects
+// weighted by their allocated budget. Nobody types the percentage in. A program with no projects can
+// still use milestones (audit F-31): an official reports one done with evidence, the SK Chairperson
+// verifies it or sends it back. It is never worked out from money (that is the Budget & funding tab).
 // Below it: every stage change, with who and why (kept even if a progress update is removed).
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
@@ -15,7 +17,46 @@ const fmt = (d) => (d ? new Date(d).toLocaleDateString('en-PH', { month: 'short'
 const who = (u) => (u?.firstName ? `${u.firstName} ${u.lastName}` : '');
 const UNDER_WAY = ['ongoing', 'implemented'];
 
-export default function ProgressPanel({ program: p, canManage, canPlan, canContribute, onChanged }) {
+// the program's progress from its projects (same rule as the server)
+function programProgress(projects = []) {
+  const live = projects.filter((x) => x.status !== 'cancelled');
+  const budget = live.reduce((s, x) => s + (x.allocatedBudget || 0), 0);
+  const weight = (x) => (budget > 0 ? (x.allocatedBudget || 0) / budget : 1 / live.length);
+  return { live, budget, weight, pct: live.length ? Math.round(live.reduce((s, x) => s + weight(x) * (x.progress?.pct || 0), 0) * 10) / 10 : null };
+}
+
+function AutoProgress({ projects }) {
+  const { live, budget, weight, pct } = programProgress(projects);
+  return (
+    <section aria-labelledby="ap-title" className="space-y-3">
+      <div>
+        <h3 id="ap-title" className="font-semibold text-fg">Physical progress</h3>
+        <p className="text-xs text-muted">Worked out from the activities marked Completed. {budget > 0 ? 'Each project counts by its share of the budget.' : 'Each project counts the same until they have budgets.'} Cancelled ones are left out. Spending is shown separately under Budget &amp; funding.</p>
+      </div>
+      <p className="text-2xl font-bold tabular-nums text-fg">{pct}% <span className="text-sm font-normal text-muted">of the work done</span></p>
+      <div className="h-2.5 overflow-hidden rounded-full bg-surface2" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${pct}% of the work done`}><div className="h-full rounded-full bg-success" style={{ width: `${pct}%` }} /></div>
+      <div className="overflow-x-auto rounded-xl border border-border">
+        <table className="w-full text-sm">
+          <caption className="sr-only">Progress by project</caption>
+          <thead className="bg-surface2 text-left text-xs text-muted"><tr><th scope="col" className="px-3 py-2 font-semibold">Project</th><th scope="col" className="px-3 py-2 font-semibold">Activities done</th><th scope="col" className="px-3 py-2 text-right font-semibold">Counts for</th><th scope="col" className="px-3 py-2 text-right font-semibold">Done</th></tr></thead>
+          <tbody className="divide-y divide-border">
+            {live.map((x) => (
+              <tr key={x._id}>
+                <td className="px-3 py-2 text-fg">{x.title}</td>
+                <td className="px-3 py-2 tabular-nums text-muted">{x.progress?.total ? `${x.progress.completed} of ${x.progress.total}` : x.status === 'completed' ? 'Completed' : 'None yet'}</td>
+                <td className="px-3 py-2 text-right tabular-nums text-muted">{Math.round(weight(x) * 1000) / 10}%</td>
+                <td className="px-3 py-2 text-right font-semibold tabular-nums text-fg">{x.progress?.pct ?? 0}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+export default function ProgressPanel({ program: p, projects = [], canManage, canPlan, canContribute, onChanged }) {
+  const auto = projects.some((x) => x.status !== 'cancelled');
   const ms = p.milestones || [];
   const verified = ms.reduce((s, m) => s + (m.verifiedAt ? m.weight : 0), 0);
   const reported = ms.reduce((s, m) => s + (m.doneAt && !m.verifiedAt ? m.weight : 0), 0);
@@ -24,11 +65,12 @@ export default function ProgressPanel({ program: p, canManage, canPlan, canContr
 
   return (
     <div className="space-y-6">
+      {auto ? <AutoProgress projects={projects} /> : (
       <section aria-labelledby="pp-title" className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
             <h3 id="pp-title" className="font-semibold text-fg">Physical progress</h3>
-            <p className="text-xs text-muted">Counts milestones the SK Chairperson verified. Spending is shown separately under Budget &amp; funding.</p>
+            <p className="text-xs text-muted">This program has no projects yet, so its progress counts milestones the SK Chairperson verified. Once it has projects, progress is worked out from their activities. Spending is shown separately under Budget &amp; funding.</p>
           </div>
           {canPlan && !planning && <Button size="sm" variant="outline" onClick={() => setPlanning(true)}>{ms.length ? 'Edit milestones' : 'Plan milestones'}</Button>}
         </div>
@@ -55,6 +97,7 @@ export default function ProgressPanel({ program: p, canManage, canPlan, canContr
           )}
         {ms.length > 0 && !canReport && canContribute && <p className="text-xs text-subtle">Milestones are reported while the program is Ongoing or Completed.</p>}
       </section>
+      )}
 
       <section aria-labelledby="sh-title">
         <h3 id="sh-title" className="font-semibold text-fg">Stage history</h3>

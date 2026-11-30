@@ -12,7 +12,7 @@ const Program = require('../models/Program')
 const AuditLog = require('../models/AuditLog')
 const mongoose = require('mongoose')
 const { accountOf, normalizeStage, categoryForAccount, coExpenseError } = require('../config/budget')
-const { checkExpenseFits } = require('../utils/budgetLedger')
+const { checkExpenseFits, wasApproved } = require('../utils/budgetLedger')
 const { addHistory, firstHistory } = require('../utils/moneyHistory')
 const { checkerFor, checkError } = require('../utils/twoPerson')
 const User = require('../models/User')
@@ -34,16 +34,28 @@ const sameText = (a, b) => String(a || '').trim().toLowerCase() === String(b || 
 // (activity → its project and program, project → its program), so Budget Utilization
 // always rolls the expense up to the right program. Returns { program, project, activity }
 // (null where not set) or { error }.
-const resolvePpa = async ({ program, project, activity } = {}) => {
+const { isApproved } = require('../utils/review')
+const { cancelledError } = require('../utils/cancelledOn')
+// dateSpent: a cancelled activity or project takes only receipts dated on or before the day it was
+// cancelled (money already spent before it stopped); later ones are refused (utils/cancelledOn.js)
+const resolvePpa = async ({ program, project, activity } = {}, dateSpent) => {
   const id = (v) => (v && mongoose.Types.ObjectId.isValid(String(v)) ? String(v) : null)
+  const WITH = 'title program review status statusHistory updatedAt'
   if (id(activity)) {
-    const a = await Activity.findById(activity).select('project program')
+    const a = await Activity.findById(activity).select(`${WITH} project`)
     if (!a) return { error: 'That activity no longer exists.' }
+    // a draft the SK Secretary added isn't part of the plan until the Chairperson approves it
+    if (!isApproved(a)) return { error: `“${a.title}” isn’t approved by the SK Chairperson yet, so no money can be charged to it.` }
+    const cErr = cancelledError(a, dateSpent) // a cancelled project cancels its unfinished activities with it
+    if (cErr) return { error: cErr }
     return { activity: a._id, project: a.project || null, program: a.program || null }
   }
   if (id(project)) {
-    const p = await Project.findById(project).select('program')
+    const p = await Project.findById(project).select(WITH)
     if (!p) return { error: 'That project no longer exists.' }
+    if (!isApproved(p)) return { error: `“${p.title}” isn’t approved by the SK Chairperson yet, so no money can be charged to it.` }
+    const cErr = cancelledError(p, dateSpent)
+    if (cErr) return { error: cErr }
     return { activity: null, project: p._id, program: p.program || null }
   }
   if (id(program)) {
@@ -82,35 +94,18 @@ const getBalance = async () => {
   ]))
   const totalFunds = fundsResult[0]?.total || 0
 
-  // Approved expenses (obligations), split into those whose payments are tracked (Phase 5 on) and
-  // older ones, which count as paid
-  const [expRows, paidRows] = await Promise.all([
-    Expense.aggregate(money.cents([
-      { $match: { status: 'approved', isVoided: false } },
-      { $group: { _id: { $eq: ['$paymentTracked', true] }, total: { $sum: '$amount' } } },
-    ])),
-    Expense.aggregate(money.cents([
-      { $match: { status: 'approved', isVoided: false, paymentTracked: true } },
-      { $unwind: '$payments' },
-      { $match: { 'payments.voided': { $ne: true } } },
-      { $replaceRoot: { newRoot: '$payments' } },
-      { $group: { _id: null, total: { $sum: '$amount' } } },
-    ])),
-  ])
-  const tracked = expRows.find((r) => r._id === true)?.total || 0
-  const older = expRows.find((r) => r._id !== true)?.total || 0
-  const totalExpenses = money.add(tracked, older)       // approved (obligated)
-  const paidTracked = paidRows[0]?.total || 0
-  const totalPaid = money.add(older, paidTracked)        // money that has left
-  const unpaid = money.sub(tracked, paidTracked)         // approved, not yet paid
+  // Approved expenses: an approved expense is spent and paid (no separate payment step, 2026-11-29)
+  const expRows = await Expense.aggregate(money.cents([
+    { $match: { status: 'approved', isVoided: false } },
+    { $group: { _id: null, total: { $sum: '$amount' } } },
+  ]))
+  const totalExpenses = expRows[0]?.total || 0
 
   return {
     totalFunds,
     totalExpenses,
-    totalPaid,
-    unpaid,
-    balance: money.sub(totalFunds, totalPaid),           // cash on hand
-    free: money.sub(money.sub(totalFunds, totalPaid), unpaid), // cash not yet committed
+    balance: money.sub(totalFunds, totalExpenses),        // cash on hand
+    free: money.sub(totalFunds, totalExpenses),           // cash not yet spent (the same, now)
   }
 }
 
@@ -401,7 +396,7 @@ const recordExpense = async (req, res) => {
     const coErr = coExpenseError(account?.cls, finalAmount)
     if (coErr) return res.status(400).json({ message: coErr })
 
-    const ppa = await resolvePpa({ program, project, activity })
+    const ppa = await resolvePpa({ program, project, activity }, dateSpent)
     if (ppa.error) return res.status(400).json({ message: ppa.error })
 
     // The same receipt recorded twice would count the money twice (audit F-25): the same file, or
@@ -423,14 +418,15 @@ const recordExpense = async (req, res) => {
     // left of the PPA's appropriation for this class (the same check approval runs). An expense
     // without a PPA may still be recorded; it must be linked to one before approval.
     if (ppa.program && account) {
-      const fitErr = await checkExpenseFits({ program: ppa.program, budgetClass: account.cls, amount: finalAmount })
+      const fitErr = await checkExpenseFits({ program: ppa.program, project: ppa.project, activity: ppa.activity, budgetClass: account.cls, amount: finalAmount, dateSpent })
       if (fitErr) return res.status(400).json({ message: fitErr.replace(/ before approving\b/, ' first') })
     } else if (ppa.program) {
       // What was bought is not chosen yet, so the budget part is checked at approval; the program
       // itself must still be one money can be spent from
-      const p = await Program.findById(ppa.program).select('title status').lean()
+      const p = await Program.findById(ppa.program).select('title status statusHistory updatedAt').lean()
       const stage = normalizeStage(p?.status)
-      if (stage === 'cancelled') return res.status(400).json({ message: `“${p.title}” is cancelled — choose another program.` })
+      const cErr = stage === 'cancelled' && (!wasApproved(p) ? `“${p.title}” was cancelled before it was approved, so no money can be charged to it.` : cancelledError(p, dateSpent))
+      if (cErr) return res.status(400).json({ message: cErr })
       if (stage === 'proposed') return res.status(400).json({ message: `“${p.title}” is still Proposed. The Chairperson must approve it first (in Programs: attach the SK resolution or approved proposal, then move it to Ongoing) before money is spent from it.` })
     }
 
@@ -450,7 +446,7 @@ const recordExpense = async (req, res) => {
     // they pass every approval check), so the SK is not locked out.
     const head = ['admin', 'sk_chairperson'].includes(req.user.role)
     const checker = await checkerFor(req.user.role)
-    const notYet = head && !checker ? await checkExpenseFits({ program: ppa.program, budgetClass: account?.cls || '', amount: finalAmount }) : null
+    const notYet = head && !checker ? await checkExpenseFits({ program: ppa.program, project: ppa.project, activity: ppa.activity, budgetClass: account?.cls || '', amount: finalAmount, dateSpent }) : null
     const autoApprove = head && !checker && !notYet
 
     const expense = await Expense.create({
@@ -472,7 +468,6 @@ const recordExpense = async (req, res) => {
       ...(autoApprove ? { approvedBy: req.user._id, approvedAt: new Date() } : {}),
       ...firstHistory(req.user, autoApprove ? [{ action: 'approved', by: req.user._id, at: new Date(), reason: '', detail: 'Approved on saving: the SK has no active Treasurer account to check it' }] : []),
       recordedBy: req.user._id,
-      paymentTracked: true,
     })
     if (autoApprove) await syncActivityCost(ppa.activity)
 
@@ -558,8 +553,7 @@ const approveExpense = async (req, res) => {
       return res.status(400).json({ message: `Not enough funds: ₱${balance.free.toLocaleString('en-PH')} of the cash is not yet committed; this expense is ₱${expense.amount.toLocaleString('en-PH')}.` })
     }
 
-    // From now on it is an obligation; the money leaves when it is paid (Disbursement Voucher)
-    if (expense.paymentTracked === undefined || expense.paymentTracked === null) expense.paymentTracked = true
+    // Approved = spent and paid (no separate payment step)
     expense.status = 'approved'
     expense.approvedBy = req.user._id
     expense.approvedAt = new Date()
@@ -626,7 +620,7 @@ const linkExpensePpa = async (req, res) => {
     if (!expense) return res.status(404).json({ message: 'Expense not found.' })
     if (expense.isVoided) return res.status(400).json({ message: 'A voided expense can’t be linked.' })
 
-    const ppa = await resolvePpa(req.body)
+    const ppa = await resolvePpa(req.body, expense.dateSpent)
     if (ppa.error) return res.status(400).json({ message: ppa.error })
     let account = null
     if (req.body.objectCode !== undefined && req.body.objectCode !== '') {
@@ -647,7 +641,7 @@ const linkExpensePpa = async (req, res) => {
     }
     // An approved expense already counts against its PPA — moving it must fit the new PPA too
     if (expense.status === 'approved' && ppa.program) {
-      const moved = { amount: expense.amount, budgetClass: account ? account.cls : expense.budgetClass, program: ppa.program }
+      const moved = { amount: expense.amount, budgetClass: account ? account.cls : expense.budgetClass, program: ppa.program, dateSpent: expense.dateSpent }
       const same = String(expense.program?._id || expense.program) === String(ppa.program) && moved.budgetClass === expense.budgetClass
       if (!same) {
         const fitErr = await checkExpenseFits(moved)
@@ -751,12 +745,16 @@ const getSummary = async (req, res) => {
 
     // Kabataan never see the recorded total funds or balance (SK Chairperson's directive).
     // They see what was spent, plus the year's approved budget and what is left of it.
+    // What was spent is the published year's spending, counted as on the Annual Budget page (not every
+    // expense ever recorded), so "Remaining" is that year's ending balance.
     if (req.user?.role === 'kabataan') {
+      const fy = published?.fiscalYear || year
+      const spentYear = (await require('../utils/budgetLedger').annualSummary(fy)).spent.total
       return res.json({
         kabataanView: true,
-        totalUtilized: balance.totalExpenses,
+        totalUtilized: spentYear,
         expensesByCategory,
-        published: published && published.amount != null ? { ...published, remaining: Math.max(0, money.sub(published.amount, balance.totalExpenses)) } : null,
+        published: published && published.amount != null ? { ...published, remaining: Math.max(0, money.sub(published.amount, spentYear)) } : null,
       })
     }
 
@@ -764,7 +762,6 @@ const getSummary = async (req, res) => {
       ...balance,
       published,
       pendingExpenses: { count: pendingCount, total: pendingTotal[0]?.total || 0 },
-      unpaidExpenses: { count: await Expense.countDocuments({ status: 'approved', isVoided: false, paymentTracked: true, $expr: { $lt: [{ $sum: { $map: { input: { $filter: { input: { $ifNull: ['$payments', []] }, cond: { $ne: ['$$this.voided', true] } } }, in: '$$this.amount' } } }, '$amount'] } }), total: balance.unpaid },
       fundsBySource,
       expensesByCategory,
       spendingByMonth,
@@ -789,16 +786,8 @@ const getLedger = async (req, res) => {
       .populate('activity', 'title')
       .lean()
 
-    // Combine and sort by date. Money out is a payment (Disbursement Voucher); an expense approved
-    // before payments were tracked counts as paid on its date.
-    const out = []
-    for (const e of expenses) {
-      if (e.paymentTracked !== true) { out.push({ ...e, entryType: 'expense', date: e.dateSpent }); continue }
-      for (const p of e.payments || []) {
-        if (p.voided) continue
-        out.push({ ...e, entryType: 'expense', date: p.date, amount: p.amount, dvNumber: p.dvNumber, paymentMode: p.mode, paymentReference: p.reference })
-      }
-    }
+    // Combine and sort by date: money in (funds) and money out (approved expenses, on their date)
+    const out = expenses.map((e) => ({ ...e, entryType: 'expense', date: e.dateSpent }))
     const ledger = [
       ...funds.map(f => ({ ...f, entryType: 'fund', date: f.dateReceived })),
       ...out,
@@ -815,77 +804,6 @@ const getLedger = async (req, res) => {
   } catch (error) {
     serverError(res, error)
   }
-}
-
-// ── Disbursements (audit F-06) ─────────────────────────────────────────────────────────────
-// POST /api/finance/expenses/:id/payments { dvNumber, date, amount, mode, reference?, payee?, note? }
-// The SK Treasurer (custody of the funds, JMC §4.3.4.5) or the Chairperson records a payment on an
-// approved expense. It needs its Disbursement Voucher number (§4.3.5.3), can be partial, never more
-// than what is still unpaid nor than the cash on hand.
-const MODES = ['cash', 'check', 'transfer']
-const unpaidOf = (e) => money.sub(e.amount, money.sum((e.payments || []).filter((p) => !p.voided).map((p) => p.amount)))
-const recordPayment = async (req, res) => {
-  try {
-    const expense = await Expense.findById(req.params.id)
-    if (!expense) return res.status(404).json({ message: 'Expense not found.' })
-    if (expense.isVoided || expense.status !== 'approved') return res.status(400).json({ message: 'Only an approved expense is paid.' })
-    if (expense.paymentTracked !== true) return res.status(400).json({ message: 'This expense was approved before payments were tracked and already counts as paid.' })
-    const b = req.body || {}
-    const dvNumber = typeof b.dvNumber === 'string' ? b.dvNumber.trim().slice(0, 40) : ''
-    const mode = MODES.includes(b.mode) ? b.mode : ''
-    const reference = typeof b.reference === 'string' ? b.reference.trim().slice(0, 60) : ''
-    const amount = money.round(b.amount)
-    const date = b.date ? new Date(b.date) : null
-    if (!dvNumber) return res.status(400).json({ message: 'Enter the Disbursement Voucher number. Every payment out of the SK fund goes through one.' })
-    if (!mode) return res.status(400).json({ message: 'Choose how it was paid: cash, check or bank transfer.' })
-    if (mode !== 'cash' && !reference) return res.status(400).json({ message: mode === 'check' ? 'Enter the check number.' : 'Enter the transfer reference number.' })
-    if (!date || Number.isNaN(date.getTime())) return res.status(400).json({ message: 'Enter the date it was paid.' })
-    // compare calendar days in the Philippines (a date typed as 2026-03-06 is that day in Manila)
-    const phToday = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
-    if (String(b.date).slice(0, 10) > phToday) return res.status(400).json({ message: 'The payment date can’t be in the future.' })
-    if (!(amount > 0)) return res.status(400).json({ message: 'Enter the amount paid.' })
-    const left = unpaidOf(expense)
-    if (amount > left) return res.status(400).json({ message: `Only ₱${left.toLocaleString('en-PH', { minimumFractionDigits: 2 })} of this expense is unpaid.` })
-    const { balance } = await getBalance()
-    if (amount > balance) return res.status(400).json({ message: `The cash on hand is ₱${balance.toLocaleString('en-PH', { minimumFractionDigits: 2 })}; this payment is ₱${amount.toLocaleString('en-PH', { minimumFractionDigits: 2 })}.` })
-    // A voucher number is used once
-    const used = await Expense.exists({ payments: { $elemMatch: { dvNumber, voided: { $ne: true } } } })
-    if (used) return res.status(400).json({ message: `Disbursement Voucher No. ${dvNumber} is already used for another payment.` })
-    expense.payments.push({
-      dvNumber, date, amount, mode, reference,
-      payee: typeof b.payee === 'string' ? b.payee.trim().slice(0, 120) : '',
-      note: typeof b.note === 'string' ? b.note.trim().slice(0, 300) : '',
-      paidBy: req.user._id, at: new Date(),
-    })
-    addHistory(expense, 'paid', req.user, { detail: `Paid ₱${amount} by ${mode}${reference ? ` (${reference})` : ''}, DV No. ${dvNumber}` })
-    await expense.save()
-    await AuditLog.create({
-      user: req.user._id, ipAddress: req.ip, userAgent: req.headers['user-agent'], action: 'RECORD_PAYMENT',
-      details: `${req.user.firstName} ${req.user.lastName} recorded a payment of ₱${amount} on “${expense.title}” — DV No. ${dvNumber}, ${mode}${reference ? ` ${reference}` : ''}. Unpaid now ₱${unpaidOf(expense)}.`,
-    })
-    res.status(201).json({ message: unpaidOf(expense) > 0 ? `Payment recorded. ₱${unpaidOf(expense).toLocaleString('en-PH', { minimumFractionDigits: 2 })} is still unpaid.` : 'Payment recorded. This expense is fully paid.', expense, ...(await getBalance()) })
-  } catch (error) { serverError(res, error) }
-}
-
-// PUT /api/finance/expenses/:id/payments/:pid/void { reason } — a wrong payment is voided and kept
-const voidPayment = async (req, res) => {
-  try {
-    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 300) : ''
-    if (reason.length < 5) return res.status(400).json({ message: 'Write why this payment is voided.' })
-    const expense = await Expense.findById(req.params.id)
-    if (!expense) return res.status(404).json({ message: 'Expense not found.' })
-    const p = expense.payments.id(req.params.pid)
-    if (!p) return res.status(404).json({ message: 'Payment not found.' })
-    if (p.voided) return res.status(400).json({ message: 'Already voided.' })
-    Object.assign(p, { voided: true, voidReason: reason, voidedBy: req.user._id, voidedAt: new Date() })
-    addHistory(expense, 'voided', req.user, { reason, detail: `Payment voided: ₱${p.amount}, DV No. ${p.dvNumber}` })
-    await expense.save()
-    await AuditLog.create({
-      user: req.user._id, ipAddress: req.ip, userAgent: req.headers['user-agent'], action: 'VOID_PAYMENT',
-      details: `${req.user.firstName} ${req.user.lastName} voided the payment of ₱${p.amount} (DV No. ${p.dvNumber}) on “${expense.title}”. Reason: ${reason}`,
-    })
-    res.json({ message: 'Payment voided. It is kept in the record with the reason.', expense, ...(await getBalance()) })
-  } catch (error) { serverError(res, error) }
 }
 
 // ── Saved totals vs the records (audit F-21) ──────────────────────────────────────────────
@@ -912,7 +830,6 @@ const fixReconcile = async (req, res) => {
 
 module.exports = {
   __test_getBalance: getBalance, // for tests only
-  recordPayment, voidPayment,
   verifyFund,
   getReconcile, fixReconcile,
   attachExpenseReceipt,

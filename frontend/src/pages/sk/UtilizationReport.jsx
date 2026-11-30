@@ -39,10 +39,21 @@ const sigDefaults = (s = {}) => ({
 // Build the report's numbers from the year's Annual Budget summary and the PPA overview
 function compose(year, annual, programs, signatories) {
   const ab = annual.annualBudget;
-  const rows = programs.filter((p) => p.status !== 'cancelled').map((p) => ({
-    title: p.title, area: p.area || 'Other programs', referenceCode: p.referenceCode || '', stage: p.status,
-    appropriation: r2(p.totalBudget), spent: r2(p.spent), pending: r2(p.pending), balance: r2(n(p.totalBudget) - n(p.spent)),
-  }));
+  // A cancelled PPA keeps, for the year, the budget the server says still counts (`kept`: all of it
+  // if it had been approved, since money isn't moved to other programs; what it didn't use becomes
+  // savings). Spending not charged to any PPA is its own line. So the totals are the same as on the
+  // dashboard and the Annual Budget page.
+  const rows = programs.filter((p) => p.status !== 'cancelled' || n(p.kept) > 0).map((p) => {
+    const cancelled = p.status === 'cancelled';
+    const appropriation = cancelled ? r2(p.kept) : r2(p.totalBudget);
+    return {
+      title: p.title, area: p.area || 'Other programs', referenceCode: p.referenceCode || '', stage: p.status,
+      appropriation, spent: r2(p.spent), pending: cancelled ? 0 : r2(p.pending), balance: r2(appropriation - n(p.spent)),
+    };
+  });
+  if (n(annual.notCharged) > 0) {
+    rows.push({ title: 'Expenses not charged to a PPA', area: 'Not charged to a PPA', referenceCode: '', stage: '', appropriation: 0, spent: r2(annual.notCharged), pending: 0, balance: r2(-n(annual.notCharged)) });
+  }
   const groups = [];
   for (const row of rows) {
     let g = groups.find((x) => x.area === row.area);

@@ -20,7 +20,6 @@ const EXPECT = {
   'finance.record_expense': ['admin', 'sk_chairperson', 'sk_treasurer'],
   'finance.approve':        ['admin', 'sk_chairperson', 'sk_treasurer'], // the Treasurer: the Chairperson's expenses only (controller)
   'finance.reconcile':      ['admin', 'sk_chairperson'],
-  'finance.disburse':       ['admin', 'sk_chairperson', 'sk_treasurer'], // payments (Disbursement Vouchers), F-06
   'donations.view':         ['admin', 'sk_chairperson', 'sk_secretary', 'sk_treasurer', 'sk_kagawad'],
   'donations.record':       ['admin', 'sk_chairperson', 'sk_treasurer'],
   'donations.accept':       ['admin', 'sk_chairperson'],
@@ -30,13 +29,7 @@ const EXPECT = {
   'budget.prepare':         ['admin', 'sk_chairperson', 'sk_treasurer'],
   'budget.approve':         ['admin', 'sk_chairperson'],
   'budget.reopen':          ['admin', 'sk_chairperson'],
-  'budget.adjust_request':  ['admin', 'sk_chairperson', 'sk_treasurer'],
-  'budget.certify_funds':   ['sk_treasurer'],
-  'budget.adjust_submit':   ['admin', 'sk_chairperson', 'sk_secretary'],
-  'budget.adjust_decide':   ['admin', 'sk_chairperson'],
   'transparency.view':      [...OFFICIALS, 'kabataan'], // not the technical administrator
-  'transparency.publish':   ['admin', 'sk_chairperson'],
-  'transparency.prepare':   ['admin', 'sk_chairperson', 'sk_treasurer', 'sk_secretary'],
   'reports.view':           ['admin', 'sk_chairperson', 'sk_secretary', 'sk_treasurer', 'sk_kagawad'],
   'reports.prepare':        ['admin', 'sk_chairperson', 'sk_secretary', 'sk_treasurer'],
   'reports.reopen':         ['admin', 'sk_chairperson'],

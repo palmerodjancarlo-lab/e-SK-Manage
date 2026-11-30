@@ -3,6 +3,7 @@
 // attendance summary. The data comes from audit-logged endpoints (personal data).
 import * as XLSX from 'xlsx';
 import { escHtml, letterhead, printHtml } from './reports';
+import { timeRange } from './events';
 
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('en-PH', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : '');
 const fmtShort = (d) => (d ? new Date(d).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }) : '');
@@ -48,7 +49,7 @@ const sheetHtml = (heading, infoLines, body) => `
 /* ───────── Event attendance (who checked in) ───────── */
 const eventInfo = (m) => [
   `${m.title}${m.type ? ` (${m.type})` : ''}`,
-  `${fmtDate(m.date)}${m.time ? ` · ${m.time}` : ''}`,
+  `${fmtDate(m.date)}${m.time ? ` · ${timeRange(m)}` : ''}`,
   [m.venue, m.municipality].filter(Boolean).join(', '),
 ].filter(Boolean);
 const pointsNote = (a) => (a.verified ? 'Credited' : 'Held: not yet verified');

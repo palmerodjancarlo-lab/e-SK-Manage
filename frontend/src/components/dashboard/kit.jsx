@@ -50,7 +50,7 @@ export function Ring({ pct = 0, size = 40, stroke = 4.5, color = 'rgb(var(--char
   );
 }
 
-export function DashHeader({ title, sub, actions, chip }) {
+export function DashHeader({ title, sub, actions, chip, extra }) {
   return (
     <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
       <div className="min-w-0">
@@ -60,8 +60,9 @@ export function DashHeader({ title, sub, actions, chip }) {
           {sub}
         </p>
       </div>
-      {actions?.length > 0 && (
-        <div className="flex flex-wrap gap-2">
+      {(actions?.length > 0 || extra) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {extra}
           {actions.map((a) => (
             <Link key={a.to} to={a.to}
               className={cn('inline-flex min-h-[44px] items-center rounded-lg px-4 text-sm font-semibold transition-colors',
@@ -80,8 +81,8 @@ export function DashHeader({ title, sub, actions, chip }) {
 // `note` is for a fact the heading can't carry (a basis, a count); never a restatement of the heading.
 export function Panel({ title, to, linkLabel = 'View all', className, children, note }) {
   return (
-    <section className={cn('flex min-w-0 flex-col border-t border-border pt-4', className)}>
-      <div className="mb-3 flex items-baseline justify-between gap-3">
+    <section className={cn('flex min-w-0 flex-col rounded-xl border border-border bg-surface p-4 shadow-card sm:p-5', className)}>
+      <div className="-mt-1 mb-3 flex items-baseline justify-between gap-3">
         <div className="min-w-0">
           <h2 className="font-display text-lg font-bold tracking-[-0.02em] text-fg">{title}</h2>
           {note && <p className="mt-0.5 text-xs text-subtle">{note}</p>}

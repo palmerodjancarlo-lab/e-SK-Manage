@@ -214,15 +214,10 @@ export default function Members() {
     queryKey: ['sk-members'],
     refetchOnWindowFocus: true,
     queryFn: async () => {
-      // Prefer the admin source (full user docs incl. idVerified);
-      // fall back to /auth/members if this officer lacks admin access.
-      try {
-        const { data } = await api.get('/admin/users');
-        return data.users || data || [];
-      } catch {
-        const { data } = await api.get('/auth/members');
-        return Array.isArray(data) ? data : data.members || data.users || [];
-      }
+      // The Secretary and Treasurer (the only roles on this page) read the officers' roster; the full
+      // admin list is the Chairperson's, so asking for it first only produced a refused request
+      const { data } = await api.get('/auth/members');
+      return Array.isArray(data) ? data : data.members || data.users || [];
     },
   });
 

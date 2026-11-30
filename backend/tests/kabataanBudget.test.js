@@ -39,6 +39,7 @@ beforeEach(() => {
   require('../models/BudgetAdjustment').find = jest.fn().mockReturnValue({ select: () => ({ sort: () => ({ lean: () => Promise.resolve([]) }) }) })
   Setting.findOne = jest.fn(() => ({ select: () => ({ lean: () => Promise.resolve(null) }) }))
   Expense.find = jest.fn(() => ({ select: () => ({ sort: () => ({ limit: () => ({ lean: () => Promise.resolve([]) }) }) }) }))
+  Fund.find = jest.fn(() => ({ select: () => ({ sort: () => ({ limit: () => ({ lean: () => Promise.resolve([]) }) }) }) })) // funds received are always listed now
   Program.find = jest.fn().mockReturnValue(lean([
     { _id: P1, title: 'Kabataan Basketball League', area: 'Sports', status: 'ongoing', fiscalYear: 2026 },
     { _id: P2, title: 'Tree Planting', area: 'Environment', status: 'ongoing', fiscalYear: 2026 },
@@ -89,7 +90,7 @@ test('the copy stays hidden when the Chairperson switched it off; the approved b
 })
 
 
-test('members see the year’s approved expenses with their receipts, unless the SK hides them', async () => {
+test('members always see the year’s approved expenses with their receipts (an old "hide" setting is ignored)', async () => {
   AnnualBudget.findOne = jest.fn(() => ({ select: () => ({ lean: () => Promise.resolve(null) }) }))
   Expense.find = jest.fn(() => ({ select: () => ({ sort: () => ({ limit: () => ({ lean: () => Promise.resolve([
     { _id: 'e1', title: 'Basketballs', amount: 3200, dateSpent: new Date('2026-03-02'), program: P1, receiptPhoto: 'https://res.cloudinary.com/demo/or-1.jpg', receiptNumber: 'OR 1', vendor: 'Sports Center' },
@@ -99,22 +100,21 @@ test('members see the year’s approved expenses with their receipts, unless the
   expect(res._json.expenses[0]).toMatchObject({ title: 'Basketballs', program: 'Kabataan Basketball League', receipt: 'https://res.cloudinary.com/demo/or-1.jpg' })
   Setting.findOne = jest.fn(() => ({ select: () => ({ lean: () => Promise.resolve({ showReceipts: false }) }) }))
   res = await run()
-  expect(res._json.expenses).toEqual([])
+  expect(res._json.showReceipts).toBe(true)
+  expect(res._json.expenses).toHaveLength(1)
 })
 
 
-test('the money received is listed only when the Chairperson turns it on', async () => {
+test('members always see the money the SK received this year', async () => {
   AnnualBudget.findOne = jest.fn(() => ({ select: () => ({ lean: () => Promise.resolve(null) }) }))
   Fund.find = jest.fn(() => ({ select: () => ({ sort: () => ({ limit: () => ({ lean: () => Promise.resolve([
     { _id: 'f1', source: 'Barangay Tawiran — 10% share', sourceType: 'barangay_allocation', amount: 209642.25, dateReceived: new Date('2026-01-16'), purpose: 'SK Fund' },
   ]) }) }) }) }))
-  let res = await run()
-  expect(res._json.showFundsReceived).toBe(false)
-  expect(res._json.received).toEqual([])
-  expect(Fund.find).not.toHaveBeenCalled()
-  Setting.findOne = jest.fn(() => ({ select: () => ({ lean: () => Promise.resolve({ showFundsReceived: true }) }) }))
-  res = await run()
+  const res = await run()
+  expect(res._json.showFundsReceived).toBe(true)
   expect(res._json.received[0]).toMatchObject({ source: 'Barangay Tawiran — 10% share', amount: 209642.25 })
+  // only recorded, verified funds: no voided or still-to-verify entries
+  expect(Fund.find).toHaveBeenCalledWith(expect.objectContaining({ isVoided: false, needsVerification: { $ne: true } }))
 })
 
 // Members' overview (docs/UI_VISUALIZATION_PLAN.md §3.5): approved records only, nothing private
@@ -126,8 +126,8 @@ describe('member overview', () => {
   beforeEach(() => {
     AnnualBudget.findOne = jest.fn().mockReturnValue(lean({ status: 'approved', beginningBalance: 1000, tenPercentShare: 40000, otherReceipts: 0, supplements: [{ amount: 5000 }] }))
     jest.spyOn(flowMod, 'moneyFlow').mockResolvedValue({ programs: [
-      { _id: P1, title: 'Kabataan Basketball League', stage: 'ongoing', allocated: 20000, obligated: 5100, disbursed: 3000, progress: 40 },
-      { _id: HIDDEN, title: 'Hidden program', stage: 'proposed', allocated: 9000, obligated: 0, disbursed: 0, progress: null },
+      { _id: P1, title: 'Kabataan Basketball League', stage: 'ongoing', allocated: 20000, obligated: 5100, progress: 40 },
+      { _id: HIDDEN, title: 'Hidden program', stage: 'proposed', allocated: 9000, obligated: 0, progress: null },
     ], mismatches: 3 })
     Project.find = jest.fn().mockReturnValue(lean([{ program: P1, title: 'Finals', allocatedBudget: 8000, status: 'planned' }]))
     BudgetAdjustment.find = jest.fn().mockReturnValue({ select: () => ({ sort: () => ({ lean: () => Promise.resolve([
@@ -142,28 +142,23 @@ describe('member overview', () => {
     const o = d.overview
     expect(o.budget).toMatchObject({ total: 46000, beginningBalance: 1000, tenPercentShare: 40000, supplements: 5000 })
     expect(o.programs.map((p) => p.title)).toEqual(['Kabataan Basketball League']) // only programs members can see
-    expect(o.programs[0]).toMatchObject({ allocated: 20000, obligated: 5100, disbursed: 3000, progress: 40 })
+    expect(o.programs[0]).toMatchObject({ allocated: 20000, obligated: 5100, progress: 40 })
+    expect(o).not.toHaveProperty('adjustments') // budget adjustments were removed (2026-11-29)
     expect(o.programs[0].projects).toEqual([{ title: 'Finals', allocated: 8000, status: 'planned' }])
     expect(o).not.toHaveProperty('mismatches')
   })
 
-  test('applied adjustments only, a hidden program unnamed, no reasons', async () => {
+  test('a program members cannot see is not named', async () => {
     const { _json: d } = await run()
-    expect(BudgetAdjustment.find).toHaveBeenCalledWith({ fiscalYear: 2026, status: 'applied' })
-    const a = d.overview.adjustments[0]
-    expect(a).toMatchObject({ type: 'realignment', resolution: '2026-07', total: 2000 })
-    expect(a.lines).toEqual([{ from: 'another program', to: 'Kabataan Basketball League', amount: 2000 }])
-    expect(JSON.stringify(d.overview)).not.toContain('internal reason')
     expect(JSON.stringify(d.overview)).not.toContain('Hidden program')
   })
 
-  test('budgets hidden by the Chairperson stay hidden', async () => {
+  test('program budgets are always shown, even if an old setting said to hide them', async () => {
     Setting.findOne = jest.fn(() => ({ select: () => ({ lean: () => Promise.resolve({ showProgramBudgets: false }) }) }))
     const { _json: d } = await run()
-    expect(d.overview.budget.allocated).toBeNull()
-    expect(d.overview.programs[0].allocated).toBeNull()
-    expect(d.overview.programs[0].projects).toEqual([])
-    expect(Project.find).not.toHaveBeenCalled()
+    expect(d.overview.showBudgets).toBe(true)
+    expect(d.overview.programs[0].allocated).toBe(20000)
+    expect(d.overview.programs[0].projects).toEqual([{ title: 'Finals', allocated: 8000, status: 'planned' }])
   })
 
   test('the budget figure and its sources are always shown once the budget is approved', async () => {
@@ -175,6 +170,6 @@ describe('member overview', () => {
   test('a budget that is not approved shows nothing from the plan', async () => {
     AnnualBudget.findOne = jest.fn().mockReturnValue(lean({ status: 'draft', tenPercentShare: 40000 }))
     const { _json: d } = await run()
-    expect(d.overview).toMatchObject({ approved: false, budget: null, programs: [], adjustments: [] })
+    expect(d.overview).toMatchObject({ approved: false, budget: null, programs: [] })
   })
 })

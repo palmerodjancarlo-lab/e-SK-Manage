@@ -6,6 +6,7 @@ const Registration = require('../models/Registration')
 const User         = require('../models/User')
 const { isBeforeToday, phDay } = require('../utils/dates')
 const { cleanTitle } = require('../utils/announcementTitle')
+const { notifyAnnouncementPosted } = require('../utils/notify')
 
 // Registration from an announcement is open when it is turned on and not past its last day
 const regClosed = (ann) => !ann.registration?.open || (ann.registration.closesAt && isBeforeToday(ann.registration.closesAt))
@@ -109,6 +110,7 @@ const createAnnouncement = async (req, res) => {
       details: `Created announcement: ${announcement.title}`
     }).catch(() => {})
 
+    await notifyAnnouncementPosted(announcement, req.user) // members and the other officials, in the bell
     res.status(201).json({ message: 'Announcement created', announcement })
   } catch (error) {
     serverError(res, error)

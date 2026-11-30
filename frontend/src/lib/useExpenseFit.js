@@ -33,8 +33,8 @@ export default function useExpenseFit({ program, objectCode, amount }) {
   else if (cash != null && amt > cash) problem = `Only ${peso(cash)} of funds is recorded. The Chairperson must record the money received first (Record fund).`;
   else if (!program) problem = '';
   else if (p && p.status === 'proposed') problem = `“${p.title}” is still Proposed. The Chairperson must approve it first (in Programs: attach the SK resolution or approved proposal, then move it to Ongoing) before money is spent from it.`;
-  else if (p && cls && appropriated === 0) problem = `“${p.title}” has no ${CLASS_NAME[cls]} budget. The Chairperson must add it to the program’s budget first (realignment), or choose another item under What was bought.`;
-  else if (left != null && amt > left) problem = `This is ${peso(amt)} but only ${peso(Math.max(0, left))} of ${CLASS_NAME[cls]} is left in “${p.title}”. The Chairperson must increase the program’s budget first (realignment).`;
+  else if (p && cls && appropriated === 0) problem = `“${p.title}” has no ${CLASS_NAME[cls]} budget. Choose another item under What was bought, or the Chairperson can add money with a supplemental budget.`;
+  else if (left != null && amt > left) problem = `This is ${peso(amt)} but only ${peso(Math.max(0, left))} of ${CLASS_NAME[cls]} is left in “${p.title}”. Money isn’t moved from other programs; the Chairperson can add money with a supplemental budget.`;
 
   return { p, cls, appropriated, spent, left, cash, amt, problem, note, loading: !!program && (ppaQ.isLoading || ref.isLoading) };
 }

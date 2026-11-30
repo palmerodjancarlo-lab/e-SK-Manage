@@ -8,10 +8,21 @@ const serverError = require('../utils/serverError')
 
 const HEAD = ['admin', 'sk_chairperson']
 // Officers who prepare the SK's plans and reports (the Secretary is the usual "Prepared by")
-// Who prepares each report: the budget reports are the SK Treasurer's, the plans (ABYIP, CBYDP) the SK Secretary's
-const PREPARER_FOR = { annual_budget: 'sk_treasurer', utilization: 'sk_treasurer', abyip: 'sk_secretary', cbydp: 'sk_secretary' }
-const PREPARER_LABEL = { sk_treasurer: 'SK Treasurer', sk_secretary: 'SK Secretary' }
-const LABEL = { annual_budget: 'Annual Budget', utilization: 'Fund Utilization report', abyip: 'ABYIP', cbydp: 'CBYDP' }
+// Who prepares each report (team, 2026-11-30): the SK Treasurer prepares the Annual Budget, the Fund
+// Utilization report, the ABYIP and the CBYDP; the SK Secretary's only report is the Accomplishment Report.
+// Who may be given each task: Programs & Projects and Meetings & Events go to the SK Secretary,
+// Announcements to any official but the Treasurer
+const PREPARER_FOR = { annual_budget: ['sk_treasurer'], utilization: ['sk_treasurer'], abyip: ['sk_treasurer'], cbydp: ['sk_treasurer'],
+  accomplishment_report: ['sk_secretary'],
+  programs: ['sk_secretary'], events: ['sk_secretary'], announcements: ['sk_secretary', 'sk_kagawad'] }
+const PREPARER_LABEL = { annual_budget: 'the SK Treasurer', utilization: 'the SK Treasurer', abyip: 'the SK Treasurer', cbydp: 'the SK Treasurer',
+  accomplishment_report: 'the SK Secretary',
+  programs: 'the SK Secretary', events: 'the SK Secretary', announcements: 'the SK Secretary or an SK Member' }
+const LABEL = { annual_budget: 'Annual Budget', utilization: 'Fund Utilization report', abyip: 'ABYIP', cbydp: 'CBYDP',
+  accomplishment_report: 'Accomplishment Report',
+  programs: 'Programs & Projects', events: 'Meetings & Events', announcements: 'Announcements' }
+const TASKS = ['programs', 'events', 'announcements'] // work on a page, not a report to prepare
+const PAGE = { programs: '/sk/programs', events: '/sk/meetings', announcements: '/sk/announcements' }
 const isId = (v) => typeof v === 'string' && mongoose.Types.ObjectId.isValid(v)
 const name = (u) => `${u.firstName} ${u.lastName}`
 
@@ -33,21 +44,21 @@ const createTask = async (req, res) => {
     if (!kind) return res.status(400).json({ message: 'Choose the report.' })
     if (!Number.isInteger(fiscalYear) || fiscalYear < 2000 || fiscalYear > 2100) return res.status(400).json({ message: 'Choose the fiscal year.' })
     if (!isId(req.body.assignedTo)) return res.status(400).json({ message: 'Choose who prepares it.' })
-    const role = PREPARER_FOR[kind]
-    const who = await User.findOne({ _id: req.body.assignedTo, role, isActive: true }).select('firstName lastName role')
-    if (!who) return res.status(400).json({ message: `The ${LABEL[kind]} is prepared by the ${PREPARER_LABEL[role]}.` })
+    const who = await User.findOne({ _id: req.body.assignedTo, role: { $in: PREPARER_FOR[kind] }, isActive: true }).select('firstName lastName role')
+    if (!who) return res.status(400).json({ message: TASKS.includes(kind) ? `${LABEL[kind]} can be assigned to ${PREPARER_LABEL[kind]}.` : `The ${LABEL[kind]} is prepared by ${PREPARER_LABEL[kind]}.` })
+    if (TASKS.includes(kind) && String(req.body.note || '').trim().length < 5) return res.status(400).json({ message: 'Write what needs to be done.' })
     let dueDate = null
     if (req.body.dueDate) {
       dueDate = new Date(req.body.dueDate)
       if (Number.isNaN(dueDate.getTime())) return res.status(400).json({ message: 'Enter a valid due date.' })
     }
     const task = await ReportTask.create({ kind, fiscalYear, assignedTo: who._id, dueDate, note: String(req.body.note || '').trim().slice(0, 500), createdBy: req.user._id })
-    const what = `${LABEL[kind]} FY ${fiscalYear}`
+    const what = TASKS.includes(kind) ? LABEL[kind] : `${LABEL[kind]} FY ${fiscalYear}`
     if (String(who._id) !== String(req.user._id)) {
       await Notification.create({
-        user: who._id, type: 'REPORT_ASSIGNED', title: `Prepare the ${what}`,
+        user: who._id, type: 'REPORT_ASSIGNED', title: TASKS.includes(kind) ? `Task: ${what}` : `Prepare the ${what}`,
         message: `${name(req.user)} assigned it to you${dueDate ? `, due ${dueDate.toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' })}` : ''}.${task.note ? ` ${task.note}` : ''}`,
-        link: '/sk/reports',
+        link: PAGE[kind] || '/sk/reports',
       }).catch(() => {})
     }
     await AuditLog.create({ user: req.user._id, action: 'ASSIGN_REPORT', details: `${name(req.user)} assigned the ${what} to ${name(who)}` })

@@ -4,7 +4,7 @@ import { parseTimeText } from '../../lib/events';
 
 const HOURS = Array.from({ length: 12 }, (_, i) => String(i + 1));
 const MINUTES = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0'));
-const SELECT = 'h-12 w-full rounded-xl border border-border bg-surface px-3 text-base text-fg focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 sm:text-sm';
+const SELECT = 'h-12 w-full rounded-xl border border-border bg-surface px-3 text-base text-fg focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 sm:text-sm disabled:cursor-not-allowed disabled:opacity-50';
 
 // "9:30 AM" → { h: '9', m: '30', ap: 'AM' }; minutes are kept to the 5-minute steps shown
 const partsOf = (text) => {
@@ -14,7 +14,7 @@ const partsOf = (text) => {
   return { h: String(t.h % 12 || 12), m, ap: t.h >= 12 ? 'PM' : 'AM' };
 };
 
-export default function TimeSelect({ value, onChange, label = 'Time', hint = 'Optional. Without a time, it is set to 8:00 AM.' }) {
+export default function TimeSelect({ value, onChange, label = 'Time', hint = 'Optional. Without a time, it is set to 8:00 AM.', disabled = false }) {
   const p = partsOf(value);
   const set = (next) => {
     const v = { ...p, ...next };
@@ -24,14 +24,14 @@ export default function TimeSelect({ value, onChange, label = 'Time', hint = 'Op
     <fieldset>
       <legend className="label">{label}</legend>
       <div className="grid grid-cols-[1fr_1fr_1fr] gap-2">
-        <select aria-label="Hour" className={SELECT} value={p.h} onChange={(e) => set({ h: e.target.value })}>
+        <select aria-label={`${label}: hour`} className={SELECT} value={p.h} disabled={disabled} onChange={(e) => set({ h: e.target.value })}>
           <option value="">Hour</option>
           {HOURS.map((h) => <option key={h} value={h}>{h}</option>)}
         </select>
-        <select aria-label="Minutes" className={SELECT} value={p.m} disabled={!p.h} onChange={(e) => set({ m: e.target.value })}>
+        <select aria-label={`${label}: minutes`} className={SELECT} value={p.m} disabled={disabled || !p.h} onChange={(e) => set({ m: e.target.value })}>
           {MINUTES.map((m) => <option key={m} value={m}>{m}</option>)}
         </select>
-        <select aria-label="AM or PM" className={SELECT} value={p.ap} disabled={!p.h} onChange={(e) => set({ ap: e.target.value })}>
+        <select aria-label={`${label}: AM or PM`} className={SELECT} value={p.ap} disabled={disabled || !p.h} onChange={(e) => set({ ap: e.target.value })}>
           <option value="AM">AM</option>
           <option value="PM">PM</option>
         </select>

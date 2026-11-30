@@ -53,7 +53,7 @@ const getPublicOverview = async (req, res) => {
       })),
       events: (rawEvents || []).map((m) => ({
         _id: m._id, title: m.title, type: m.type || 'Event',
-        date: m.date, time: m.time || '', venue: m.venue || '',
+        date: m.date, time: m.time || '', endTime: m.endTime || '', venue: m.venue || '',
       })),
       projects: (rawProjects || []).map((p) => ({
         _id: p._id, title: p.title, category: (p.category === 'Other' && p.categoryOther) || p.category || 'Program', area: p.area || '',

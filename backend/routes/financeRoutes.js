@@ -9,10 +9,9 @@ const {
   getSummary, getLedger,
   getReconcile, fixReconcile,
   verifyFund,
-  recordPayment, voidPayment,
 } = require('../controllers/financeController')
 const {
-  getAbyipPrefill, getCbydpPrefill, getAnnualBudgetPrefill,
+  getAbyipPrefill, getCbydpPrefill, getAnnualBudgetPrefill, getAccomplishmentPrefill,
   listReports, listPublishedUtilization, reopenReport, getReport, saveReport, updateReport, deleteReport,
 } = require('../controllers/reportController')
 
@@ -33,8 +32,6 @@ router.put('/expenses/:id/receipt',  protect, can('finance.record_expense'), att
 router.put('/expenses/:id/approve',  protect, can('finance.approve'),        approveExpense)
 router.put('/expenses/:id/reject',   protect, can('finance.approve'),        rejectExpense)
 router.put('/expenses/:id/void',     protect, can('finance.void'),           voidExpense)
-router.post('/expenses/:id/payments',          protect, can('finance.disburse'), recordPayment) // Disbursement Voucher (F-06)
-router.put('/expenses/:id/payments/:pid/void', protect, can('finance.void'),     voidPayment)
 router.put('/expenses/:id/ppa',      protect, can('finance.charge'),         linkExpensePpa)
 
 // ── Summary / Ledger
@@ -43,7 +40,7 @@ router.get('/summary', protect, can('transparency.view'), getSummary)
 router.get('/ledger',  protect, can('finance.view'), getLedger)
 // Saved totals checked against the records; the Chairperson recalculates them (audit F-21)
 router.get('/reconcile',  protect, can('finance.view'), getReconcile)
-// Registers (Phase 8): obligations, disbursements, donations, budget adjustments
+// Fund utilization (was "registers"): approved expenses and donations
 router.get('/registers/:type', protect, can('finance.view'), require('../controllers/registerController').getRegister)
 router.post('/reconcile', protect, can('finance.reconcile'), fixReconcile)
 
@@ -58,6 +55,7 @@ router.delete('/report-tasks/:id',     protect, can('reports.assign'),   tasks.c
 
 router.get('/reports/abyip/prefill',          protect, can('reports.view'),    getAbyipPrefill)          // must precede /reports/:id
 router.get('/reports/cbydp/prefill',          protect, can('reports.view'),    getCbydpPrefill)
+router.get('/reports/accomplishment/prefill', protect, can('reports.view'),    getAccomplishmentPrefill)
 router.get('/reports/annual-budget/prefill',  protect, can('reports.view'),    getAnnualBudgetPrefill)
 router.get('/reports',                        protect, can('reports.view'),    listReports)
 // KK members see the Fund Utilization reports the SK finalized (before '/reports/:id')

@@ -3,13 +3,12 @@
 // only what GET /programs/public sends (approved spending, budgets when the SK shows them).
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, CalendarDays, Wallet, Layers, UserRound, Users, MapPin, HandHeart, FolderOpen, Megaphone } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CalendarDays, Wallet, Layers, UserRound, Users, MapPin, HandHeart, FolderOpen, Megaphone, FileText, ExternalLink } from 'lucide-react';
 import { cn, peso } from '../../lib/utils';
 import { memberStageLabel } from '../../lib/programs';
 import { usePublicPrograms, usedText, datesText, dayText, asStage } from '../../lib/publicPrograms';
 import { Spinner, EmptyState } from '../../components/ui';
 import { ProgramPicture, StagePill } from '../../components/programs/ProgramList';
-import StageTrack from '../../components/programs/StageTrack';
 
 const card = 'rounded-2xl border border-border/80 bg-surface shadow-card';
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -70,6 +69,8 @@ function ProjectCard({ project: p, program }) {
   );
 }
 
+const DOC_WORD = { proposal: 'Proposal', activity_design: 'Activity design', resolution: 'SK Resolution', budget: 'Budget', attendance: 'Attendance sheet', report: 'Report', quotation: 'Quotation', contract: 'Contract', photo: 'Photo' };
+
 export function PhotoGrid({ photos = [], empty }) {
   if (!photos.length) return <p className="py-6 text-center text-sm text-muted">{empty}</p>;
   return (
@@ -97,7 +98,9 @@ export default function KabProgramPage() {
 
   const projects = g.projects || [];
   const who = [g.beneficiaryCount != null ? `${g.beneficiaryCount.toLocaleString()} people` : '', (g.beneficiaryGroups || []).join(', '), g.openAge ? 'open to all ages' : '', g.targetBeneficiaries].filter(Boolean).join(' · ');
-  const tabs = [['projects', 'Projects', projects.length], ['updates', 'Updates', (g.updates || []).length], ['photos', 'Photos', (g.photos || []).length]];
+  const docs = g.documents || [];
+  // the Documents tab shows only when the SK shared a document with members (e.g. the activity design)
+  const tabs = [['projects', 'Projects', projects.length], ['updates', 'Updates', (g.updates || []).length], ['photos', 'Photos', (g.photos || []).length], ...(docs.length ? [['documents', 'Documents', docs.length]] : [])];
 
   return (
     <div className="space-y-5">
@@ -128,7 +131,6 @@ export default function KabProgramPage() {
             </div>
           </div>
         </div>
-        <div className="mt-6 border-t border-border pt-5"><StageTrack status={g.status} labelOf={memberStageLabel} /></div>
       </section>
 
       {(g.supporters || []).length > 0 && (
@@ -168,6 +170,21 @@ export default function KabProgramPage() {
       )}
 
       {tab === 'photos' && <section aria-label="Photos" className={cn(card, 'p-4 sm:p-6')}><PhotoGrid photos={g.photos} empty="No photos yet." /></section>}
+
+      {tab === 'documents' && (
+        <section aria-label="Documents" className={cn(card, 'divide-y divide-border')}>
+          {docs.map((d) => (
+            <a key={d._id} href={d.url} target="_blank" rel="noreferrer" className="flex min-h-[56px] items-center gap-3 px-4 py-3 hover:bg-surface2/60 sm:px-6">
+              <FileText aria-hidden="true" className="h-5 w-5 shrink-0 text-primary" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-semibold text-fg">{d.name}</span>
+                <span className="block text-xs text-subtle">{DOC_WORD[d.docType] || 'Document'}{d.docDate ? ` · ${dayText(d.docDate)}` : ''}</span>
+              </span>
+              <ExternalLink aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
+            </a>
+          ))}
+        </section>
+      )}
     </div>
   );
 }

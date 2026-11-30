@@ -15,14 +15,13 @@ import { useAuth } from '../../context/auth-store';
 import {
   DashHeader, Panel, KpiStrip, MonthlySpend, HBars, PpaRings, TaskList, Leaderboard, EventList, AttendanceChart, Empty,
 } from '../../components/dashboard/kit';
-import ToDo from '../../components/dashboard/ToDo';
-import { Ledger, BudgetUse, MonthlyTrend, ObligatedVsPaid, ProgramFinanceTable, StageBreakdown, PhysicalProgress, YearPicker } from '../../components/dashboard/charts';
+import { Ledger, BudgetUse, MonthlyTrend, SpentByProgram, ProgramFinanceTable, StageBreakdown, PhysicalProgress, YearPicker } from '../../components/dashboard/charts';
 import { useMoneyFlow, useTermYears } from '../../lib/moneyFlow';
 import MoneyFlow from '../../components/dashboard/MoneyFlow';
-import { useMoneyTodo, moneyTodoItems } from '../../lib/moneyTodo';
-import { useAnnualBudget, useCommittees } from '../../lib/budget';
+import { useCommittees } from '../../lib/budget';
 import { stageOf } from '../../lib/programs';
 import { roleLabel } from '../../lib/roles';
+import { timeRange } from '../../lib/events';
 import { peso, num } from '../../components/dashboard/format';
 
 const asArray = (d) => (Array.isArray(d) ? d : d?.meetings || d?.programs || d?.announcements || d?.projects || d?.users || d?.expenses || []);
@@ -99,24 +98,12 @@ const useFinance = () => {
   };
 };
 
-const plural = (n, one, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`;
-// Reports the Chairperson assigned to this officer and not yet done
-const useReportTasks = () => {
-  const q = useQuery({ queryKey: ['report-tasks'], retry: false, queryFn: () => safeGet('/finance/report-tasks') });
-  const labels = q.data?.labels || {};
-  return (q.data?.tasks || []).filter((t) => t.status !== 'done' && t.status !== 'cancelled')
-    .map((t) => ({ ...t, label: `${labels[t.kind] || 'report'} ${t.fiscalYear || ''}`.trim() }));
-};
-
-const eventMeta = (m) => [shortDay(dateOf(m)), m.time, m.venue || m.location].filter(Boolean).join(' · ');
+const eventMeta = (m) => [shortDay(dateOf(m)), timeRange(m), m.venue || m.location].filter(Boolean).join(' · ');
 
 /* ─────────────── TREASURER ─────────────── */
 // What is waiting on the Treasurer, three money figures, each program's budget, the latest expenses
 function TreasurerDash() {
   const expQ = useQuery({ queryKey: ['dash-expenses'], queryFn: () => safeList('/finance/expenses') });
-  const abQ = useAnnualBudget(YEAR);
-  const tasks = useReportTasks();
-  const todoQ = useMoneyTodo();
   const all = useMemo(() => asArray(expQ.data), [expQ.data]);
   const recent = useMemo(() => [...all].sort((a, b) => new Date(b.dateSpent || b.createdAt) - new Date(a.dateSpent || a.createdAt)).slice(0, 5), [all]);
   const f = useFinance();
@@ -128,33 +115,22 @@ function TreasurerDash() {
   const fb = flow?.budget || {};
   const busy = flowQ.isLoading;
   const fig = (v) => (busy ? '…' : peso(v));
-  const noReceipt = all.filter((e) => e.status === 'pending' && !e.isVoided && !e.receiptPhoto);
   const STATUS = { approved: 'text-success', pending: 'text-warning', rejected: 'text-danger' };
 
   return (
     <>
-      <ToDo loading={expQ.isLoading || abQ.isLoading}
-        items={[
-          { key: 'ab', icon: PieIcon, show: !abQ.isLoading && !abQ.data?.annualBudget, text: `Enter the ${YEAR} Annual Budget`, detail: 'Copy the figures from the SK’s approved Annual Budget', action: 'Open', to: '/sk/budget' },
-          ...moneyTodoItems(todoQ.data, '/sk'),
-          { key: 'rcpt', icon: Receipt, show: noReceipt.length > 0, text: `Attach the receipt to ${plural(noReceipt.length, 'expense')}`, detail: 'The Chairperson can’t approve an expense without its receipt', action: 'Open', to: '/sk/finance?tab=expenses' },
-          ...tasks.map((t) => ({ key: t._id, icon: FileText, text: `Prepare the ${t.label}`, detail: t.dueDate ? `Due ${shortDay(new Date(t.dueDate))}` : 'Assigned by the Chairperson', action: 'Open', to: '/sk/reports' })),
-        ]} />
 
       <YearPicker value={fy} onChange={setFy} years={termYears.years.includes(YEAR) ? termYears.years : [...termYears.years, YEAR]} term={termYears.term} />
-      <Ledger label="The year's money" items={[
-        { label: 'Approved budget', value: busy ? '…' : fb.approved == null ? 'Not approved' : peso(fb.approved), note: fb.approved == null ? `The ${fy} Annual Budget is still a draft` : 'Funds available in the approved Annual Budget', to: '/sk/budget' },
-        { label: 'Allocated', value: fig(ft.allocated), note: 'Total of the program budgets', to: '/sk/budget' },
-        { label: 'Unallocated budget', value: busy ? '…' : fb.unallocated == null ? '—' : peso(fb.unallocated), tone: fb.unallocated < 0 ? 'text-danger' : undefined, note: 'Approved budget not yet given to a program', to: '/sk/budget' },
-        { label: 'Cash on hand', value: f.loading ? '…' : peso(f.balance), tone: f.balance < 0 ? 'text-danger' : undefined, note: 'Verified funds received, less payments', to: '/sk/finance' },
-        { label: 'Obligated', value: fig(ft.obligated), note: 'Approved expenses, paid or not', to: '/sk/finance?tab=expenses' },
-        { label: 'Disbursed', value: fig(ft.disbursed), note: 'Paid out by Disbursement Voucher', to: '/sk/registers' },
-        { label: 'Unpaid obligations', value: fig(ft.unpaid), tone: ft.unpaid > 0 ? 'text-warning' : undefined, note: 'Approved but not yet paid', to: '/sk/finance?tab=expenses' },
-        { label: 'Unobligated balance', value: fig(ft.uncommitted), tone: ft.uncommitted < 0 ? 'text-danger' : undefined, note: 'Allocated but not yet committed', to: '/sk/budget' },
+      {/* the four figures the Treasurer needs, in plain words (groupmate review, 2026-11-29) */}
+      <Ledger label="The year's money" cols={4} items={[
+        { label: 'Annual Budget', value: busy ? '…' : fb.approved == null ? 'Not approved' : peso(fb.approved), note: fb.approved == null ? `The ${fy} Annual Budget is still a draft` : `The SK Fund for ${fy}`, to: '/sk/budget' },
+        { label: 'Allocated Budget', value: fig(ft.allocated), note: fb.unallocated == null ? 'Given to programs' : `${peso(fb.unallocated)} not allocated yet`, to: '/sk/budget' },
+        { label: 'Spent', value: fig(ft.obligated), note: 'Approved expenses', to: '/sk/finance?tab=expenses' },
+        { label: 'Cash on hand', value: f.loading ? '…' : peso(f.balance), tone: f.balance < 0 ? 'text-danger' : undefined, note: 'Money received, less approved expenses', to: '/sk/finance' },
       ]} />
 
-      <div className="grid gap-x-8 gap-y-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
-        <div className="space-y-6">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
+        <div className="space-y-4">
           <Panel title={`${fy} budget use`} to="/sk/budget" linkLabel="Annual Budget">
             <BudgetUse flow={flow} loading={busy} error={flowQ.isError} />
           </Panel>
@@ -178,17 +154,17 @@ function TreasurerDash() {
             )}
           </Panel>
         </div>
-        <div className="space-y-6">
-          <Panel title="Obligated and paid out, by month" to="/sk/registers" linkLabel="Registers">
+        <div className="space-y-4">
+          <Panel title="Spent per month" to="/sk/registers" linkLabel="Fund utilization">
             <MonthlyTrend flow={flow} loading={busy} error={flowQ.isError} checkTo="/sk/finance?tab=expenses" />
           </Panel>
-          <Panel title="Obligations and payments by program" to="/sk/budget" linkLabel="Annual Budget">
-            <ObligatedVsPaid flow={flow} loading={busy} error={flowQ.isError} />
+          <Panel title="Budget and spending by program" to="/sk/budget" linkLabel="Annual Budget">
+            <SpentByProgram flow={flow} loading={busy} error={flowQ.isError} />
           </Panel>
         </div>
       </div>
 
-      <Panel title="Money per program" to="/sk/registers" linkLabel="Registers">
+      <Panel title="Budget per program" to="/sk/registers" linkLabel="Fund utilization">
         <ProgramFinanceTable flow={flow} loading={busy} error={flowQ.isError} />
       </Panel>
     </>
@@ -200,33 +176,17 @@ function TreasurerDash() {
 function SecretaryDash({ now }) {
   const ev = useMeetings(now);
   const annQ = useQuery({ queryKey: ['announcements'], queryFn: () => safeList('/announcements') });
-  const pickQ = useQuery({ queryKey: ['redemptions', 'pending'], retry: false, queryFn: async () => (await safeGet('/rewards/redemptions', { status: 'pending' }))?.redemptions || [] });
-  const tasks = useReportTasks();
-  const todoQ = useMoneyTodo();
   const announcements = useMemo(() => asArray(annQ.data), [annQ.data]);
   const recentAnn = useMemo(() => [...announcements].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)).slice(0, 4), [announcements]);
   // Meetings that already happened and still have no minutes, oldest first
   const needMinutes = ev.past.filter((m) => !m.minutes?.text).reverse();
-  const thisWeek = ev.upcoming.filter((m) => dateOf(m).getTime() - now < 7 * 864e5);
-  const pickups = (pickQ.data || []).length;
   const thisMonth = announcements.filter((a) => { const d = new Date(a.createdAt); const n = new Date(now); return d.getMonth() === n.getMonth() && d.getFullYear() === n.getFullYear(); }).length;
 
   return (
     <>
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <ToDo loading={ev.loading}
-          items={[
-            ...moneyTodoItems(todoQ.data, '/sk'),
-            ...needMinutes.slice(0, 3).map((m) => ({ key: `min-${m._id}`, icon: PenSquare, text: `Write the minutes of ${m.title}`, detail: `Held ${shortDay(dateOf(m))}`, action: 'Write minutes', to: `/sk/meetings?minutes=${m._id}` })),
-            { key: 'moremin', icon: PenSquare, show: needMinutes.length > 3, text: `${num(needMinutes.length - 3)} more meetings without minutes`, action: 'Open', to: '/sk/meetings' },
-            { key: 'week', icon: CalendarClock, show: thisWeek.length > 0, text: `${plural(thisWeek.length, 'event')} this week`, detail: `Next: ${thisWeek[0]?.title || ''}. Turn on the QR check-in on the day`, action: 'Open', to: '/sk/meetings' },
-            { key: 'pick', icon: Gift, show: pickups > 0, text: `Hand over ${plural(pickups, 'reward')}`, detail: 'Members waiting to pick up a reward', action: 'Open', to: '/sk/rewards?tab=pickups' },
-            ...tasks.map((t) => ({ key: t._id, icon: FileText, text: `Prepare the ${t.label}`, detail: t.dueDate ? `Due ${shortDay(new Date(t.dueDate))}` : 'Assigned by the Chairperson', action: 'Open', to: '/sk/reports' })),
-          ]} />
-        <Panel title="Coming up" to="/sk/meetings" linkLabel="All events">
-          <EventList events={ev.upcoming.slice(0, 3)} meta={eventMeta} empty="No events scheduled." />
-        </Panel>
-      </div>
+      <Panel title="Coming up" to="/sk/meetings" linkLabel="All events">
+        <EventList events={ev.upcoming.slice(0, 3)} meta={eventMeta} empty="No events scheduled." />
+      </Panel>
 
       <KpiStrip items={[
         { icon: CalendarClock, label: 'Upcoming events', value: num(ev.upcoming.length), sub: ev.upcoming[0] ? `Next: ${ev.upcoming[0].title}` : 'None scheduled', to: '/sk/meetings' },
@@ -310,7 +270,6 @@ function KagawadDash({ now }) {
   const progQ = useQuery({ queryKey: ['programs'], queryFn: () => safeList('/programs') });
   const ev = useMeetings(now);
   const programs = useMemo(() => asArray(progQ.data), [progQ.data]);
-  const thisWeek = ev.upcoming.filter((m) => dateOf(m).getTime() - now < 7 * 864e5);
   const count = (k) => programs.filter((p) => stageOf(p.status) === k).length;
   const yearProgs = programs.filter((p) => Number(p.fiscalYear) === YEAR);
   // work done on the PPAs this SK Member answers for (committee they head, or "SK Member" named responsible)
@@ -323,20 +282,16 @@ function KagawadDash({ now }) {
 
   return (
     <>
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <ToDo loading={ev.loading}
-          items={thisWeek.map((m) => ({ key: m._id, icon: CalendarClock, text: m.title, detail: `${eventMeta(m)}. Turn on the QR check-in on the day`, action: 'Open', to: '/sk/meetings' }))} />
-        <Panel title="Coming up" to="/sk/meetings" linkLabel="All events">
-          <EventList events={ev.upcoming.slice(0, 3)} meta={eventMeta} empty="No events scheduled." />
-        </Panel>
-      </div>
+      <Panel title="Coming up" to="/sk/meetings" linkLabel="All events">
+        <EventList events={ev.upcoming.slice(0, 3)} meta={eventMeta} empty="No events scheduled." />
+      </Panel>
 
       <KpiStrip items={[
         { icon: CalendarClock, label: 'Upcoming events', value: num(ev.upcoming.length), sub: ev.upcoming[0] ? `Next: ${ev.upcoming[0].title}` : 'None scheduled', to: '/sk/meetings' },
         { icon: FolderPlus, label: 'Programs ongoing', value: num(count('ongoing')), sub: `${num(programs.length)} programs in all`, to: '/sk/programs' },
       ]} />
 
-      <div className="grid gap-x-8 gap-y-4 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-2">
         <Panel title={`${YEAR} programs by stage`} to="/sk/programs" linkLabel="Programs">
           <StageBreakdown programs={yearProgs} loading={progQ.isLoading} error={progQ.isError} />
         </Panel>

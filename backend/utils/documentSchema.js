@@ -5,7 +5,7 @@
 // Documents saved before Phase 5 have no status or type; they show as "not yet reviewed" / Other.
 const mongoose = require('mongoose')
 
-const DOC_TYPES = ['proposal', 'resolution', 'budget', 'attendance', 'report', 'quotation', 'contract', 'photo', 'other']
+const DOC_TYPES = ['proposal', 'activity_design', 'resolution', 'budget', 'attendance', 'report', 'quotation', 'contract', 'photo', 'other']
 const DOC_STATUSES = ['pending', 'verified', 'rejected', 'superseded']
 
 const documentSchema = new mongoose.Schema({

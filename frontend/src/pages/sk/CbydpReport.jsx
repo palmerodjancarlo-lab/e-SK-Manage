@@ -5,7 +5,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import api from '../../lib/api';
 import { Button, Spinner } from '../../components/ui';
 import ReportToolbar from '../../components/reports/ReportToolbar';
-import { persistReport, printHtml, downloadExcel, letterhead, signatoryBlock } from '../../lib/reports';
+import { persistReport, printHtml, downloadExcel, letterhead, signatoryBlock, addMissingRows } from '../../lib/reports';
 
 const CUR = new Date().getFullYear();
 const CYCLES = [CUR + 1, CUR, CUR - 1, CUR - 2];
@@ -15,6 +15,8 @@ const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 
 const cellCls = 'w-full resize-none bg-transparent px-1 py-1 text-xs text-fg outline-none focus:bg-primary/5 rounded';
 const numCls = cellCls + ' text-right tabular-nums';
+// a text cell grows with what is typed, so a long entry shows in full (no scroll arrows inside the cell)
+const taCls = cellCls + ' min-h-[2.75rem] overflow-hidden [field-sizing:content]';
 
 function SigField({ heading, name, title, onName, onTitle }) {
   return (
@@ -48,16 +50,27 @@ export default function CbydpReport() {
       if (reportId) {
         const r = await api.get(`/finance/reports/${reportId}`);
         const saved = r.data.report?.data;
-        setStatus(r.data.report?.status || 'draft');
+        const st = r.data.report?.status || 'draft';
+        setStatus(st);
         setDirty(false);
         if (saved) {
+          const cf = saved.cycleFrom || f;
+          let centers = (saved.centers && saved.centers.length) ? saved.centers : [{ center: 'Education', rows: [] }];
+          let added = 0;
+          // a draft takes in the programs added since it was saved (a finalized CBYDP stays as it is)
+          if (st === 'draft') {
+            const fresh = await api.get('/finance/reports/cbydp/prefill', { params: { from: cf, to: cf + 2 } }).then((x) => x.data.centers || []).catch(() => []);
+            ({ groups: centers, added } = addMissingRows(centers, fresh, { group: 'center', skip: saved.removed }));
+          }
           setDoc({
-            cycleFrom: saved.cycleFrom || f,
-            cycleTo: saved.cycleTo || (f + 2),
-            years: saved.years || [f, f + 1, f + 2],
-            centers: (saved.centers && saved.centers.length) ? saved.centers : [{ center: 'Education', rows: [] }],
+            cycleFrom: cf,
+            cycleTo: saved.cycleTo || (cf + 2),
+            years: saved.years || [cf, cf + 1, cf + 2],
+            centers,
             signatories: saved.signatories || {},
+            removed: saved.removed || [],
           });
+          if (added) { setDirty(true); toast.success(`${added} ${added === 1 ? 'program was' : 'programs were'} added since this draft was saved. Save the draft to keep ${added === 1 ? 'it' : 'them'}.`); }
           return;
         }
       }
@@ -84,9 +97,11 @@ export default function CbydpReport() {
   const setCenter = (ci, k, v) => edit((d) => { const centers = [...d.centers]; centers[ci] = { ...centers[ci], [k]: v }; return { ...d, centers }; });
   const setCell = (ci, ri, k, v) => edit((d) => { const centers = [...d.centers]; const rows = [...centers[ci].rows]; rows[ri] = { ...rows[ri], [k]: v }; centers[ci] = { ...centers[ci], rows }; return { ...d, centers }; });
   const addRow = (ci) => edit((d) => { const centers = [...d.centers]; centers[ci] = { ...centers[ci], rows: [...centers[ci].rows, blank()] }; return { ...d, centers }; });
-  const delRow = (ci, ri) => edit((d) => { const centers = [...d.centers]; centers[ci] = { ...centers[ci], rows: centers[ci].rows.filter((_, i) => i !== ri) }; return { ...d, centers }; });
+  // a program row removed on purpose is not added back the next time the draft opens
+  const forget = (d, rows) => [...(d.removed || []), ...rows.map((r) => r.program).filter(Boolean).map(String)];
+  const delRow = (ci, ri) => edit((d) => { const centers = [...d.centers]; const row = centers[ci].rows[ri]; centers[ci] = { ...centers[ci], rows: centers[ci].rows.filter((_, i) => i !== ri) }; return { ...d, centers, removed: forget(d, [row]) }; });
   const addCenter = () => edit((d) => ({ ...d, centers: [...d.centers, { center: 'New Center of Participation', rows: [blank()] }] }));
-  const delCenter = (ci) => edit((d) => ({ ...d, centers: d.centers.filter((_, i) => i !== ci) }));
+  const delCenter = (ci) => edit((d) => ({ ...d, centers: d.centers.filter((_, i) => i !== ci), removed: forget(d, d.centers[ci].rows) }));
 
   const grandTotal = doc.centers.reduce((s, c) => s + c.rows.reduce((t, r) => t + n(r.budget), 0), 0);
   const [y1, y2, y3] = doc.years;
@@ -113,7 +128,7 @@ export default function CbydpReport() {
     const body = doc.centers.map((c) => {
       const band = `<tr><td colspan="9" style="background:#f2b6b6;font-weight:bold;padding:4px 6px;border:1px solid #333;">${esc(c.center)}</td></tr>`;
       const rows = c.rows.map((r) => {
-        const td = (v, al = 'left') => `<td style="border:1px solid #333;padding:3px 5px;text-align:${al};">${v}</td>`;
+        const td = (v, al = 'left') => `<td style="border:1px solid #333;padding:3px 5px;text-align:${al};white-space:pre-line;">${v}</td>`; // a line per indicator
         return `<tr>${td(esc(r.concern))}${td(esc(r.objective))}${td(esc(r.performanceIndicator))}${td(esc(r.fy1), 'center')}${td(esc(r.fy2), 'center')}${td(esc(r.fy3), 'center')}${td(esc(r.ppa))}${td(r.budget ? money(r.budget) : '', 'right')}${td(esc(r.personResponsible))}</tr>`;
       }).join('');
       return band + rows;
@@ -174,15 +189,15 @@ export default function CbydpReport() {
                 </tr>
                 {c.rows.map((r, ri) => (
                   <tr key={ri} className="align-top">
-                    <td className="border border-border px-1"><textarea rows={2} value={r.concern} aria-label={`Youth development concern, row ${ri + 1}`} onChange={(e) => setCell(ci, ri, 'concern', e.target.value)} className={cellCls} /></td>
-                    <td className="border border-border px-1"><textarea rows={2} value={r.objective} aria-label={`Objective, row ${ri + 1}`} onChange={(e) => setCell(ci, ri, 'objective', e.target.value)} className={cellCls} /></td>
-                    <td className="border border-border px-1"><textarea rows={2} value={r.performanceIndicator} aria-label={`Performance indicator, row ${ri + 1}`} onChange={(e) => setCell(ci, ri, 'performanceIndicator', e.target.value)} className={cellCls} /></td>
+                    <td className="border border-border px-1"><textarea rows={2} value={r.concern} aria-label={`Youth development concern, row ${ri + 1}`} onChange={(e) => setCell(ci, ri, 'concern', e.target.value)} className={taCls} /></td>
+                    <td className="border border-border px-1"><textarea rows={2} value={r.objective} aria-label={`Objective, row ${ri + 1}`} onChange={(e) => setCell(ci, ri, 'objective', e.target.value)} className={taCls} /></td>
+                    <td className="border border-border px-1"><textarea rows={2} value={r.performanceIndicator} aria-label={`Performance indicator, row ${ri + 1}`} onChange={(e) => setCell(ci, ri, 'performanceIndicator', e.target.value)} className={taCls} /></td>
                     <td className="border border-border px-1"><input value={r.fy1} aria-label={`Target, first year, row ${ri + 1}`} onChange={(e) => setCell(ci, ri, 'fy1', e.target.value)} className={cellCls + ' text-center'} /></td>
                     <td className="border border-border px-1"><input value={r.fy2} aria-label={`Target, second year, row ${ri + 1}`} onChange={(e) => setCell(ci, ri, 'fy2', e.target.value)} className={cellCls + ' text-center'} /></td>
                     <td className="border border-border px-1"><input value={r.fy3} aria-label={`Target, third year, row ${ri + 1}`} onChange={(e) => setCell(ci, ri, 'fy3', e.target.value)} className={cellCls + ' text-center'} /></td>
-                    <td className="border border-border px-1"><textarea rows={2} value={r.ppa} aria-label={`PPAs, row ${ri + 1}`} onChange={(e) => setCell(ci, ri, 'ppa', e.target.value)} className={cellCls} /></td>
+                    <td className="border border-border px-1"><textarea rows={2} value={r.ppa} aria-label={`PPAs, row ${ri + 1}`} onChange={(e) => setCell(ci, ri, 'ppa', e.target.value)} className={taCls} /></td>
                     <td className="border border-border px-1"><input type="number" value={r.budget} aria-label={`Budget, row ${ri + 1}`} onChange={(e) => setCell(ci, ri, 'budget', e.target.value)} className={numCls} /></td>
-                    <td className="border border-border px-1"><textarea rows={2} value={r.personResponsible} aria-label={`Person responsible, row ${ri + 1}`} onChange={(e) => setCell(ci, ri, 'personResponsible', e.target.value)} className={cellCls} /></td>
+                    <td className="border border-border px-1"><textarea rows={2} value={r.personResponsible} aria-label={`Person responsible, row ${ri + 1}`} onChange={(e) => setCell(ci, ri, 'personResponsible', e.target.value)} className={taCls} /></td>
                     <td className="px-1 text-center"><button onClick={() => delRow(ci, ri)} className="text-danger hover:opacity-70" title="Remove row" aria-label="Remove row"><Trash2 className="h-3.5 w-3.5" /></button></td>
                   </tr>
                 ))}

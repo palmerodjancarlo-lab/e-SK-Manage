@@ -13,6 +13,9 @@ const { ACCOUNTS, AREAS, CLASS_KEYS, classOf, appropriationOf } = require('../co
 
 const num = (v) => Number(v) || 0
 const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100
+// a report's name in the Audit Logs
+const TYPE_WORD = { abyip: 'ABYIP', cbydp: 'CBYDP', annual_budget: 'Annual Budget', utilization: 'Fund Utilization', accomplishment_report: 'Accomplishment', accomplishment: 'Financial' }
+const typeWord = (t) => TYPE_WORD[t] || String(t || '').toUpperCase()
 const fmtMonthYear = (d) => new Date(d).toLocaleDateString('en-PH', { month: 'long', year: 'numeric' })
 
 // GET /api/finance/reports/abyip/prefill?year=2026
@@ -208,7 +211,7 @@ const getAnnualBudgetPrefill = async (req, res) => {
         // A PPA named after its account fills the line itself; any other is listed under it
         if (sameText(p.title, line.title) || sameText(p.title, GENERAL_ADMIN)) {
           line.expectedResults = [line.expectedResults, p.expectedResults].filter(Boolean).join(' ')
-          line.performanceIndicator = [line.performanceIndicator, p.performanceIndicator].filter(Boolean).join(' ')
+          line.performanceIndicator = [line.performanceIndicator, p.performanceIndicator].filter(Boolean).join('\n') // indicators are a line each
         } else line.items.push(item(p, amount))
       }
       return { cls, label: classOf(cls).label, lines, total: round2(lines.reduce((t, l) => t + l.amount, 0)) }
@@ -314,7 +317,7 @@ const saveReport = async (req, res) => {
 
     await AuditLog.create({
       user: req.user._id, action: 'GENERATE_REPORT',
-      details: `${req.user.firstName} ${req.user.lastName} saved ${type.toUpperCase()} report: "${title}" (${status || 'draft'})`,
+      details: `${req.user.firstName} ${req.user.lastName} saved ${typeWord(type)} report: "${title}" (${status || 'draft'})`,
     })
 
     res.status(201).json({ message: 'Report saved.', report })
@@ -343,7 +346,7 @@ const reopenReport = async (req, res) => {
     await report.save()
     await AuditLog.create({
       user: req.user._id, action: 'REOPEN_REPORT',
-      details: `${req.user.firstName} ${req.user.lastName} reopened ${String(report.type).toUpperCase()} report "${report.title}" (was ${was}) for correction. Reason: ${reason}. The ${was} copy is kept as version ${report.versions.length}.`,
+      details: `${req.user.firstName} ${req.user.lastName} reopened ${typeWord(report.type)} report "${report.title}" (was ${was}) for correction. Reason: ${reason}. The ${was} copy is kept as version ${report.versions.length}.`,
     })
     res.json({ message: `Reopened for correction. The ${was} copy is kept.`, report })
   } catch (e) { serverError(res, e) }
@@ -381,10 +384,103 @@ const deleteReport = async (req, res) => {
     await archiveDoc(report, req.user, typeof req.body?.reason === 'string' ? req.body.reason : '')
     await AuditLog.create({
       user: req.user._id, action: 'ARCHIVE_REPORT',
-      details: `${req.user.firstName} ${req.user.lastName} moved ${String(report.type).toUpperCase()} report "${report.title}" (${report.status}) to the Archive`,
+      details: `${req.user.firstName} ${req.user.lastName} moved ${typeWord(report.type)} report "${report.title}" (${report.status}) to the Archive`,
     }).catch(() => {})
     res.json({ message: 'Report moved to the Archive. You can restore it from there.' })
   } catch (e) { serverError(res, e) }
 }
 
-module.exports = { getAbyipPrefill, getCbydpPrefill, getAnnualBudgetPrefill, listReports, listPublishedUtilization, reopenReport, getReport, saveReport, updateReport, deleteReport }
+// GET /api/finance/reports/accomplishment/prefill?year=2026&quarter=0..4
+// The SK Secretary's Accomplishment Report: what the SK actually did in the period, from the records.
+// One row per activity (approved by the Chairperson), under its program; a project with no activities is
+// its own row, and so is a program with no projects. Participants are the members marked present;
+// the amount used is the approved expenses charged to it.
+const STATUS_WORD = { planned: 'Not started', ongoing: 'Ongoing', completed: 'Completed', cancelled: 'Cancelled', proposed: 'Proposed', implemented: 'Completed', liquidated: 'Liquidated' }
+const fmtDay = (d) => (d ? new Date(d).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' }) : '')
+const dateSpan = (a, b) => { const x = fmtDay(a), y = fmtDay(b); return !x ? '' : (!y || x === y) ? x : `${x} to ${y}` }
+const getAccomplishmentPrefill = async (req, res) => {
+  try {
+    const Project = require('../models/Project')
+    const Activity = require('../models/Activity')
+    const Expense = require('../models/Expense')
+    const { APPROVED } = require('../utils/review')
+    const year = Number(req.query.year) || new Date().getFullYear()
+    const quarter = Math.min(4, Math.max(0, Number(req.query.quarter) || 0)) // 0 = the whole year
+    const m0 = quarter ? (quarter - 1) * 3 : 0
+    const start = new Date(Date.UTC(year, m0, 1) - 8 * 3600e3)                 // Philippine time
+    const end = new Date(Date.UTC(year, quarter ? m0 + 3 : 12, 1) - 8 * 3600e3 - 1)
+    const inPeriod = (a, b) => { const s = a ? new Date(a) : null; const e = b ? new Date(b) : s; return s ? s <= end && (e || s) >= start : false }
+
+    // Cancelled work is listed only when money was spent on it, marked Cancelled with its reason, so this
+    // report agrees with the Fund Utilization report (team, 2026-11-30); cancelled work with no spending is left out
+    const { cancelReasonOf } = require('../utils/cancelledOn')
+    const allPrograms = await Program.find({
+      $or: [{ fiscalYear: year }, { startDate: { $lte: end }, endDate: { $gte: start } }, { startDate: { $gte: start, $lte: end } }],
+    }).sort({ referenceCode: 1, createdAt: 1 }).lean()
+    const ids = allPrograms.map((p) => p._id)
+    const [allProjects, allActivities, expenses] = await Promise.all([
+      Project.find({ program: { $in: ids }, ...APPROVED }).sort({ startDate: 1, createdAt: 1 }).lean(),
+      Activity.find({ program: { $in: ids }, ...APPROVED }).sort({ startDate: 1, createdAt: 1 }).lean(),
+      Expense.find({ program: { $in: ids }, status: 'approved', isVoided: { $ne: true } }).select('program project activity amount').lean(),
+    ])
+    const used = { act: {}, proj: {}, prog: {} }
+    for (const e of expenses) {
+      const amt = num(e.amount)
+      if (e.activity) used.act[e.activity] = num(used.act[e.activity]) + amt
+      if (e.project) used.proj[e.project] = num(used.proj[e.project]) + amt
+      used.prog[e.program] = num(used.prog[e.program]) + amt
+    }
+    const keep = (doc, spent) => doc.status !== 'cancelled' || num(spent) > 0
+    const programs = allPrograms.filter((p) => keep(p, used.prog[p._id]))
+    const projects = allProjects.filter((j) => keep(j, used.proj[j._id]))
+    const activities = allActivities.filter((a) => keep(a, used.act[a._id]))
+    const remarkOf = (doc) => (doc.status === 'cancelled' ? `Cancelled${cancelReasonOf(doc) ? `: ${cancelReasonOf(doc)}` : ''}` : '')
+    const present = (a) => (a.attendance || []).filter((x) => num(x.daysAttended) > 0).length
+
+    const groups = []
+    for (const p of programs) {
+      const rows = []
+      const projs = projects.filter((j) => String(j.program) === String(p._id))
+      for (const j of projs) {
+        const acts = activities.filter((a) => String(a.project) === String(j._id))
+        if (!acts.length) {
+          if (quarter && !inPeriod(j.startDate || p.startDate, j.adjustedEndDate || j.endDate || p.endDate)) continue
+          rows.push({ program: p._id, project: j._id, activity: null, ppa: j.title, details: j.description || '',
+            date: dateSpan(j.startDate, j.adjustedEndDate || j.endDate), venue: '', participants: '',
+            budget: round2(j.allocatedBudget), used: round2(used.proj[j._id]), status: STATUS_WORD[j.status] || j.status, remarks: remarkOf(j) || j.completionReport || '' })
+          continue
+        }
+        for (const a of acts) {
+          if (!inPeriod(a.startDate, a.endDate)) continue
+          rows.push({ program: p._id, project: j._id, activity: a._id, ppa: a.title, details: j.title,
+            date: dateSpan(a.startDate, a.endDate), venue: a.venue || '', participants: a.status === 'planned' ? '' : present(a),
+            budget: round2(a.estimatedCost), used: round2(used.act[a._id]), status: STATUS_WORD[a.status] || a.status, remarks: remarkOf(a) })
+        }
+      }
+      if (!projs.length && (!quarter || inPeriod(p.startDate, p.endDate))) {
+        const b = p.budget || {}
+        rows.push({ program: p._id, project: null, activity: null, ppa: p.title, details: p.description || '',
+          date: dateSpan(p.startDate, p.endDate), venue: '', participants: '',
+          budget: round2((num(b.mooe) + num(b.personnelServices) + num(b.capitalOutlay)) || p.totalBudget), used: round2(used.prog[p._id]),
+          status: STATUS_WORD[p.status] || p.status, remarks: remarkOf(p) })
+      }
+      if (rows.length) groups.push({ program: p._id, title: p.status === 'cancelled' ? `${p.title} (cancelled)` : p.title, area: p.area || '', rows })
+    }
+
+    const [sec, chair] = await Promise.all([
+      User.findOne({ role: 'sk_secretary', isActive: true }).select('firstName lastName'),
+      User.findOne({ role: { $in: ['sk_chairperson', 'admin'] }, isActive: true }).select('firstName lastName'),
+    ])
+    const nameOf = (u) => (u ? `${u.firstName} ${u.lastName}` : '')
+    res.json({
+      fiscalYear: year, quarter, groups,
+      signatories: {
+        preparedBy: nameOf(sec), preparedByTitle: 'SK Secretary',
+        recommendingApproval: nameOf(chair), recommendingApprovalTitle: 'SK Chairperson',
+        notedApproved: '', notedApprovedTitle: 'Punong Barangay',
+      },
+    })
+  } catch (e) { serverError(res, e) }
+}
+
+module.exports = { getAccomplishmentPrefill, getAbyipPrefill, getCbydpPrefill, getAnnualBudgetPrefill, listReports, listPublishedUtilization, reopenReport, getReport, saveReport, updateReport, deleteReport }

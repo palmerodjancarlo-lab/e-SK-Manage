@@ -12,12 +12,13 @@ const Expense  = require('../models/Expense')
 const AnnualBudget = require('../models/AnnualBudget')
 const AuditLog = require('../models/AuditLog')
 const Setting = require('../models/Setting')
+const { moneyTodoFor } = require('../utils/moneyTodo')
 const serverError = require('../utils/serverError')
 const {
   CLASSES, CLASS_KEYS, ACCOUNTS, AREAS, STAGES, BENEFICIARY_GROUPS, OFFICER_RESPONSIBLE, PS_CAP,
   appropriationOf, normalizeStage, num, accountOf, PUBLIC_STAGES,
 } = require('../config/budget')
-const { spendingByProgram, annualSummary, checkAnnualBudget, round, peso, availableOf: availableOfBudget } = require('../utils/budgetLedger')
+const { spendingByProgram, annualSummary, checkAnnualBudget, round, peso, availableOf: availableOfBudget, notChargedIn, keptOf } = require('../utils/budgetLedger')
 
 const currentYear = () => Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', year: 'numeric' }).format(new Date()))
 const parseYear = (v) => { const y = Number(v); return Number.isInteger(y) && y >= 2000 && y <= 2100 ? y : currentYear() }
@@ -154,6 +155,8 @@ const programRow = (p, spent, pending) => {
     appropriation: a, totalBudget: total,
     spent: s.total, spentByClass: { ps: s.ps, mooe: s.mooe, co: s.co, unclassified: s.unclassified },
     pending: q.total,
+    // the part of its budget that counts for the year (a cancelled program: see budgetLedger.keptOf)
+    kept: keptOf(p, s).total,
     remaining: round(total - s.total),
     utilization: total > 0 ? Math.round((s.total / total) * 100) : 0,
     overBy: CLASS_KEYS.reduce((acc, k) => (s[k] > a[k] ? { ...acc, [k]: round(s[k] - a[k]) } : acc), {}),
@@ -226,14 +229,13 @@ const getProgramBreakdown = async (req, res) => {
 // recorded fund totals: members see the approved budget figure on /finance/summary instead.
 // What members see of the year's plan and progress (docs/UI_VISUALIZATION_PLAN.md §3.5, approved):
 // approved records only. The approved budget and where it comes from; for each program members can
-// see: the year's budget figure and its sources (always, once the Annual Budget is approved); its budget and its projects' budgets (only when the Chairperson shows program budgets),
-// obligated, paid out, and physical progress (verified milestones); and the budget adjustments
-// that were applied (realignments and supplemental budgets) with their SK Resolution. No names,
-// contacts, reasons or anything pending. A program members can't see is named "another program".
+// see: the year's budget figure and its sources (always, once the Annual Budget is approved); each program's budget and its projects' budgets (always, for transparency),
+// what was spent, and physical progress (completed activities, utils/progress.js). No names, contacts, reasons or
+// anything pending. A program members can't see is named "another program".
 async function memberOverview(year, ab, programs) {
   const approved = ab?.status === 'approved'
-  const site = await Setting.findOne({ key: 'site' }).select('showProgramBudgets').lean()
-  const showBudgets = site?.showProgramBudgets !== false
+  // members always see each program's budget (the SK decided on full transparency, 2026-11-28)
+  const showBudgets = true
   const flow = approved ? await require('../utils/moneyFlow').moneyFlow(year) : null
   const visible = new Set(programs.map((p) => String(p._id)))
   const flowRows = (flow?.programs || []).filter((p) => visible.has(String(p._id)))
@@ -241,11 +243,6 @@ async function memberOverview(year, ab, programs) {
     ? await Project.find({ program: { $in: flowRows.map((p) => p._id) }, status: { $ne: 'cancelled' } }).select('program title allocatedBudget status').lean()
     : []
   const names = Object.fromEntries(programs.map((p) => [String(p._id), p.title]))
-  const nameOf = (id) => (id ? names[String(id)] || 'another program' : null)
-  const BudgetAdjustment = require('../models/BudgetAdjustment')
-  const applied = approved
-    ? await BudgetAdjustment.find({ fiscalYear: year, status: 'applied' }).select('type lines skDecision.resolutionNumber skDecision.resolutionDate applied.at').sort({ 'applied.at': 1 }).lean()
-    : []
   const supplements = money.sum((ab?.supplements || []).map((x) => x.amount || 0))
   return {
     approved,
@@ -256,14 +253,8 @@ async function memberOverview(year, ab, programs) {
       allocated: showBudgets ? money.sum(flowRows.map((p) => p.allocated)) : null,
     } : null,
     programs: flowRows.map((p) => ({
-      _id: p._id, title: p.title, stage: p.stage, allocated: showBudgets ? p.allocated : null, obligated: p.obligated, disbursed: p.disbursed, progress: p.progress,
+      _id: p._id, title: p.title, stage: p.stage, allocated: showBudgets ? p.allocated : null, obligated: p.obligated, progress: p.progress,
       projects: projects.filter((x) => String(x.program) === String(p._id)).map((x) => ({ _id: x._id, title: x.title, allocated: round(x.allocatedBudget || 0), status: x.status })),
-    })),
-    adjustments: applied.map((a) => ({
-      _id: a._id, type: a.type, date: a.applied?.at || null,
-      resolution: a.skDecision?.resolutionNumber || '', resolutionDate: a.skDecision?.resolutionDate || null,
-      lines: a.lines.map((l) => ({ from: a.type === 'realignment' ? nameOf(l.fromProgram) : null, to: nameOf(l.toProgram), amount: round(l.amount) })),
-      total: money.sum(a.lines.map((l) => l.amount)),
     })),
   }
 }
@@ -275,12 +266,13 @@ const getKabataanBudget = async (req, res) => {
     const end = new Date(`${year + 1}-01-01T00:00:00+08:00`)
     const [ab, programs] = await Promise.all([
       AnnualBudget.findOne({ fiscalYear: year }).select('document status beginningBalance tenPercentShare otherReceipts supplements').lean(),
-      Program.find({ status: { $in: PUBLIC_STAGES }, showToKabataan: { $ne: false }, $or: [{ fiscalYear: year }, { fiscalYear: null }, { fiscalYear: { $exists: false } }] })
+      // public programs, plus cancelled ones: money already spent on them is shown too (dropped below if none)
+      Program.find({ status: { $in: [...PUBLIC_STAGES, 'cancelled'] }, showToKabataan: { $ne: false }, $or: [{ fiscalYear: year }, { fiscalYear: null }, { fiscalYear: { $exists: false } }] })
         .select('title area category status fiscalYear').lean(),
     ])
     const ids = programs.map((p) => p._id)
     const rows = await Expense.aggregate(money.cents([
-      { $match: { status: 'approved', isVoided: false, $or: [{ program: { $in: ids } }, { program: null, dateSpent: { $gte: start, $lt: end } }] } },
+      { $match: { status: 'approved', isVoided: false, $or: [{ program: { $in: ids } }, notChargedIn(year)] } },
       { $group: { _id: { program: '$program', object: '$objectCode' }, total: { $sum: '$amount' }, count: { $sum: 1 } } },
     ]))
     const byProgram = {}
@@ -300,10 +292,10 @@ const getKabataanBudget = async (req, res) => {
         .sort((a, b) => (a.label === 'Not yet itemised') - (b.label === 'Not yet itemised') || b.amount - a.amount)
       return { _id: p._id, title: p.title, area: p.area || p.category || '', status: normalizeStage(p.status), spent: round(parts.reduce((s, x) => s + x.amount, 0)), breakdown: parts }
     }).filter((p) => p.spent > 0).sort((a, b) => b.spent - a.spent)
-    // Approved expenses of the year with their receipts, when the SK shows them (transparency)
-    const site = await Setting.findOne({ key: 'site' }).select('showReceipts showFundsReceived').lean()
-    const showReceipts = site?.showReceipts !== false
-    const showFundsReceived = site?.showFundsReceived === true
+    // Approved expenses with their receipts and every fund received: always shown to members (the SK
+    // decided on full transparency of the budget and PPAs, 2026-11-28; there is no switch any more)
+    const showReceipts = true
+    const showFundsReceived = true
     const titles = Object.fromEntries(programs.map((p) => [String(p._id), p.title]))
     const expenses = showReceipts
       ? (await Expense.find({ status: 'approved', isVoided: false, dateSpent: { $gte: start, $lt: end } })
@@ -324,38 +316,6 @@ const getKabataanBudget = async (req, res) => {
   } catch (error) { serverError(res, error) }
 }
 
-// GET /api/budget/kabataan-view — do kabataan see each program's budget?
-const getKabataanView = async (req, res) => {
-  try {
-    const s = await Setting.findOne({ key: 'site' }).select('showProgramBudgets showReceipts showFundsReceived').lean()
-    res.json({ showProgramBudgets: s?.showProgramBudgets !== false, showReceipts: s?.showReceipts !== false, showFundsReceived: s?.showFundsReceived === true })
-  } catch (e) { serverError(res, e) }
-}
-
-// PUT /api/budget/kabataan-view { showProgramBudgets } — SK Chairperson only, audit-logged
-const setKabataanView = async (req, res) => {
-  try {
-    // Money received, on the members' Budget page: a separate switch
-    if (typeof req.body?.showFundsReceived === 'boolean') {
-      const on = req.body.showFundsReceived
-      await Setting.findOneAndUpdate({ key: 'site' }, { $set: { showFundsReceived: on, updatedBy: req.user._id } }, { upsert: true, setDefaultsOnInsert: true })
-      await AuditLog.create({ user: req.user._id, action: 'KABATAAN_FUNDS_RECEIVED', details: `${req.user.firstName} ${req.user.lastName} ${on ? 'showed' : 'hid'} the money received on the kabataan Budget page` })
-      return res.json({ message: on ? 'Kabataan now see every fund received this year.' : 'Kabataan no longer see the funds received.', showFundsReceived: on })
-    }
-    // Receipts on the members' Budget page: a separate switch
-    if (typeof req.body?.showReceipts === 'boolean') {
-      const on = req.body.showReceipts
-      await Setting.findOneAndUpdate({ key: 'site' }, { $set: { showReceipts: on, updatedBy: req.user._id } }, { upsert: true, setDefaultsOnInsert: true })
-      await AuditLog.create({ user: req.user._id, action: 'KABATAAN_RECEIPTS', details: `${req.user.firstName} ${req.user.lastName} ${on ? 'showed' : 'hid'} approved expenses and receipts on the kabataan Budget page` })
-      return res.json({ message: on ? 'Kabataan now see approved expenses and their receipts.' : 'Kabataan no longer see the receipts.', showReceipts: on })
-    }
-    if (typeof req.body?.showProgramBudgets !== 'boolean') return res.status(400).json({ message: 'Choose to show or hide program budgets.' })
-    const show = req.body.showProgramBudgets
-    await Setting.findOneAndUpdate({ key: 'site' }, { $set: { showProgramBudgets: show, updatedBy: req.user._id } }, { upsert: true, setDefaultsOnInsert: true })
-    await AuditLog.create({ user: req.user._id, action: 'KABATAAN_PROGRAM_BUDGETS', details: `${req.user.firstName} ${req.user.lastName} ${show ? 'showed' : 'hid'} each program's budget on the kabataan Programs page` })
-    res.json({ message: show ? 'Kabataan now see each program’s budget and what is left.' : 'Kabataan now see only what each program used.', showProgramBudgets: show })
-  } catch (e) { serverError(res, e) }
-}
 
 // PUT /api/budget/cap-base { capBase: 'available'|'share', reason } — what the 25% PS and 15% training
 // caps are taken from (audit F-36). The Chairperson changes it once the budget officer confirms.
@@ -386,7 +346,7 @@ const setCapBase = async (req, res) => {
   } catch (error) { serverError(res, error) }
 }
 
-// GET /api/budget/flow?year= — allocated → obligated → disbursed, unpaid, mismatches (Phase 8)
+// GET /api/budget/flow?year= — given to programs, spent and left, per program; mismatches
 const getMoneyFlow = async (req, res) => {
   try {
     const year = parseYear(req.query.year)
@@ -397,50 +357,11 @@ const getMoneyFlow = async (req, res) => {
 // GET /api/budget/todo — what is waiting for the signed-in official, from the money steps (Phase 8)
 const getMoneyTodo = async (req, res) => {
   try {
-    const u = req.user
-    const head = ['admin', 'sk_chairperson'].includes(u.role)
-    const treas = u.role === 'sk_treasurer'
-    const sec = u.role === 'sk_secretary'
-    const Fund = require('../models/Fund')
-    const Expense = require('../models/Expense')
-    const BudgetAdjustment = require('../models/BudgetAdjustment')
-    const Publication = require('../models/Publication')
-    const Suggestion = require('../models/Suggestion')
-    const Donation = require('../models/Donation')
-    const User = require('../models/User')
-    const heads = (await User.find({ role: { $in: ['admin', 'sk_chairperson'] } }).select('_id').lean()).map((x) => x._id)
-    // two-person control: the Chairperson checks others' entries; the Treasurer checks the Chairperson's
-    const theirs = head ? { recordedBy: { $nin: [...heads, u._id] } } : treas ? { recordedBy: { $in: heads } } : null
-    const out = {}
-    if (theirs) {
-      out.fundsToVerify = await Fund.countDocuments({ isVoided: false, needsVerification: true, ...theirs })
-      out.expensesToApprove = await Expense.countDocuments({ status: 'pending', isVoided: false, ...theirs })
-    }
-    if (head || treas) {
-      out.unpaid = await Expense.countDocuments({ status: 'approved', isVoided: false, paymentTracked: true, $expr: { $lt: [{ $sum: { $map: { input: { $filter: { input: { $ifNull: ['$payments', []] }, cond: { $ne: ['$$this.voided', true] } } }, in: '$$this.amount' } } }, '$amount'] } })
-      out.questionsOpen = await Suggestion.countDocuments({ kind: 'question', status: { $in: ['submitted', 'under_review'] } })
-    }
-    if (treas) out.adjustmentsToCertify = await BudgetAdjustment.countDocuments({ status: 'requested', type: 'supplemental', 'sourceOfFunds.basis': 'certified_available', 'certification.at': null })
-    if (head) {
-      out.adjustmentsToDecide = await BudgetAdjustment.countDocuments({ status: { $in: ['requested', 'sk_approved', 'ready'] } })
-      out.donationsToAccept = await Donation.countDocuments({ status: 'offered' })
-      out.statementsToCertify = await Publication.countDocuments({ status: { $in: ['under_review', 'certified'] } })
-    }
-    if (head || treas || sec) {
-      out.statementsToReview = await Publication.countDocuments({ status: 'draft', 'prepared.by': { $ne: u._id } })
-      // the last quarter that has ended, and whether its statement is published
-      const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Manila' }))
-      let q = Math.floor(now.getMonth() / 3), y = now.getFullYear()
-      if (q === 0) { q = 4; y -= 1 }
-      const done = await Publication.exists({ fiscalYear: y, quarter: q, status: { $in: ['draft', 'under_review', 'certified', 'published'] } })
-      out.quarterDue = done ? null : { fiscalYear: y, quarter: q }
-    }
-    if (sec || head) out.adjustmentsToSubmit = await BudgetAdjustment.countDocuments({ status: 'sk_approved', $or: [{ type: 'supplemental' }, { route: 'supplemental' }], 'submission.date': null })
-    res.json(out)
+    res.json(await moneyTodoFor(req.user))
   } catch (error) { serverError(res, error) }
 }
 
 module.exports = {
   getMoneyFlow, getMoneyTodo,
   setCapBase,
-  getKabataanView, setKabataanView, getReference, getAnnual, saveAnnual, getProgramBreakdown, getBudgetOverview, getKabataanBudget, reopenAnnual }
+  getReference, getAnnual, saveAnnual, getProgramBreakdown, getBudgetOverview, getKabataanBudget, reopenAnnual }

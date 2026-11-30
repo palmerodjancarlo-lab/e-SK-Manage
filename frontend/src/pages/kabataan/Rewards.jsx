@@ -108,11 +108,13 @@ export default function KabRewards() {
               </div>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
             <HeroStat icon={Star} label={`Points in ${year || '—'}`} value={<AnimatedNumber value={total} />} />
+            {/* the points still in hand to spend on rewards; spending never lowers the year's points */}
+            <HeroStat icon={Gift} label="Points left" value={<AnimatedNumber value={me?.redeemable ?? 0} />} />
             <HeroStat icon={Trophy} label="Your rank" value={myRank >= 0 ? `#${myRank + 1}` : '—'} />
             <HeroStat icon={me?.attendedAssembly ? CalendarCheck : CalendarX} label="KK Assembly" value={me?.attendedAssembly ? 'Attended' : 'Not yet'} tone={cn('text-base', !me?.attendedAssembly && 'text-warning')} />
-            <HeroStat icon={TrendingUp} label="This month" value={`+${thisMonth}`} />
+            <div className="col-span-2 sm:col-span-1"><HeroStat icon={TrendingUp} label="This month" value={`+${thisMonth}`} /></div>
           </div>
         </CardContent>
       </Card>

@@ -4,9 +4,30 @@ import api from './api';
 export const REPORT_STATUS_LABEL = { draft: 'Draft', finalized: 'Finalized', submitted: 'Submitted' };
 export const REPORT_STATUS_TONE = { draft: 'default', finalized: 'info', submitted: 'success' };
 // 'accomplishment' is the stored type of the old Financial report (replaced by the Annual Budget document)
-export const REPORT_TYPE_LABEL = { abyip: 'ABYIP', cbydp: 'CBYDP', accomplishment: 'Financial report', annual_budget: 'Annual Budget', utilization: 'Fund Utilization' };
+export const REPORT_TYPE_LABEL = { abyip: 'ABYIP', cbydp: 'CBYDP', accomplishment: 'Financial report', annual_budget: 'Annual Budget', utilization: 'Fund Utilization', accomplishment_report: 'Accomplishment Report' };
 // Reports saved before the rename are titled "Accomplishment Report FY …" — show the new name
-export const reportTitle = (r) => String(r?.title || '').replace(/^Accomplishment Report/i, 'Financial Report');
+export const reportTitle = (r) => (r?.type === 'accomplishment' ? String(r?.title || '').replace(/^Accomplishment Report/i, 'Financial Report') : String(r?.title || ''));
+
+// A saved draft is a copy of the records on the day it was saved. When it is opened again, the rows
+// recorded since then (a new program, a new activity) are put in under their group, so nothing new goes
+// missing; the rows already in the draft, and every edit made to them, stay as they are. Rows the SK
+// removed on purpose (`skip`) are not put back. Returns the groups and how many rows were added.
+export function addMissingRows(saved = [], fresh = [], { group, key = (r) => r.program, skip = [] } = {}) {
+  const id = (r) => (key(r) ? String(key(r)) : '');
+  const have = new Set([...saved.flatMap((g) => (g.rows || []).map(id)), ...skip.map(String)].filter(Boolean));
+  const same = (a, b) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
+  const out = saved.map((g) => ({ ...g, rows: [...(g.rows || [])] }));
+  let added = 0;
+  for (const fg of fresh || []) {
+    for (const r of fg.rows || []) {
+      if (!id(r) || have.has(id(r))) continue;
+      let g = out.find((x) => same(x[group], fg[group]));
+      if (!g) { g = { ...fg, rows: [] }; out.push(g); }
+      g.rows.push(r); have.add(id(r)); added += 1;
+    }
+  }
+  return { groups: out, added };
+}
 
 // Saving the same document again updates it — it never creates a second copy.
 // Returns the report id (new or existing).

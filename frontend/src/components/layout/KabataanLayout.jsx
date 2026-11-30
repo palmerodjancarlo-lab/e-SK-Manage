@@ -1,7 +1,7 @@
 // src/components/layout/KabataanLayout.jsx — member portal
 // Navigation for kabataan; the shell itself lives in AppShell. On phones the
 // main destinations sit in a bottom tab bar and the rest in a "More" sheet.
-import { Outlet } from 'react-router-dom';
+import { Outlet, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Home, Calendar, Award, Wallet, User, Landmark, Star, FolderKanban, Shirt } from 'lucide-react';
 import api from '../../lib/api';
@@ -25,12 +25,15 @@ const TABS = NAV.slice(0, 4);
 
 function PointsChip() {
   const { data } = useQuery({ queryKey: ['my-points'], queryFn: async () => (await api.get('/points/my')).data });
-  const points = data?.balance ?? 0;
+  // the points still in hand (earned, less what was spent on rewards), not the year's total
+  const left = data?.redeemable ?? 0;
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-gold px-3 py-1.5 text-sm font-bold text-gold-fg" title="Your points">
-      <Star aria-hidden="true" className="h-4 w-4 fill-current" /> {points}
-      <span className="sr-only">points</span>
-    </span>
+    <Link to="/kabataan/rewards?tab=rewards" className="inline-flex items-center gap-1.5 rounded-full bg-gold px-3 py-1.5 text-sm font-bold text-gold-fg transition hover:brightness-95"
+      title={`You have ${left} points left to spend on rewards${data?.total != null ? ` (${data.total} earned in ${data.year})` : ''}`}>
+      <Star aria-hidden="true" className="h-4 w-4 fill-current" /> {left}
+      <span className="text-xs font-semibold">left</span>
+      <span className="sr-only">points you can spend</span>
+    </Link>
   );
 }
 

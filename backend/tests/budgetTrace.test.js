@@ -8,6 +8,8 @@ jest.mock('../models/Project')
 jest.mock('../models/AuditLog')
 jest.mock('../models/Announcement')
 jest.mock('../models/AnnualBudget')
+jest.mock('../models/User') // the notifications that go with a program (utils/notify) look people up
+jest.mock('../models/Notification')
 require('../models/AnnualBudget').exists = jest.fn().mockResolvedValue(null) // the year's budget is not approved: budgets can still be edited
 jest.mock('../utils/budgetLedger', () => ({ ...jest.requireActual('../utils/budgetLedger'), checkProgramBudget: jest.fn().mockResolvedValue(null) }))
 const Program = require('../models/Program')
@@ -29,6 +31,7 @@ beforeEach(() => {
   AuditLog.create = jest.fn().mockResolvedValue({})
   Announcement.updateMany = jest.fn(() => ({ catch: () => {} }))
   Project.find = jest.fn(() => ({ select: () => ({ lean: () => Promise.resolve([]) }) }))
+  require('../models/User').find = jest.fn(() => ({ select: () => ({ lean: () => Promise.resolve([]) }) }))
 })
 
 test('the original appropriation is the first history entry', async () => {

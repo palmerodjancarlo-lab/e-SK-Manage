@@ -15,13 +15,12 @@ import {
   Wallet, TrendingUp, TrendingDown, Clock, Plus, Pencil, Ban, Check, X, History,
   ShieldCheck, ScanLine, FileText, Upload, Loader2, Eye, Paperclip, FolderKanban, Link2, AlertTriangle, Landmark } from 'lucide-react';
 import api from '../../lib/api';
-import { peso, cn, localDateInput } from '../../lib/utils';
+import { peso, cn } from '../../lib/utils';
 import {
   PageHeader, Card, CardContent, CardHeader, CardTitle, Spinner, Badge, Button,
   Input, Textarea, Select, Modal, Table, THead, TBody, TR, TH, TD, SortableTH, TablePagination, EmptyState, StatCard,
 } from '../../components/ui';
 import { useAuth } from '../../context/auth-store';
-import { useConfirm } from '../../context/confirm-store';
 import { isHead, ROLES } from '../../lib/roles';
 import useTableData from '../../lib/useTableData';
 import { FUND_SOURCES, humanize, isPdfUrl } from '../../lib/finance';
@@ -99,7 +98,8 @@ export default function FinancePage() {
   const has = (q, ...parts) => !q.trim() || parts.filter(Boolean).join(' ').toLowerCase().includes(q.trim().toLowerCase());
   const shownFunds = useMemo(() => funds.filter((f) => has(fq, f.source, f.referenceNumber, f.purpose, f.recordedBy?.firstName, f.recordedBy?.lastName)
     && (ff === 'all' || (ff === 'waiting' ? f.needsVerification === true : f.needsVerification !== true))), [funds, fq, ff]);
-  const expState = (e) => (e.isVoided ? 'voided' : e.status === 'approved' ? (e.paymentTracked === true && unpaidOf(e) > 0 ? 'unpaid' : 'paid') : e.status);
+  // an approved expense is spent and paid (no separate payment step)
+  const expState = (e) => (e.isVoided ? 'voided' : e.status);
   const shownExpenses = useMemo(() => expenses.filter((e) => has(eq, e.title, e.vendor, e.receiptNumber, e.program?.title, e.category)
     && (ef === 'all' || expState(e) === ef)), [expenses, eq, ef]);
   const fundTable = useTableData(shownFunds, { accessors: FUND_ACCESSORS, initialSort: { key: 'date', dir: 'desc' } });
@@ -208,7 +208,7 @@ export default function FinancePage() {
         <>
           {!expsQ.isLoading && expenses.length > 0 && (
             <TableTools q={eq} onQ={setEq} placeholder="Search expense, seller, receipt No. or program…" count={`${shownExpenses.length} of ${expenses.length}`}
-              filter={{ label: 'Show expenses', value: ef, onChange: setEf, options: [['all', 'All expenses'], ['pending', 'Waiting for approval'], ['unpaid', 'Approved, not fully paid'], ['paid', 'Approved and paid'], ['rejected', 'Rejected'], ['voided', 'Voided']] }} />
+              filter={{ label: 'Show expenses', value: ef, onChange: setEf, options: [['all', 'All expenses'], ['pending', 'Waiting for approval'], ['approved', 'Approved'], ['rejected', 'Rejected'], ['voided', 'Voided']] }} />
           )}
           {expsQ.isLoading ? <Center /> : expenses.length === 0 ? (
             <EmptyState icon={TrendingDown} title="No expenses recorded yet"
@@ -244,7 +244,7 @@ export default function FinancePage() {
                       {e.status === 'rejected' && e.rejectionReason && <div className="mt-1 text-xs text-danger">Rejected: {e.rejectionReason}</div>}
                     </TD>
                     <TD label="Amount" className="text-right font-bold tabular-nums text-danger">{peso(e.amount)}</TD>
-                    <TD label="Status"><div className="flex flex-wrap justify-end gap-1 sm:justify-start"><StatusBadge status={e.isVoided ? 'voided' : e.status} />{e.status === 'approved' && !e.isVoided && e.paymentTracked === true && (unpaidOf(e) === 0 ? <Badge variant="success">Paid</Badge> : <Badge variant="warning">Unpaid {peso(unpaidOf(e))}</Badge>)}</div></TD>
+                    <TD label="Status"><div className="flex flex-wrap justify-end gap-1 sm:justify-start"><StatusBadge status={e.isVoided ? 'voided' : e.status} /></div></TD>
                     {showExpenseActions && (
                       <TD className="text-right">
                         <div className="flex flex-wrap items-center justify-end gap-1.5">
@@ -278,7 +278,7 @@ export default function FinancePage() {
       {form && <RecordForm modal={form} onClose={() => setForm(null)} onDone={() => { setForm(null); refresh(); }} />}
       {reason && <ReasonModal state={reason} onClose={() => setReason(null)} onDone={() => { setReason(null); refresh(); }} />}
       {detail && <ExpenseDetail expense={detail} onClose={() => setDetail(null)} canAttach={canRecordExpense} onAttached={(x) => { refresh(); setDetail((d) => ({ ...d, receiptPhoto: x.receiptPhoto })); }}
-        canPay={head || treasurer} canVoidPayment={head} onPaid={(x) => { refresh(); setDetail((d) => ({ ...d, payments: x.payments })); }} />}
+ />}
       {scanner && <DocumentScanner open kind={scanner.kind || scanner} initial={scanner.initial || null} onClose={() => setScanner(null)} onDone={refresh} />}
       {linking && <LinkPpaModal expense={linking} onClose={() => setLinking(null)} onDone={() => { setLinking(null); refresh(); }} />}
     </>
@@ -378,7 +378,7 @@ function Overview({ s, head, ppas = [], onUnlinked, canRecordFund = false, onRec
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StatCard label="Money received" value={peso(funded)} icon={TrendingUp} tone="success" hint="Every fund recorded as received" />
         <StatCard label="Spent" value={peso(spent)} icon={TrendingDown} tone="danger" hint="Approved expenses only" />
-        <StatCard label="Cash on hand" value={peso(s.balance || 0)} icon={Wallet} tone="primary" hint={s.unpaid > 0 ? `${peso(s.unpaid)} of it is owed on approved expenses not yet paid` : 'Money the SK has right now'} />
+        <StatCard label="Cash on hand" value={peso(s.balance || 0)} icon={Wallet} tone="primary" hint="Money received, less approved expenses" />
       </div>
 
       <AnnualBudgetSummary to={pathname.startsWith('/admin') ? '/admin/budget' : '/sk/budget'} />
@@ -455,7 +455,7 @@ function AttachReceipt({ expense, onAttached }) {
   );
 }
 
-function ExpenseDetail({ expense: e, onClose, canAttach = false, onAttached, canPay = false, canVoidPayment = false, onPaid }) {
+function ExpenseDetail({ expense: e, onClose, canAttach = false, onAttached }) {
   return (
     <Modal open onClose={onClose} size="md" title={e.title}
       description={`${humanize(e.category)}${e.vendor ? ` · ${e.vendor}` : ''} · ${fmt(e.dateSpent)}`}
@@ -474,7 +474,6 @@ function ExpenseDetail({ expense: e, onClose, canAttach = false, onAttached, can
           <div className="col-span-2"><dt className="text-xs text-subtle">PPA</dt><dd className="font-medium text-fg">{e.program?.title ? [e.program.title, e.project?.title, e.activity?.title].filter(Boolean).join(' › ') : <span className="text-warning">Not charged to a PPA</span>}</dd></div>
           <ObjectRow code={e.objectCode} />
         </dl>
-        <Payments expense={e} canPay={canPay} canVoid={canVoidPayment} onChanged={onPaid} />
         <RecordStamp record={e} />
         <MoneyHistory history={e.statusHistory} />
         {e.items?.length > 0 ? (
@@ -682,92 +681,5 @@ function ObjectRow({ code }) {
   return (
     <div className="col-span-2"><dt className="text-xs text-subtle">Object of expenditure</dt>
       <dd className="font-medium text-fg">{a ? <>{accountLabel(a)} <Badge variant="default">{CLASS_SHORT[a.cls]}</Badge></> : <span className="text-warning">Not set</span>}</dd></div>
-  );
-}
-
-/* Payments of an approved expense (audit F-06): each one through a Disbursement Voucher (JMC No. 1
-   s. 2025 §4.3.5.3). The Treasurer or Chairperson records them; a wrong one is voided and kept. */
-const MODE_WORD = { cash: 'Cash', check: 'Check', transfer: 'Bank transfer' };
-const unpaidOf = (e) => Math.max(0, Math.round((e.amount - (e.payments || []).filter((p) => !p.voided).reduce((s, p) => s + p.amount, 0)) * 100) / 100);
-
-function Payments({ expense: e, canPay, canVoid, onChanged }) {
-  const confirm = useConfirm();
-  const [open, setOpen] = useState(false);
-  const [voiding, setVoiding] = useState(null);
-  const [reason, setReason] = useState('');
-  const today = localDateInput(); // the date in the Philippines, not UTC
-  const left = unpaidOf(e);
-  const [form, setForm] = useState({ dvNumber: '', date: today, amount: String(left || ''), mode: 'check', reference: '', payee: e.vendor || '' });
-  const set = (k) => (ev) => setForm((f) => ({ ...f, [k]: ev.target.value }));
-  const add = useMutation({
-    mutationFn: () => api.post(`/finance/expenses/${e._id}/payments`, { ...form, amount: Number(form.amount) }),
-    onSuccess: (r) => { toast.success(r.data.message); setOpen(false); onChanged(r.data.expense); },
-    onError: (err) => toast.error(err.response?.data?.message || 'Could not record the payment.'),
-  });
-  const vd = useMutation({
-    mutationFn: () => api.put(`/finance/expenses/${e._id}/payments/${voiding}/void`, { reason: reason.trim() }),
-    onSuccess: (r) => { toast.success(r.data.message); setVoiding(null); setReason(''); onChanged(r.data.expense); },
-    onError: (err) => toast.error(err.response?.data?.message || 'Could not void the payment.'),
-  });
-  if (e.status !== 'approved' || e.isVoided) return null;
-  if (e.paymentTracked !== true) return <p className="text-xs text-subtle">Approved before payments were tracked; it counts as paid.</p>;
-  const payments = e.payments || [];
-  return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-semibold uppercase tracking-wide text-subtle">Payments</p>
-        <Badge variant={left === 0 ? 'success' : payments.some((p) => !p.voided) ? 'warning' : 'default'}>{left === 0 ? 'Fully paid' : `Unpaid ${peso(left)}`}</Badge>
-      </div>
-      {payments.length > 0 && (
-        <ul className="divide-y divide-border rounded-lg border border-border text-sm">
-          {payments.map((p) => (
-            <li key={p._id} className={cn('px-3 py-2', p.voided && 'opacity-60')}>
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className={cn('font-semibold text-fg', p.voided && 'line-through')}>DV No. {p.dvNumber} · {MODE_WORD[p.mode]}{p.reference ? ` ${p.reference}` : ''}</p>
-                  <p className="text-xs text-subtle">{fmt(p.date)}{p.payee ? ` · to ${p.payee}` : ''}{p.voided ? ` · Voided: ${p.voidReason}` : ''}</p>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <span className="font-semibold tabular-nums text-fg">{peso(p.amount)}</span>
-                  {canVoid && !p.voided && <Button size="sm" variant="ghost" onClick={() => setVoiding(p._id)}>Void</Button>}
-                </div>
-              </div>
-              {voiding === p._id && (
-                <div className="mt-2 space-y-2">
-                  <Textarea label="Why is this payment voided?" rows={2} value={reason} onChange={(ev) => setReason(ev.target.value)} placeholder="e.g. Wrong voucher number; paid again under DV No. 2026-03-002" />
-                  <div className="flex justify-end gap-2">
-                    <Button size="sm" variant="ghost" onClick={() => { setVoiding(null); setReason(''); }}>Cancel</Button>
-                    <Button size="sm" variant="danger" loading={vd.isPending} disabled={reason.trim().length < 5} onClick={() => vd.mutate()}>Void payment</Button>
-                  </div>
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {canPay && left > 0 && !open && <Button size="sm" variant="outline" onClick={() => setOpen(true)}><Plus className="h-4 w-4" /> Record payment</Button>}
-      {open && (
-        <div className="space-y-3 rounded-xl border border-border p-3">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Input label="Disbursement Voucher No." value={form.dvNumber} onChange={set('dvNumber')} placeholder="e.g. 2026-03-001" />
-            <Input label="Date paid" type="date" max={today} value={form.date} onChange={set('date')} />
-            <Input label="Amount paid (₱)" type="number" min="0" step="0.01" inputMode="decimal" value={form.amount} onChange={set('amount')} hint={`Unpaid: ${peso(left)}`} />
-            <Select label="Paid by" value={form.mode} onChange={set('mode')}>
-              <option value="check">Check</option>
-              <option value="transfer">Bank transfer</option>
-              <option value="cash">Cash</option>
-            </Select>
-            {form.mode !== 'cash' && <Input label={form.mode === 'check' ? 'Check No.' : 'Transfer reference'} value={form.reference} onChange={set('reference')} />}
-            <Input label="Paid to" value={form.payee} onChange={set('payee')} placeholder="e.g. the supplier" />
-          </div>
-          <div className="flex justify-end gap-2">
-            <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button size="sm" loading={add.isPending} disabled={!form.dvNumber.trim() || !(Number(form.amount) > 0) || (form.mode !== 'cash' && !form.reference.trim())}
-              onClick={async () => { if (await confirm({ title: 'Record this payment?', message: 'Check it against the Disbursement Voucher. A wrong payment can only be voided later, with a reason.', confirmLabel: 'Record payment',
-                details: [['DV No.', form.dvNumber], ['Date paid', fmt(form.date)], ['Amount', peso(Number(form.amount))], ['Paid by', MODE_WORD[form.mode]], ['Reference', form.mode === 'cash' ? '' : form.reference], ['Paid to', form.payee], ['Still unpaid after this', peso(Math.max(0, left - Number(form.amount)))]] })) add.mutate(); }}>Save payment</Button>
-          </div>
-        </div>
-      )}
-    </div>
   );
 }

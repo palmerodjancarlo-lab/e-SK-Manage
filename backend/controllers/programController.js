@@ -14,10 +14,10 @@ const Notification = require('../models/Notification')
 const { archiveDoc } = require('../utils/archivable')
 const { isBeforeToday, implementationText } = require('../utils/dates')
 const { readAudience, audienceFilter, audienceLabel } = require('../utils/audience')
-const Setting = require('../models/Setting')
 const AuditLog = require('../models/AuditLog')
 const { pointsEligibility, isFormerKK } = require('../config/pointsPolicy')
-const { suggestStage } = require('../utils/stageSuggestions')
+const { suggestStage, listStageSuggestions } = require('../utils/stageSuggestions')
+const { notifyProgramProposed, notifyProgramPublic, notifyProgramUpdate } = require('../utils/notify')
 const { eventCriterion, criterionOf } = require('../config/awardMatrix')
 const Announcement = require('../models/Announcement')
 const Expense = require('../models/Expense')
@@ -25,12 +25,13 @@ const {
   STAGE_KEYS, normalizeStage, stageLabel, PUBLIC_STAGES, BENEFICIARY_GROUPS, appropriationOf, num, coBudgetError,
 } = require('../config/budget')
 const { checkProgramBudget, peso, round } = require('../utils/budgetLedger')
+const { projectProgress } = require('../utils/progress')
 const Committee = require('../models/Committee')
 
 // Once a year's Annual Budget is approved, its PPAs' appropriations change only through an applied
-// budget adjustment (realignment or supplemental budget, audit F-13), never by editing the PPA
+// supplemental budget (audit F-13), never by editing the PPA; money is not moved between programs
 const approvedYear = async (fy) => !!(fy && await require('../models/AnnualBudget').exists({ fiscalYear: fy, status: 'approved' }))
-const LOCKED_BUDGET = (fy) => `The FY ${fy} Annual Budget is approved, so this program’s budget changes only through a budget adjustment (Annual Budget → Budget adjustments: a realignment or a supplemental budget). The approved budget is kept.`
+const LOCKED_BUDGET = (fy) => `This program is already approved and the FY ${fy} Annual Budget is approved, so its budget can only be added to, by a supplemental budget (Annual Budget → Budget adjustments). Money isn’t moved from one program to another; what a program doesn’t use becomes savings at the end of the year.`
 
 // Why a status changed, kept in the record's status history (utils/statusHistory.js)
 const noteStatusReason = (doc, reason) => { if (doc && doc.$locals) doc.$locals.statusReason = String(reason || '') }
@@ -49,6 +50,32 @@ const isResponsible = async (program, user) =>
 const NOT_YOURS = 'Only the SK Chairperson, the SK Secretary, or the official responsible for this PPA can do this.'
 // The SK Secretary edits every PPA's details too (the SK's decision); the Treasurer and SK Members view them
 const isSecretary = (user) => user?.role === 'sk_secretary'
+// Projects and activities: the Chairperson or the Secretary adds them; what the Secretary adds waits
+// for the Chairperson's approval (utils/review.js)
+const { APPROVED, isApproved, REVIEW_WORD } = require('../utils/review')
+const canDraft = (user) => isChair(user) || isSecretary(user)
+const NOT_DRAFTER = 'Only the SK Chairperson or the SK Secretary can add or change projects and activities.'
+const reviewFor = (user) => (isChair(user)
+  ? { state: 'approved', decidedBy: user._id, decidedAt: new Date() }
+  : { state: 'pending', submittedBy: user._id, submittedAt: new Date() })
+// the Secretary changes only what they added, and only until it is approved
+const draftError = (doc, user, what) => {
+  if (isChair(user)) return null
+  if (!isSecretary(user)) return NOT_DRAFTER
+  if (isApproved(doc)) return `This ${what} is already approved, so only the SK Chairperson can change it.`
+  if (String(doc.createdBy?._id || doc.createdBy) !== String(user._id)) return `Only the SK Secretary who added this ${what}, or the SK Chairperson, can change it.`
+  return null
+}
+// a draft can't start, finish or be cancelled: the Chairperson approves it (or moves it to the Archive)
+const unapprovedError = (doc) => (isApproved(doc) ? null : `“${doc.title}” is ${REVIEW_WORD[doc.review.state]}. The SK Chairperson approves it first${doc.review.state === 'pending' ? ' (or moves it to the Archive)' : ''}.`)
+const tellHeadsToReview = async (what, doc, programId, user, again = false) => {
+  const heads = await User.find({ role: { $in: HEAD_ROLES }, isActive: true }).select('_id').lean()
+  await Notification.insertMany(heads.map((h) => ({
+    user: h._id, type: 'PPA_REVIEW', title: `${what === 'project' ? 'Project' : 'Activity'} to approve: ${doc.title}`,
+    message: `${user.firstName} ${user.lastName} ${again ? 'fixed and sent back' : 'added'} this ${what}. Approve it, or send it back with what to fix.`,
+    link: `/admin/programs/${programId}${what === 'project' ? `/projects/${doc._id}` : `/projects/${doc.project}`}`,
+  }))).catch(() => {})
+}
 // What only the Chairperson changes on a PPA
 const HEAD_ONLY = ['budget', 'fiscalYear', 'status', 'showToKabataan', 'assignedOfficers', 'trainingFund']
 
@@ -171,6 +198,7 @@ const announceIfPublic = async (program, userId) => {
       meta: { kind: 'program', status: program.status, startDate: program.startDate || null },
       author: userId, isPinned: false,
     })
+    await notifyProgramPublic(program) // the members it is for, in the bell (once, like the post)
   } catch (annErr) {
     console.log('Program auto-announcement (non-critical):', annErr.message)
   }
@@ -189,6 +217,34 @@ const backwardStage = (from, to) => {
   if (STAGE_FLOW.indexOf(to) < STAGE_FLOW.indexOf(from)) return `It is already ${stageLabel(from)}. A stage can’t go back to ${stageLabel(to)}.`
   return null
 }
+// The projects of a program, or the activities of a project, that are still Proposed or Ongoing
+const OPEN = { status: { $in: ['planned', 'ongoing'] } }
+
+// A cancelled program stops (team, 2026-11-30): its projects and activities not yet done are cancelled
+// with it, with the program's reason, the same way a cancelled project takes its activities. Completed
+// ones, attendance, points and expenses stay as they are. Returns how many were cancelled.
+const cancelWorkOf = async (program, why) => {
+  const said = String(why || program.cancelReason || '').trim()
+  const reason = (said ? `The program was cancelled: ${said}` : 'The program was cancelled.').slice(0, 1000)
+  let n = 0
+  for (const Model of [Project, Activity]) {
+    for (const doc of await Model.find({ program: program._id, ...OPEN })) {
+      noteStatusReason(doc, reason)
+      doc.status = 'cancelled'
+      await doc.save()
+      n += 1
+    }
+  }
+  return n
+}
+const cancelledWith = (n) => (n ? ` ${n} unfinished ${n === 1 ? 'project or activity was' : 'projects and activities were'} cancelled with it.` : '')
+const openProjectsOf = (programId) => Project.find({ program: programId, ...OPEN }).select('title status').lean()
+const openActivitiesOf = (projectId) => Activity.find({ project: projectId, ...OPEN }).select('title status').lean()
+// Cancelling a project or activity needs a written reason (kept in its status history)
+const CANCEL_REASON = 'Write why it is being cancelled (at least 10 characters). The reason is kept in its history.'
+const manilaDay = (d) => new Date(d).toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
+const namesOf = (list) => list.slice(0, 3).map((x) => `“${x.title}”`).join(', ') + (list.length > 3 ? ` and ${list.length - 3} more` : '')
+
 // correction: the Chairperson fixing a stage set by mistake (with a reason, checked by the caller)
 const stageError = async (program, to, { correction = false } = {}) => {
   if (!STAGE_KEYS.includes(to)) return 'Choose a valid stage.'
@@ -199,6 +255,12 @@ const stageError = async (program, to, { correction = false } = {}) => {
   if (to !== 'proposed' && to !== 'cancelled' && normalizeStage(program.status) === 'proposed' && !(program.documents || []).some((d) => d.status !== 'rejected' && d.status !== 'superseded')) {
     const label = stageLabel(to)
     return `Attach the supporting document (approved proposal, SK resolution or Annual Budget) in Files before marking it ${label}.`
+  }
+  // A program is Completed (or Liquidated) only when its projects are: none may still be Proposed or
+  // Ongoing (cancelled ones don't count), so the recorded progress is true (2026-11-29)
+  if (['implemented', 'liquidated'].includes(to) && !correction) {
+    const open = await openProjectsOf(program._id)
+    if (open.length) return `${open.length === 1 ? 'Its project' : `${open.length} of its projects`} ${open.length === 1 ? 'is' : 'are'} not Completed yet (${namesOf(open)}). Complete or cancel ${open.length === 1 ? 'it' : 'them'} before marking the program ${stageLabel(to)}.`
   }
   if (to === 'liquidated') {
     const pending = await Expense.countDocuments({ program: program._id, status: 'pending', isVoided: false })
@@ -211,19 +273,7 @@ const stageError = async (program, to, { correction = false } = {}) => {
 // document and expenses), for the SK Chairperson to confirm with one click
 const getStageSuggestions = async (req, res) => {
   try {
-    const programs = await Program.find({ status: { $in: ['proposed', 'planned', 'ongoing', 'implemented', 'completed'] } })
-      .select('title status startDate endDate documents fiscalYear').lean()
-    const pendingRows = programs.length
-      ? await Expense.aggregate([{ $match: { program: { $in: programs.map((p) => p._id) }, status: 'pending', isVoided: false } }, { $group: { _id: '$program', n: { $sum: 1 } } }])
-      : []
-    const pending = Object.fromEntries(pendingRows.map((r) => [String(r._id), r.n]))
-    const suggestions = programs.map((p) => {
-      const s = suggestStage(p, pending[String(p._id)] || 0)
-      return s && { _id: p._id, title: p.title, from: normalizeStage(p.status), ...s, toLabel: s.to ? stageLabel(s.to) : '' }
-    }).filter(Boolean)
-    // Things to move first, then the ones that only need attention
-    suggestions.sort((a, b) => Number(!a.to) - Number(!b.to) || a.title.localeCompare(b.title))
-    res.json({ suggestions })
+    res.json({ suggestions: await listStageSuggestions() })
   } catch (error) { serverError(res, error) }
 }
 
@@ -239,7 +289,8 @@ const createProgram = async (req, res) => {
     // The ABYIP's "Date of implementation" follows the start and end dates
     if (v.startDate || v.endDate) v.dateOfImplementation = implementationText(v.startDate, v.endDate)
     v.status = 'proposed' // every PPA starts as a proposal
-    if (appropriationOf(v).total > 0 && await approvedYear(v.fiscalYear)) return res.status(409).json({ message: `${LOCKED_BUDGET(v.fiscalYear)} Save the program with no budget, then fund it through an adjustment.` })
+    // A new program gets its budget here, from the money not yet given to other programs (checked
+    // below), even when the year's Annual Budget is already approved; the Chairperson then approves it
     const err = await checkProgramBudget({ next: v })
     if (err) return res.status(400).json({ message: err })
 
@@ -249,6 +300,7 @@ const createProgram = async (req, res) => {
       budgetHistory: first.total > 0 ? [{ by: req.user._id, from: { ps: 0, mooe: 0, co: 0, total: 0 }, to: first, reason: 'First budget' }] : [],
     })
     await AuditLog.create({ user: req.user._id, action: 'CREATE_PROGRAM', details: `Created Program: ${program.title} (FY ${program.fiscalYear || '—'}, ${peso(program.totalBudget)})` })
+    await notifyProgramProposed(program, req.user) // the other officials, in the bell
     res.status(201).json({ message: 'Program created.', program })
   } catch (error) {
     serverError(res, error)
@@ -309,23 +361,28 @@ const updateProgram = async (req, res) => {
       }
     }
 
-    // A changed appropriation is recorded with its reason (realignment, added donation, …)
+    // A changed appropriation is recorded with its reason (a correction, an added donation, …)
     const was = appropriationOf(program)
     const now = v.budget ? appropriationOf(next) : was
     const budgetChanged = ['ps', 'mooe', 'co'].some((k) => was[k] !== now[k])
     const yearMoved = v.fiscalYear !== undefined && v.fiscalYear !== program.fiscalYear && was.total > 0
-    if ((budgetChanged || yearMoved) && (await approvedYear(program.fiscalYear) || await approvedYear(next.fiscalYear))) {
+    // While a program is still Proposed its budget can be corrected; once the Chairperson approves it
+    // (Ongoing and after) in an approved year, it changes only through a budget adjustment
+    const stillProposed = normalizeStage(program.status) === 'proposed'
+    if ((budgetChanged || yearMoved) && !stillProposed && (await approvedYear(program.fiscalYear) || await approvedYear(next.fiscalYear))) {
       return res.status(409).json({ message: LOCKED_BUDGET(await approvedYear(program.fiscalYear) ? program.fiscalYear : next.fiscalYear) })
     }
     if (budgetChanged) {
       const reason = typeof req.body.budgetReason === 'string' ? req.body.budgetReason.trim().slice(0, 300) : ''
-      if (reason.length < 5) return res.status(400).json({ message: 'Write the reason for changing this PPA’s budget (e.g. realignment per SK Resolution No. 5, or a donation was added).' })
+      if (reason.length < 5) return res.status(400).json({ message: 'Write the reason for changing this PPA’s budget (e.g. typed the wrong amount, or a donation was added).' })
       program.budgetHistory.push({ by: req.user._id, from: was, to: now, reason })
     }
 
     const before = { title: program.title, total: program.totalBudget, status: program.status, training: !!program.trainingFund }
     Object.assign(program, v, { status: next.status, totalBudget: appropriationOf(next).total || program.totalBudget, updatedBy: req.user._id })
+    if (normalizeStage(before.status) !== 'cancelled' && next.status === 'cancelled' && reasonText) program.cancelReason = reasonText.slice(0, 1000)
     await program.save()
+    const swept = normalizeStage(before.status) !== 'cancelled' && normalizeStage(program.status) === 'cancelled' ? await cancelWorkOf(program, reasonText) : 0
     await announceIfPublic(program, req.user._id)
 
     // Keep the linked announcement's headline in sync
@@ -338,7 +395,7 @@ const updateProgram = async (req, res) => {
       before.training !== !!program.trainingFund && (program.trainingFund ? 'marked as mandatory and continuing training' : 'no longer marked as training'),
     ].filter(Boolean)
     await AuditLog.create({ user: req.user._id, action: 'UPDATE_PROGRAM', details: `Updated Program: ${program.title}${changes.length ? ` — ${changes.join('; ')}` : ''}` })
-    res.json({ message: 'Program updated.', program })
+    res.json({ message: `Program updated.${cancelledWith(swept)}`, program })
   } catch (error) {
     serverError(res, error)
   }
@@ -417,6 +474,17 @@ const getProjects = async (req, res) => {
       .populate('coordinator', 'firstName lastName')
       .populate('createdBy', 'firstName lastName')
       .sort({ createdAt: -1 })
+      .lean()
+    // each project with its activities counted by status, its physical progress (utils/progress.js)
+    // and what was spent: approved expenses charged to it (not voided)
+    const ids = projects.map((p) => p._id)
+    const acts = ids.length ? await Activity.find({ project: { $in: ids } }).select('project status review').lean() : []
+    const spentRows = ids.length ? await Expense.aggregate([{ $match: { project: { $in: ids }, status: 'approved', isVoided: { $ne: true } } }, { $group: { _id: '$project', total: { $sum: '$amount' } } }]) : []
+    const spent = Object.fromEntries(spentRows.map((r) => [String(r._id), round(r.total)]))
+    for (const p of projects) {
+      p.progress = projectProgress(p, acts.filter((a) => String(a.project) === String(p._id)))
+      p.spent = spent[String(p._id)] || 0
+    }
     res.json({ projects })
   } catch (error) {
     serverError(res, error)
@@ -427,25 +495,33 @@ const getProjects = async (req, res) => {
 const createProject = async (req, res) => {
   try {
     const { title, description, status, startDate, endDate, coordinator, allocatedBudget, notes } = req.body
+    if (!canDraft(req.user)) return res.status(403).json({ message: NOT_DRAFTER })
     if (!title) return res.status(400).json({ message: 'Project title is required.' })
 
     const program = await Program.findById(req.params.programId)
     if (!program) return res.status(404).json({ message: 'Program not found' })
+    // a finished program takes no new projects (it was marked Completed with all of them done)
+    if (['implemented', 'liquidated'].includes(normalizeStage(program.status))) return res.status(400).json({ message: `“${program.title}” is already ${stageLabel(normalizeStage(program.status))}, so it can’t take new projects.` })
     const alloc = num(allocatedBudget)
     const aErr = await allocationError(program, alloc)
     if (aErr) return res.status(400).json({ message: aErr })
 
-    if (status !== undefined && !STATUS_WORDS.includes(status)) return res.status(400).json({ message: 'Choose a status from the list.' })
-    const cErr = statusError(program, status)
+    if (normalizeStage(program.status) === 'cancelled') return res.status(400).json({ message: `“${program.title}” is cancelled, so it can’t take new projects.` })
+    // the Secretary's project starts as Proposed and waits for the Chairperson
+    const chair = isChair(req.user)
+    const st = chair ? status : undefined
+    if (st !== undefined && !STATUS_WORDS.includes(st)) return res.status(400).json({ message: 'Choose a status from the list.' })
+    const cErr = statusError(program, st)
     if (cErr) return res.status(400).json({ message: cErr })
     const project = await Project.create({
-      program: program._id, title, description, status,
+      program: program._id, title, description, status: st,
       startDate, endDate, coordinator, allocatedBudget: alloc,
-      createdBy: req.user._id, notes,
+      createdBy: req.user._id, notes, review: reviewFor(req.user),
     })
+    if (!chair) await tellHeadsToReview('project', project, program._id, req.user)
 
-    await AuditLog.create({ user: req.user._id, action: 'CREATE_PROJECT', details: `Created Project: ${title} under Program: ${program.title}` })
-    res.status(201).json({ message: 'Project created.', project })
+    await AuditLog.create({ user: req.user._id, action: 'CREATE_PROJECT', details: `Created Project: ${title} under Program: ${program.title}${chair ? '' : ' (waiting for the SK Chairperson’s approval)'}` })
+    res.status(201).json({ message: chair ? 'Project created.' : 'Project added. It was sent to the SK Chairperson for approval.', project })
   } catch (error) {
     serverError(res, error)
   }
@@ -457,9 +533,22 @@ const updateProject = async (req, res) => {
     const changes = pick(req.body, PROJECT_EDITABLE)
     const current = await Project.findById(req.params.id)
     if (!current) return res.status(404).json({ message: 'Project not found' })
+    const dErr = draftError(current, req.user, 'project')
+    if (dErr) return res.status(403).json({ message: dErr })
+    if (!isChair(req.user)) delete changes.status // only the Chairperson moves a project's status
+    if (changes.status !== undefined && changes.status !== current.status) {
+      const uErr = unapprovedError(current)
+      if (uErr) return res.status(400).json({ message: uErr })
+    }
     if (changes.allocatedBudget !== undefined) {
       changes.allocatedBudget = num(changes.allocatedBudget)
       const program = await Program.findById(current.program)
+      // once the program is approved, money isn't moved between its projects (SK Chairperson,
+      // 2026-11-29): a project's budget can be raised from what the program hasn't divided yet, never
+      // lowered to free money for another one; what a project doesn't use becomes savings at year end
+      if (program && isApproved(current) && normalizeStage(program.status) !== 'proposed' && changes.allocatedBudget < round(current.allocatedBudget || 0)) {
+        return res.status(400).json({ message: `“${program.title}” is already approved, so this project’s allocated budget can’t be lowered: money isn’t moved between projects. What a project doesn’t use becomes the SK’s savings at the end of the year.` })
+      }
       const aErr = program && await allocationError(program, changes.allocatedBudget, current._id)
       if (aErr) return res.status(400).json({ message: aErr })
       const estimated = round((await Activity.find({ project: current._id }).select('estimatedCost').lean()).reduce((s, a) => s + (a.estimatedCost || 0), 0))
@@ -478,11 +567,32 @@ const updateProject = async (req, res) => {
       }
       const sErr = statusError(await Program.findById(current.program).select('title status').lean(), changes.status)
       if (sErr) return res.status(400).json({ message: sErr })
+      if (changes.status === 'cancelled' && reason.length < 10) return res.status(400).json({ message: CANCEL_REASON })
+      // a project is Completed only when its activities are (cancelled ones don't count)
+      if (changes.status === 'completed') {
+        const open = await openActivitiesOf(current._id)
+        if (open.length) return res.status(400).json({ message: `${open.length === 1 ? 'Its activity' : `${open.length} of its activities`} ${open.length === 1 ? 'is' : 'are'} not Completed yet (${namesOf(open)}). Complete or cancel ${open.length === 1 ? 'it' : 'them'} before marking the project Completed.` })
+      }
       noteStatusReason(current, typeof req.body.statusReason === 'string' ? req.body.statusReason.trim() : '')
     }
+    const cancelling = changes.status === 'cancelled' && current.status !== 'cancelled'
+    // a project sent back goes to the Chairperson again once the Secretary fixes it
+    const resubmit = !isChair(req.user) && current.review?.state === 'returned'
+    if (resubmit) current.review = { ...current.review.toObject(), state: 'pending', submittedAt: new Date() }
     // findById + save (not findByIdAndUpdate) so the status history is kept
     Object.assign(current, changes)
     const project = await current.save()
+    if (resubmit) await tellHeadsToReview('project', project, project.program, req.user, true)
+    // a cancelled project stops: its activities not yet done are cancelled with it; completed ones,
+    // attendance, points and expenses stay as they are
+    if (cancelling) {
+      const why = typeof req.body.statusReason === 'string' ? req.body.statusReason.trim() : ''
+      for (const a of await Activity.find({ project: project._id, ...OPEN })) {
+        noteStatusReason(a, `The project was cancelled: ${why}`)
+        a.status = 'cancelled'
+        await a.save()
+      }
+    }
 
     await syncProgramCost(project.program)
 
@@ -499,6 +609,8 @@ const deleteProject = async (req, res) => {
     // Moved to the Archive with its activities (restorable), never erased here
     const project = await Project.findById(req.params.id)
     if (!project) return res.status(404).json({ message: 'Project not found' })
+    const dErr = draftError(project, req.user, 'project') // the Secretary may withdraw their own draft
+    if (dErr) return res.status(403).json({ message: dErr })
     const reason = typeof req.body?.reason === 'string' ? req.body.reason : ''
     await archiveDoc(project, req.user, reason)
     await Activity.updateMany({ project: project._id }, { $set: { archivedAt: project.archivedAt, archivedBy: req.user._id, archiveReason: 'Its project was moved to the Archive' } })
@@ -528,10 +640,13 @@ const getActivities = async (req, res) => {
 const createActivity = async (req, res) => {
   try {
     const { title, description, type, startDate, endDate, venue, estimatedCost, notes } = req.body
+    if (!canDraft(req.user)) return res.status(403).json({ message: NOT_DRAFTER })
     if (!title || !startDate || !endDate) return res.status(400).json({ message: 'Title, start date, and end date are required.' })
 
     const project = await Project.findById(req.params.projectId).populate('program')
     if (!project) return res.status(404).json({ message: 'Project not found' })
+    // a finished project takes no new activities (it was marked Completed with all of them done)
+    if (['completed', 'cancelled'].includes(project.status)) return res.status(400).json({ message: `“${project.title}” is already ${project.status === 'completed' ? 'Completed' : 'cancelled'}, so it can’t take new activities.` })
     const eErr = await estimateError(project, num(estimatedCost))
     if (eErr) return res.status(400).json({ message: eErr })
 
@@ -541,14 +656,15 @@ const createActivity = async (req, res) => {
       title, description, type, startDate, endDate,
       venue, estimatedCost: num(estimatedCost),
       criterion: eventCriterion(req.body.criterion),
-      createdBy: req.user._id, notes,
+      createdBy: req.user._id, notes, review: reviewFor(req.user),
     })
+    if (!isChair(req.user)) await tellHeadsToReview('activity', activity, project.program._id, req.user)
 
     await syncProjectCost(project._id)
     await syncProgramCost(project.program._id)
 
-    await AuditLog.create({ user: req.user._id, action: 'CREATE_ACTIVITY', details: `Created Activity: ${title} under Project: ${project.title}` })
-    res.status(201).json({ message: 'Activity created.', activity })
+    await AuditLog.create({ user: req.user._id, action: 'CREATE_ACTIVITY', details: `Created Activity: ${title} under Project: ${project.title}${isChair(req.user) ? '' : ' (waiting for the SK Chairperson’s approval)'}` })
+    res.status(201).json({ message: isChair(req.user) ? 'Activity created.' : 'Activity added. It was sent to the SK Chairperson for approval.', activity })
   } catch (error) {
     serverError(res, error)
   }
@@ -560,6 +676,8 @@ const deleteActivity = async (req, res) => {
     // Moved to the Archive (restorable), never erased here
     const activity = await Activity.findById(req.params.id)
     if (!activity) return res.status(404).json({ message: 'Activity not found' })
+    const dErr = draftError(activity, req.user, 'activity') // the Secretary may withdraw their own draft
+    if (dErr) return res.status(403).json({ message: dErr })
     const reason = typeof req.body?.reason === 'string' ? req.body.reason : ''
     await archiveDoc(activity, req.user, reason)
     await syncProjectCost(activity.project)
@@ -578,7 +696,14 @@ const updateActivity = async (req, res) => {
     // findById + save so the pre-save hook recomputes totalDays / totalPoints
     const activity = await Activity.findById(req.params.id)
     if (activity) {
+      const dErr = draftError(activity, req.user, 'activity')
+      if (dErr) return res.status(403).json({ message: dErr })
       const changes = pick(req.body, ACTIVITY_EDITABLE)
+      if (!isChair(req.user)) delete changes.status // only the Chairperson moves an activity's status
+      if (changes.status !== undefined && changes.status !== activity.status) {
+        const uErr = unapprovedError(activity) || unapprovedError(await Project.findById(activity.project).select('title review').lean() || {})
+        if (uErr) return res.status(400).json({ message: uErr })
+      }
       if (changes.criterion !== undefined) changes.criterion = eventCriterion(changes.criterion)
       if (changes.status !== undefined && changes.status !== activity.status) {
         if (!STATUS_WORDS.includes(changes.status)) return res.status(400).json({ message: 'Choose a status from the list.' })
@@ -592,6 +717,14 @@ const updateActivity = async (req, res) => {
         }
         const sErr = statusError(await Program.findById(activity.program).select('title status').lean(), changes.status)
         if (sErr) return res.status(400).json({ message: sErr })
+        if (changes.status === 'cancelled' && reason.length < 10) return res.status(400).json({ message: CANCEL_REASON })
+        // an activity is Completed only after it was held, with its costs settled
+        if (changes.status === 'completed' && !back) {
+          const start = changes.startDate || activity.startDate
+          if (start && manilaDay(start) > manilaDay(new Date())) return res.status(400).json({ message: `It starts on ${new Date(start).toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' })}, so it can’t be Completed before it is held.` })
+          const pending = await Expense.countDocuments({ activity: activity._id, status: 'pending', isVoided: { $ne: true } })
+          if (pending) return res.status(400).json({ message: `${pending === 1 ? 'An expense' : `${pending} expenses`} for it ${pending === 1 ? 'is' : 'are'} still waiting for approval. Approve or reject ${pending === 1 ? 'it' : 'them'} first, so its actual cost is known.` })
+        }
         noteStatusReason(activity, typeof req.body.statusReason === 'string' ? req.body.statusReason.trim() : '')
       }
       if (changes.estimatedCost !== undefined) {
@@ -600,8 +733,11 @@ const updateActivity = async (req, res) => {
         const eErr = project && await estimateError(project, changes.estimatedCost, activity._id)
         if (eErr) return res.status(400).json({ message: eErr })
       }
+      const resubmit = !isChair(req.user) && activity.review?.state === 'returned'
+      if (resubmit) activity.review = { ...activity.review.toObject(), state: 'pending', submittedAt: new Date() }
       Object.assign(activity, changes)
       await activity.save()
+      if (resubmit) await tellHeadsToReview('activity', activity, activity.program, req.user, true)
     }
     if (!activity) return res.status(404).json({ message: 'Activity not found' })
 
@@ -615,6 +751,46 @@ const updateActivity = async (req, res) => {
     serverError(res, error)
   }
 }
+
+// ── REVIEW: the Chairperson approves what the Secretary added, or sends it back ──────
+
+// PUT /api/programs/projects/:id/review and /activities/:id/review  { decision: 'approve' | 'return', reason }
+const reviewDraft = (Model, what) => async (req, res) => {
+  try {
+    const doc = await Model.findById(req.params.id)
+    if (!doc) return res.status(404).json({ message: `${what === 'project' ? 'Project' : 'Activity'} not found` })
+    if (doc.review?.state !== 'pending') return res.status(400).json({ message: isApproved(doc) ? 'It is already approved.' : 'It was sent back. The SK Secretary fixes it first.' })
+    const decision = req.body?.decision
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : ''
+    if (!['approve', 'return'].includes(decision)) return res.status(400).json({ message: 'Approve it or send it back.' })
+    if (decision === 'return' && reason.length < 10) return res.status(400).json({ message: 'Write what the SK Secretary should fix (at least 10 characters).' })
+    const programId = doc.program
+    if (decision === 'approve') {
+      if (what === 'activity') {
+        const project = await Project.findById(doc.project).select('title review').lean()
+        if (project && !isApproved(project)) return res.status(400).json({ message: `Its project “${project.title}” isn’t approved yet. Approve the project first.` })
+      }
+      const program = await Program.findById(programId).select('title status').lean()
+      if (program && normalizeStage(program.status) === 'cancelled') return res.status(400).json({ message: `“${program.title}” is cancelled, so this ${what} can’t be approved.` })
+    }
+    doc.review = { ...doc.review.toObject(), state: decision === 'approve' ? 'approved' : 'returned', decidedBy: req.user._id, decidedAt: new Date(), note: decision === 'return' ? reason.slice(0, 500) : '' }
+    await doc.save()
+    if (doc.review.submittedBy) {
+      await Notification.create({
+        user: doc.review.submittedBy, type: 'PPA_REVIEW',
+        title: decision === 'approve' ? `Approved: ${doc.title}` : `Sent back: ${doc.title}`,
+        message: decision === 'approve' ? `The SK Chairperson approved the ${what} you added.` : `The SK Chairperson asks you to fix the ${what}: ${reason}`,
+        link: `/sk/programs/${programId}${what === 'project' ? `/projects/${doc._id}` : `/projects/${doc.project}`}`,
+      }).catch(() => {})
+    }
+    await AuditLog.create({ user: req.user._id, action: decision === 'approve' ? `APPROVE_${what.toUpperCase()}` : `RETURN_${what.toUpperCase()}`, details: `${decision === 'approve' ? 'Approved' : 'Sent back'} the ${what} “${doc.title}” added by the SK Secretary${decision === 'return' ? `: ${reason.slice(0, 200)}` : ''}` })
+    res.json({ message: decision === 'approve' ? 'Approved.' : 'Sent back to the SK Secretary.', [what]: doc })
+  } catch (error) {
+    serverError(res, error)
+  }
+}
+const reviewProject = reviewDraft(Project, 'project')
+const reviewActivity = reviewDraft(Activity, 'activity')
 
 // ── ATTENDANCE & POINTS (Prorated + Priority bonus) ─────────────────────────────
 
@@ -630,6 +806,8 @@ const recordAttendance = async (req, res) => {
 
     const activity = await Activity.findById(req.params.id)
     if (!activity) return res.status(404).json({ message: 'Activity not found' })
+    const uErr = unapprovedError(activity)
+    if (uErr) return res.status(400).json({ message: uErr })
     if (daysAttended > activity.totalDays) return res.status(400).json({ message: `Cannot exceed total days (${activity.totalDays}).` })
 
     // The member must be an active kabataan. Attendance counts either way; if their
@@ -806,6 +984,7 @@ const reviewStageRequest = async (req, res) => {
     program.stageRequest = { to: '', note: '', requestedBy: null, requestedAt: null }
     program.updatedBy = req.user._id
     await program.save()
+    if (approve && to === 'cancelled' && from !== 'cancelled') await cancelWorkOf(program, program.cancelReason)
     if (approve) {
       await announceIfPublic(program, req.user._id)
       await Announcement.updateMany({ sourceType: 'program', sourceId: program._id }, { 'meta.status': program.status }).catch(() => {})
@@ -833,6 +1012,9 @@ const addProgressUpdate = async (req, res) => {
 
     const program = await Program.findById(req.params.id)
     if (!program) return res.status(404).json({ message: 'Program not found' })
+    // members are told about updates on a program they can already see (a program that only now
+    // becomes public is announced instead, in announceIfPublic)
+    const wasPublic = PUBLIC_STAGES.includes(normalizeStage(program.status)) && program.showToKabataan !== false
     const chair = isChair(req.user)
     if (!chair && !isSecretary(req.user) && !(await isResponsible(program, req.user))) return res.status(403).json({ message: NOT_YOURS })
     const from = normalizeStage(program.status)
@@ -858,6 +1040,7 @@ const addProgressUpdate = async (req, res) => {
         user: h._id, type: 'STAGE_REQUEST', title: `Stage change requested: ${program.title}`,
         message: `${req.user.firstName} ${req.user.lastName} asks to move it to ${stageLabel(normalizeStage(status))}: ${note}`, link: '/admin/programs',
       }))).catch(() => {})
+      if (wasPublic) await notifyProgramUpdate(program, note)
       await AuditLog.create({ user: req.user._id, action: 'REQUEST_STAGE_CHANGE', details: `${req.user.firstName} ${req.user.lastName} asked to move “${program.title}” from ${from} to ${status}` })
       return res.json({ message: 'Update posted. The SK Chairperson was asked to approve the stage change.', program })
     }
@@ -875,15 +1058,17 @@ const addProgressUpdate = async (req, res) => {
     if (status) program.cancelReason = status === 'cancelled' ? note : ''
     program.updatedBy = req.user._id
     await program.save()
+    const swept = status === 'cancelled' && from !== 'cancelled' ? await cancelWorkOf(program, note) : 0
     if (status) {
       await announceIfPublic(program, req.user._id)
       await Announcement.updateMany({ sourceType: 'program', sourceId: program._id }, { 'meta.status': program.status }).catch(() => {})
     }
+    if (wasPublic && program.showToKabataan !== false && PUBLIC_STAGES.includes(normalizeStage(program.status))) await notifyProgramUpdate(program, note)
 
     await AuditLog.create({ user: req.user._id, action: correction ? 'CORRECT_PROGRAM_STAGE' : 'PROGRAM_UPDATE', details: correction
       ? `${req.user.firstName} ${req.user.lastName} corrected the stage of "${program.title}" from ${stageLabel(from)} back to ${stageLabel(status)}: ${note.slice(0, 200)}`
       : `Progress update on "${program.title}"${status ? ` — stage: ${from} → ${status}` : ''}: ${note.slice(0, 120)}` })
-    res.status(201).json({ message: 'Update posted.', program })
+    res.status(201).json({ message: `Update posted.${cancelledWith(swept)}`, program })
   } catch (error) {
     serverError(res, error)
   }
@@ -1103,15 +1288,14 @@ const deleteDocument = async (req, res) => {
 
 const getPublicPrograms = async (req, res) => {
   try {
-    const [programs, projects, activities, site] = await Promise.all([
+    const [programs, projects, activities] = await Promise.all([
       // Members see the programs meant for them: their sitio and sex (from their registration)
       Program.find({ ...VISIBLE, status: { $in: PUBLIC_STAGES }, ...audienceFilter(req.user) }).populate('organizer', 'firstName lastName').sort({ createdAt: -1 }).lean(),
-      Project.find().lean(),
-      Activity.find().lean(),
-      Setting.findOne({ key: 'site' }).select('showProgramBudgets').lean(),
+      Project.find(APPROVED).lean(),   // drafts waiting for the Chairperson are not shown
+      Activity.find(APPROVED).lean(),
     ])
-    // The SK Chairperson decides whether kabataan see each program's budget (default: yes)
-    const showBudgets = site?.showProgramBudgets !== false
+    // Members always see each program's budget and what is left (full transparency, 2026-11-28)
+    const showBudgets = true
     const money = (v) => Math.round((Number(v) || 0) * 100) / 100
 
     // lookup maps
@@ -1182,7 +1366,11 @@ const getPublicPrograms = async (req, res) => {
       beneficiaryGroups: g.beneficiaryGroups || [], openAge: !!g.openAge,
       organizer: g.organizer ? `${g.organizer.firstName} ${g.organizer.lastName}` : '',
       targetBeneficiaries: g.targetBeneficiaries || '', beneficiaryCount: g.beneficiaryCount ?? null,
-      // progress log, newest first (documents stay with the officers)
+      // documents the Chairperson marked for members, once verified (e.g. the activity design with its
+      // itemized budget, for transparency; SK Chairperson, 2026-11-29); the others stay with the officers
+      documents: (g.documents || []).filter((d) => d.visibility === 'members' && d.status === 'verified')
+        .map((d) => ({ _id: d._id, name: d.name, url: d.url, docType: d.docType || 'other', docDate: d.docDate || null })),
+      // progress log, newest first
       updates: (g.progressUpdates || []).map((u) => ({ _id: u._id, note: u.note, status: u.status ? normalizeStage(u.status) : '', postedAt: u.postedAt })).reverse(),
       spent: spentProg[g._id.toString()] || 0,
       ...(showBudgets ? { budget: appropriationOf(g).total || money(g.totalBudget) } : {}),
@@ -1198,15 +1386,16 @@ const getPublicPrograms = async (req, res) => {
 }
 
 module.exports = {
+  __test_stageError: stageError, // for tests only
   reviewDocument, replaceDocument,
   saveMilestones, reportMilestone, verifyMilestone, physicalProgress, statusError, backwardStage, backwardStatus,
   reviewStageRequest, getStageSuggestions,
   // Programs
   getPrograms, getProgram, createProgram, updateProgram, deleteProgram,
   // Projects
-  getProjects, createProject, updateProject, deleteProject,
+  getProjects, createProject, reviewProject, updateProject, deleteProject,
   // Activities
-  getActivities, createActivity, updateActivity, deleteActivity,
+  getActivities, createActivity, reviewActivity, updateActivity, deleteActivity,
   // Attendance
   recordAttendance, getAttendance,
   addPhoto, deletePhoto,

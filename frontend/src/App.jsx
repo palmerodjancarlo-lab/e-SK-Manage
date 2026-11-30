@@ -47,6 +47,7 @@ import SKMeetings from './pages/sk/Meetings';
 import AbyipReport from './pages/sk/AbyipReport';
 import AnnualBudgetReport from './pages/sk/AnnualBudgetReport';
 import CbydpReport from './pages/sk/CbydpReport';
+import AccomplishmentReport from './pages/sk/AccomplishmentReport';
 import ReportsHub from './pages/sk/ReportsHub';
 import AttendanceSummary from './pages/shared/AttendanceSummary';
 import SKSettings from './pages/sk/Settings';
@@ -110,6 +111,7 @@ export default function App() {
         <Route path="reports/annual-budget" element={<AnnualBudgetReport />} />
         <Route path="reports/utilization" element={<UtilizationReport />} />
         <Route path="reports/cbydp" element={<CbydpReport />} />
+        <Route path="reports/accomplishment-report" element={<AccomplishmentReport />} />
         {/* The Financial report was replaced by the Annual Budget document */}
         <Route path="reports/financial" element={<Navigate to="/admin/reports/annual-budget" replace />} />
         <Route path="reports/accomplishment" element={<Navigate to="/admin/reports/annual-budget" replace />} />
@@ -133,10 +135,12 @@ export default function App() {
         <Route path="rewards" element={<ProtectedRoute allow={[ROLES.SECRETARY, ROLES.KAGAWAD]}><SKRewards /></ProtectedRoute>} />
         <Route path="members" element={<ProtectedRoute allow={[ROLES.SECRETARY, ROLES.TREASURER]}><SKMembers /></ProtectedRoute>} />
         <Route path="reports" element={<ReportsHub />} />
-        <Route path="reports/abyip" element={<AbyipReport />} />
-        <Route path="reports/annual-budget" element={<AnnualBudgetReport />} />
-        <Route path="reports/utilization" element={<UtilizationReport />} />
-        <Route path="reports/cbydp" element={<CbydpReport />} />
+        {/* The Treasurer prepares the Annual Budget, Fund Utilization, ABYIP and CBYDP; the Secretary the Accomplishment Report */}
+        <Route path="reports/abyip" element={<ProtectedRoute allow={[ROLES.TREASURER, ROLES.KAGAWAD]}><AbyipReport /></ProtectedRoute>} />
+        <Route path="reports/annual-budget" element={<ProtectedRoute allow={[ROLES.TREASURER, ROLES.KAGAWAD]}><AnnualBudgetReport /></ProtectedRoute>} />
+        <Route path="reports/utilization" element={<ProtectedRoute allow={[ROLES.TREASURER, ROLES.KAGAWAD]}><UtilizationReport /></ProtectedRoute>} />
+        <Route path="reports/cbydp" element={<ProtectedRoute allow={[ROLES.TREASURER, ROLES.KAGAWAD]}><CbydpReport /></ProtectedRoute>} />
+        <Route path="reports/accomplishment-report" element={<AccomplishmentReport />} />
         {/* The Financial report was replaced by the Annual Budget document */}
         <Route path="reports/financial" element={<Navigate to="/sk/reports/annual-budget" replace />} />
         <Route path="reports/accomplishment" element={<Navigate to="/sk/reports/annual-budget" replace />} />

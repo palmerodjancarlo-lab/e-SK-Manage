@@ -178,7 +178,7 @@ function MeetingForm({ modal, onClose, onDone }) {
     time: d.date ? (d.time ? timeTextOf(timeInputOf(d.time)) : fmtTime(d.date)) : '',
     venue: d.venue || d.location || '', description: d.description || '', criterion: d.criterion || 'sk_program',
     needsVolunteers: !!d.needsVolunteers, volunteerRole: d.volunteerRole || '', volunteerSlots: d.volunteerSlots ?? 0,
-    sitios: d.sitios || [], openToSex: d.openToSex || 'all',
+    sitios: d.sitios || [], openToSex: d.openToSex || 'all', endTime: d.endTime || '',
   });
   const on = (e) => setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
   const m = useMutation({
@@ -205,7 +205,8 @@ function MeetingForm({ modal, onClose, onDone }) {
         <div className="grid gap-4 sm:grid-cols-2">
           <Input label="Date" name="date" type="date" value={form.date} onChange={on}
             min={isEdit && d.date && localDateInput(d.date) < localDateInput() ? localDateInput(d.date) : localDateInput()} />
-          <TimeSelect value={form.time} onChange={(t) => setForm((f) => ({ ...f, time: t }))} />
+          <TimeSelect value={form.time} onChange={(t) => setForm((f) => ({ ...f, time: t, endTime: t ? f.endTime : '' }))} />
+          <div className="sm:col-start-2"><TimeSelect label="Ends at" disabled={!form.time} hint={form.time ? 'Optional.' : 'Choose the start time first.'} value={form.endTime || ''} onChange={(t) => setForm((f) => ({ ...f, endTime: t }))} /></div>
         </div>
         <Input label="Venue" name="venue" value={form.venue} onChange={on} placeholder="e.g. Barangay Hall" />
         <Textarea label="Description" name="description" value={form.description} onChange={on} rows={3} />
