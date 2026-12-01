@@ -48,6 +48,8 @@ import AbyipReport from './pages/sk/AbyipReport';
 import AnnualBudgetReport from './pages/sk/AnnualBudgetReport';
 import CbydpReport from './pages/sk/CbydpReport';
 import AccomplishmentReport from './pages/sk/AccomplishmentReport';
+import Transparency from './pages/shared/Transparency';
+import Maintenance from './pages/admin/Maintenance';
 import ReportsHub from './pages/sk/ReportsHub';
 import AttendanceSummary from './pages/shared/AttendanceSummary';
 import SKSettings from './pages/sk/Settings';
@@ -104,6 +106,7 @@ export default function App() {
         <Route path="permissions" element={<Permissions />} />
         <Route path="suggestions" element={<Suggestions />} />
         <Route path="landing" element={<LandingEditor />} />
+        <Route path="maintenance" element={<Maintenance />} />
         <Route path="settings" element={<AdminSettings />} />
         <Route path="budget" element={<BudgetBreakdown />} />
         <Route path="reports" element={<ReportsHub />} />
@@ -112,6 +115,10 @@ export default function App() {
         <Route path="reports/utilization" element={<UtilizationReport />} />
         <Route path="reports/cbydp" element={<CbydpReport />} />
         <Route path="reports/accomplishment-report" element={<AccomplishmentReport />} />
+        <Route path="transparency" element={<Transparency />} />
+        <Route path="transparency/programs" element={<Navigate to="/admin/transparency?tab=programs" replace />} />
+        <Route path="transparency/programs/:id" element={<KabProgramPage />} />
+        <Route path="transparency/programs/:id/projects/:projectId" element={<KabProjectPage />} />
         {/* The Financial report was replaced by the Annual Budget document */}
         <Route path="reports/financial" element={<Navigate to="/admin/reports/annual-budget" replace />} />
         <Route path="reports/accomplishment" element={<Navigate to="/admin/reports/annual-budget" replace />} />
@@ -141,6 +148,10 @@ export default function App() {
         <Route path="reports/utilization" element={<ProtectedRoute allow={[ROLES.TREASURER, ROLES.KAGAWAD]}><UtilizationReport /></ProtectedRoute>} />
         <Route path="reports/cbydp" element={<ProtectedRoute allow={[ROLES.TREASURER, ROLES.KAGAWAD]}><CbydpReport /></ProtectedRoute>} />
         <Route path="reports/accomplishment-report" element={<AccomplishmentReport />} />
+        <Route path="transparency" element={<Transparency />} />
+        <Route path="transparency/programs" element={<Navigate to="/sk/transparency?tab=programs" replace />} />
+        <Route path="transparency/programs/:id" element={<KabProgramPage />} />
+        <Route path="transparency/programs/:id/projects/:projectId" element={<KabProjectPage />} />
         {/* The Financial report was replaced by the Annual Budget document */}
         <Route path="reports/financial" element={<Navigate to="/sk/reports/annual-budget" replace />} />
         <Route path="reports/accomplishment" element={<Navigate to="/sk/reports/annual-budget" replace />} />

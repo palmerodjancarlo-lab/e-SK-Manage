@@ -107,6 +107,10 @@ export function AnnRow({ a, now, summary, onOpen, tools = [], onSignUps, member 
                 <dd><span className="text-subtle">Posted </span><time dateTime={a.createdAt} className="font-semibold text-fg">{fmtShort(a.createdAt)}</time><br />{fmtTime(a.createdAt)} · {timeAgo(a.createdAt)}</dd></div>
               <div className="flex items-center gap-2 text-muted"><dt className="sr-only">Posted by</dt>
                 <Avatar name={author} src={a.author?.photo} size="sm" className="h-6 w-6 shrink-0 text-xs" /><dd className="min-w-0 truncate font-semibold text-fg">{author}</dd></div>
+              {/* officers: who last changed it, and when (the pre-defense panel) */}
+              {!member && a.updatedBy?.firstName && a.updatedAt && new Date(a.updatedAt) - new Date(a.createdAt) > 1000 && (
+                <div className="text-xs text-subtle"><dt className="sr-only">Last updated</dt><dd>Last updated by {a.updatedBy.firstName} {a.updatedBy.lastName} · {fmtShort(a.updatedAt)}, {fmtTime(a.updatedAt)}</dd></div>
+              )}
               {signUps && (
                 <div className="flex items-center gap-2 text-muted"><dt className="sr-only">Sign-ups</dt><Users aria-hidden="true" className="h-4 w-4 shrink-0 text-subtle" />
                   <dd>{onSignUps ? <button type="button" onClick={onSignUps} className="relative z-10 -my-2 min-h-[44px] font-semibold text-primary hover:underline">{signUps}</button> : signUps}</dd></div>

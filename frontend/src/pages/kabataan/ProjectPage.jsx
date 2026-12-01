@@ -2,9 +2,11 @@
 // type, points for attending, venue, money used, photos). Read-only.
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, CalendarDays, Wallet, Layers, MapPin, Star, Images } from 'lucide-react';
+import { useMemberBase } from '../../lib/memberBase';
+import { PreviewNote } from '../shared/Transparency';
+import { ArrowLeft, CalendarDays, Wallet, Layers, MapPin, Star, Images, Users } from 'lucide-react';
 import { cn, peso } from '../../lib/utils';
-import { memberStageLabel } from '../../lib/programs';
+import { memberStageLabel, beneficiaryText } from '../../lib/programs';
 import { usePublicPrograms, usedText, datesText, asStage } from '../../lib/publicPrograms';
 import { Spinner, EmptyState, Modal, Button } from '../../components/ui';
 import { ProgramPicture, StagePill } from '../../components/programs/ProgramList';
@@ -62,6 +64,7 @@ function ActivityCard({ activity: a, now, onPhotos }) {
 }
 
 export default function KabProjectPage() {
+  const { base, preview, programs: allPrograms } = useMemberBase();
   const { id, projectId } = useParams();
   const { data: programs = [], isLoading } = usePublicPrograms();
   const [now] = useState(() => Date.now());
@@ -70,21 +73,22 @@ export default function KabProjectPage() {
   const p = (g?.projects || []).find((x) => x._id === projectId);
 
   if (isLoading) return <div className="flex justify-center py-20" role="status"><Spinner className="h-7 w-7 text-primary" /><span className="sr-only">Loading…</span></div>;
-  if (!g || !p) return <EmptyState icon={Layers} title="Project not found" description="It may not be shown to members yet." action={<Link to={g ? `/kabataan/programs/${id}` : '/kabataan/programs'} className="font-semibold text-primary">Back</Link>} />;
+  if (!g || !p) return <EmptyState icon={Layers} title="Project not found" description="It may not be shown to members yet." action={<Link to={g ? `${base}/programs/${id}` : allPrograms} className="font-semibold text-primary">Back</Link>} />;
 
   const activities = [...(p.activities || [])].sort((x, y) => new Date(x.startDate) - new Date(y.startDate));
   const photo = (p.photos || [])[0]?.url;
 
   return (
     <div className="space-y-5">
-      <Link to={`/kabataan/programs/${id}`} className="inline-flex min-h-[40px] items-center gap-1.5 text-sm font-semibold text-muted hover:text-fg"><ArrowLeft aria-hidden="true" className="h-4 w-4" /> {g.title}</Link>
+      {preview && <PreviewNote />}
+      <Link to={`${base}/programs/${id}`} className="inline-flex min-h-[40px] items-center gap-1.5 text-sm font-semibold text-muted hover:text-fg"><ArrowLeft aria-hidden="true" className="h-4 w-4" /> {g.title}</Link>
 
       <section className={cn(card, 'p-4 sm:p-6')} aria-labelledby="kproj-title">
         <div className="grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-x-4 gap-y-3 sm:grid-cols-[200px_minmax(0,1fr)] sm:items-start sm:gap-x-6">
           {photo ? <img src={photo} alt="" className="h-16 w-16 rounded-xl object-cover sm:row-span-2 sm:h-[130px] sm:w-[200px]" /> : <ProgramPicture program={g} className="h-16 w-16 sm:row-span-2 sm:h-[130px] sm:w-[200px]" />}
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <StagePill stage={asStage(p.status)} labelOf={memberStageLabel} />
-            <span className="text-sm font-semibold text-subtle">Project of <Link to={`/kabataan/programs/${id}`} className="text-primary hover:underline">{g.title}</Link></span>
+            <span className="text-sm font-semibold text-subtle">Project of <Link to={`${base}/programs/${id}`} className="text-primary hover:underline">{g.title}</Link></span>
           </div>
           <div className="col-span-2 min-w-0 sm:col-span-1 sm:col-start-2">
             <h1 id="kproj-title" className="text-balance font-display text-2xl font-bold tracking-[-0.03em] text-fg sm:text-[1.75rem]">{p.title}</h1>
@@ -92,6 +96,7 @@ export default function KabProjectPage() {
             <p className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm text-subtle">
               <span className="inline-flex items-center gap-1.5"><CalendarDays aria-hidden="true" className="h-4 w-4" />{datesText(p.startDate, p.endDate)}</span>
               <span className="inline-flex items-center gap-1.5"><Layers aria-hidden="true" className="h-4 w-4" />{plural(activities.length, 'activity', 'activities')}</span>
+              {beneficiaryText(p) && <span className="inline-flex items-center gap-1.5"><Users aria-hidden="true" className="h-4 w-4" />For {beneficiaryText(p)}</span>}
             </p>
             <div className="mt-4 max-w-md">
               <p className="flex items-baseline justify-between gap-3 text-sm tabular-nums">

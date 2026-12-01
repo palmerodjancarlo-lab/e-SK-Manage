@@ -10,6 +10,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { Award, Users, Medal, CalendarX, FileSpreadsheet, Printer, Search, Check, X, ListOrdered, BookOpen, ShieldCheck, Gift, Ticket } from 'lucide-react';
 import api from '../../lib/api';
+import { useConfirm } from '../../context/confirm-store';
 import { PageHeader, Card, CardContent, Spinner, Button, Input, Select, EmptyState, StatCard } from '../../components/ui';
 import { CriteriaTable, LevelsTable, LevelBadge, AssemblyRule } from '../../components/points/MatrixTables';
 import { useMatrix, printStandings, downloadStandings, standingText } from '../../lib/awards';
@@ -194,17 +195,25 @@ function AwardCard({ matrix, members, loading, onDone }) {
   const [criterion, setCriterion] = useState('');
   const [reason, setReason] = useState('');
   const picked = (matrix?.criteria || []).find((c) => c.key === criterion);
+  const confirm = useConfirm();
   const m = useMutation({
-    mutationFn: () => api.post('/points/award', { userId, criterion, reason: reason.trim() }),
+    mutationFn: (again = false) => api.post('/points/award', { userId, criterion, reason: reason.trim(), ...(again ? { allowDuplicate: true } : {}) }),
     onSuccess: (r) => { toast.success(r.data.message || 'Points given.'); setUserId(''); setReason(''); onDone(); },
-    onError: (e) => toast.error(e.response?.data?.message || 'Could not give the points.'),
+    onError: async (e) => {
+      // the same award was just given (a second click, or another officer): ask before giving it again
+      if (e.response?.status === 409 && e.response?.data?.duplicate) {
+        if (await confirm({ title: 'Give the same award again?', message: e.response.data.message, confirmLabel: 'Give it again' })) m.mutate(true);
+        return;
+      }
+      toast.error(e.response?.data?.message || 'Could not give the points.');
+    },
   });
   const submit = (e) => {
     e.preventDefault();
     if (!userId) return toast.error('Choose a member.');
     if (!criterion) return toast.error('Choose what the points are for.');
     if (reason.trim().length < 3) return toast.error('Write the reason.');
-    m.mutate();
+    m.mutate(false);
   };
   return (
     <Card>

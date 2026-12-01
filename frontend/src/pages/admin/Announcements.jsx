@@ -17,11 +17,10 @@ import RegistrationList from '../../components/announcements/RegistrationList';
 import { AnnRow, AnnToolbar } from '../../components/announcements/AnnCard';
 import PageBand from '../../components/ui/PageBand';
 import { Pager } from '../../components/programs/ProgramList';
+import { useLists, withCurrent } from '../../lib/lists';
 
 // Categories a person can post manually. "Programs" and "History" are managed by the
 // system (auto-posted from a PPA, or archived when an event ends) — never hand-picked.
-const CREATE_CATS = ['General', 'Sports', 'Suggestion', 'Events', 'Opportunities', 'Reminder'];
-const TAB_ORDER = ['General', 'Sports', 'Suggestion', 'Events', 'Programs', 'Opportunities', 'Reminder', 'History'];
 
 // Announcements that take (or took) sign-ups
 const takesSignUps = (a) => !!(a.registration?.open || a.registration?.closesAt || a.registeredCount);
@@ -76,6 +75,7 @@ function MetaBlock({ meta }) {
 const PAGE = 10;
 
 export default function Announcements() {
+  const lists = useLists(); // the SK's lists (Maintenance)
   const qc = useQueryClient();
   const { user } = useAuth();
   const canManage = isHead(user?.role) || user?.role === 'sk_secretary';
@@ -112,10 +112,11 @@ export default function Announcements() {
   });
 
   // only the categories that have posts
+  const order = lists.announcementCategories;
   const cats = useMemo(() => {
     const present = new Set(items.map((a) => a.category));
-    return TAB_ORDER.filter((c) => present.has(c));
-  }, [items]);
+    return withCurrent(order, [...present]).filter((c) => present.has(c));
+  }, [items, order]);
 
   const term = q.trim().toLowerCase();
   const countOf = (c) => (c === 'All' ? items.length : items.filter((a) => a.category === c).length);
@@ -226,6 +227,7 @@ function AnnDetail({ ann, onClose }) {
 }
 
 function AnnForm({ modal, onClose, onDone }) {
+  const lists = useLists(); // the SK's lists (Maintenance)
   const isEdit = modal.mode === 'edit';
   const d = modal.data;
   const [form, setForm] = useState({
@@ -249,7 +251,7 @@ function AnnForm({ modal, onClose, onDone }) {
     });
   };
   // If editing a post whose category is system-only, keep it selectable so it isn't lost.
-  const cats = CREATE_CATS.includes(form.category) ? CREATE_CATS : [form.category, ...CREATE_CATS];
+  const cats = withCurrent(lists.postableAnnouncementCategories, form.category);
   return (
     <Modal
       open

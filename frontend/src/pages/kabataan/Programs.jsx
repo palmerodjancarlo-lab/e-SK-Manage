@@ -2,6 +2,7 @@
 // the officers have, read-only): picture, category, title, a short description, dates, money used,
 // projects and activities, and "View details", which opens the program's own page.
 import { Link } from 'react-router-dom';
+import { useMemberBase } from '../../lib/memberBase';
 import { useState } from 'react';
 import { ArrowRight, CalendarDays, Wallet, Layers, UserRound, MapPin, FolderKanban, Lightbulb, Search } from 'lucide-react';
 import { cn } from '../../lib/utils';
@@ -17,7 +18,8 @@ const PAGE = 10;
 const filterCls = 'min-h-[48px] w-full rounded-lg border border-border bg-surface px-3 text-sm font-semibold text-fg focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 sm:w-48';
 
 function MemberRow({ program: g }) {
-  const to = `/kabataan/programs/${g._id}`;
+  const { base } = useMemberBase();
+  const to = `${base}/programs/${g._id}`;
   const projects = g.projects || [];
   const acts = projects.reduce((n, p) => n + (p.activities?.length || 0), 0);
   const inside = [projects.length ? plural(projects.length, 'project') : '', acts ? plural(acts, 'activity', 'activities') : ''].filter(Boolean).join(' · ');
@@ -67,6 +69,7 @@ function MemberRow({ program: g }) {
 }
 
 export default function KabPrograms() {
+  const { preview } = useMemberBase();
   const { data: programs = [], isLoading } = usePublicPrograms();
   const [filter, setFilter] = useState('all');
   const [cat, setCat] = useState('all');
@@ -86,7 +89,7 @@ export default function KabPrograms() {
   return (
     <div className="space-y-5">
       <PageHeader className="mb-0" title="Programs & Projects" description="What your SK is doing for Barangay Tawiran."
-        actions={<Link to="/kabataan/suggestions" className="inline-flex h-11 items-center gap-2 rounded-lg border border-border bg-surface px-4 text-sm font-semibold text-fg hover:bg-surface2"><Lightbulb aria-hidden="true" className="h-4 w-4 text-primary" /> Suggest a project</Link>} />
+        actions={preview ? undefined : <Link to="/kabataan/suggestions" className="inline-flex h-11 items-center gap-2 rounded-lg border border-border bg-surface px-4 text-sm font-semibold text-fg hover:bg-surface2"><Lightbulb aria-hidden="true" className="h-4 w-4 text-primary" /> Suggest a project</Link>} />
 
       {isLoading ? <div className="flex justify-center py-16" role="status"><Spinner className="h-7 w-7 text-primary" /><span className="sr-only">Loading…</span></div>
         : programs.length === 0 ? <EmptyState icon={FolderKanban} title="No programs yet" description="SK programs and projects will appear here." />

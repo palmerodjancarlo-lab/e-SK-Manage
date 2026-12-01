@@ -26,8 +26,9 @@ import { EventRow, RecentRow, MinutesNote, SectionBar, ViewTabs } from '../../co
 import PageBand from '../../components/ui/PageBand';
 import { Pager } from '../../components/programs/ProgramList';
 import ArchiveLink from '../../components/ui/ArchiveLink';
+import RecordStamp from '../../components/ui/RecordStamp';
+import { useLists, withCurrent } from '../../lib/lists';
 
-const TYPES = ['Meeting', 'Workshop', 'Event', 'Seminar', 'Livelihood', 'Sports'];
 const fmtTime = (d) => new Date(d).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
 
 export default function Meetings() {
@@ -158,6 +159,7 @@ export default function Meetings() {
         <Modal open onClose={() => setAttend(null)} size="lg" title={`Attendance · ${attend.title}`}
           description={new Date(attend.date).toLocaleDateString('en-PH', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
           footer={<Button variant="ghost" onClick={() => setAttend(null)}>Close</Button>}>
+          <RecordStamp record={attend} className="mb-3" />
           <AttendancePanel meetingId={attend._id} audience={attend} />
         </Modal>
       )}
@@ -170,6 +172,7 @@ export default function Meetings() {
 }
 
 function MeetingForm({ modal, onClose, onDone }) {
+  const lists = useLists(); // the SK's lists (Maintenance)
   const isEdit = modal.mode === 'edit';
   const d = modal.data;
   const [form, setForm] = useState({
@@ -199,7 +202,7 @@ function MeetingForm({ modal, onClose, onDone }) {
       <form onSubmit={submit} className="space-y-4">
         <Input label="Title" name="title" value={form.title} onChange={on} />
         <div className="grid gap-4 sm:grid-cols-2">
-          <Select label="Type" name="type" value={form.type} onChange={on}>{TYPES.map((t) => <option key={t}>{t}</option>)}</Select>
+          <Select label="Type" name="type" value={form.type} onChange={on}>{withCurrent(lists.eventTypes, form.type).map((t) => <option key={t}>{t}</option>)}</Select>
           <CriterionSelect value={form.criterion} onChange={on} />
         </div>
         <div className="grid gap-4 sm:grid-cols-2">

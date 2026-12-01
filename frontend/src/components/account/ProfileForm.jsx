@@ -7,11 +7,12 @@ import { UserRound, Phone, MapPin, RotateCcw } from 'lucide-react';
 import api from '../../lib/api';
 import { useAuth } from '../../context/auth-store';
 import { Button, Input, Select } from '../ui';
+import { SUFFIXES } from '../../lib/names';
 import { isKabataan } from '../../lib/roles';
 import SettingsCard from './SettingsCard';
-import { SITIOS } from '../../lib/barangay';
+import { useLists } from '../../lib/lists';
 
-const FIELDS = ['firstName', 'lastName', 'sex', 'civilStatus', 'contactNumber', 'purok', 'address'];
+const FIELDS = ['firstName', 'middleName', 'lastName', 'suffix', 'sex', 'civilStatus', 'contactNumber', 'purok', 'address'];
 const PH_MOBILE = /^(\+?63|0)9\d{9}$/;
 
 // showContact (officials only): publish email + mobile in the kabataan officials directory
@@ -19,6 +20,7 @@ const pick = (me) => ({ ...Object.fromEntries(FIELDS.map((k) => [k, me?.[k] ?? '
 const ageOf = (b) => (b ? Math.floor((Date.now() - new Date(b).getTime()) / 3.15576e10) : null);
 
 export default function ProfileForm({ me }) {
+  const { sitios: SITIOS } = useLists(); // the SK's list (Maintenance)
   const { setUser } = useAuth();
   const qc = useQueryClient();
   const [saved, setSaved] = useState(() => pick(me));
@@ -30,7 +32,7 @@ export default function ProfileForm({ me }) {
   // A KK member corrects their own name until their residency ID is verified; after that, and for
   // officials, the SK Chairperson corrects it in the Member Registry (the server enforces the same)
   const nameLocked = !(me?.role === 'kabataan' && !me?.idVerified);
-  const nameHint = !nameLocked ? 'You can correct your name until the SK Chairperson verifies your residency ID. Use the name on your ID.' : me?.idVerified ? 'Verified with your ID. Ask the SK Chairperson to correct it.' : ['admin', 'sk_chairperson'].includes(me?.role) ? 'Correct your name in Member Registry → Manage.' : 'Ask the SK Chairperson to correct it.';
+  const nameHint = !nameLocked ? 'You can correct your name until the SK Chairperson verifies your residency ID. Use the name on your ID.' : me?.idVerified ? 'Verified with your ID. Ask the SK Chairperson to correct it.' : ['admin', 'sk_chairperson'].includes(me?.role) ? 'Correct your name in Member Registry → Manage → Edit details.' : 'Ask the SK Chairperson to correct it.';
   const dirty = form.showContact !== saved.showContact || FIELDS.some((k) => String(form[k] ?? '').trim() !== String(saved[k] ?? '').trim());
   const on = (e) => {
     setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
@@ -87,6 +89,11 @@ export default function ProfileForm({ me }) {
           <Input label="First name" name="firstName" value={form.firstName} onChange={on} error={errors.firstName} autoComplete="given-name"
             disabled={nameLocked} hint={nameHint} />
           <Input label="Last name" name="lastName" value={form.lastName} onChange={on} error={errors.lastName} autoComplete="family-name" disabled={nameLocked} />
+          <Input label="Middle name (optional)" name="middleName" value={form.middleName} onChange={on} autoComplete="additional-name" disabled={nameLocked} />
+          <Select label="Suffix" name="suffix" value={form.suffix} onChange={on} disabled={nameLocked}>
+            <option value="">None</option>
+            {SUFFIXES.map((s) => <option key={s} value={s}>{s}</option>)}
+          </Select>
           <Select label="Sex" name="sex" value={form.sex} onChange={on}>
             <option value="">Not set</option><option value="Male">Male</option><option value="Female">Female</option>
             {form.sex && !['Male', 'Female'].includes(form.sex) && <option value={form.sex}>{form.sex}</option>}

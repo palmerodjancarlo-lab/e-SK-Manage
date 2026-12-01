@@ -12,6 +12,7 @@ import { Spinner, Badge, Button, EmptyState, Modal } from '../ui';
 import { cn, timeAgo } from '../../lib/utils';
 import { AnnRow, AnnToolbar } from './AnnCard';
 import { Pager } from '../programs/ProgramList';
+import { useLists, withCurrent } from '../../lib/lists';
 
 const fmtDate = (d) => new Date(d).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
 const fmtDateLong = (d) => new Date(d).toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' });
@@ -140,7 +141,6 @@ function AnnDetail({ ann, onClose }) {
 }
 
 const PAGE = 10;
-const CAT_ORDER = ['General', 'Sports', 'Suggestion', 'Events', 'Programs', 'Opportunities', 'Reminder'];
 
 // limit: how many to show in the short list. full: the Events page's Announcements tab, with search,
 // category and order, the same cards the officers see (without their tools), and page numbers.
@@ -215,6 +215,7 @@ export default function AnnouncementFeed({ limit, full = false, preview, compact
 }
 
 function FullFeed({ all, loading, preview, detail, onOpen, onClose }) {
+  const lists = useLists(); // the SK's lists (Maintenance)
   const [now] = useState(() => Date.now());
   const [term, setTerm] = useState('');
   const [cat, setCat] = useState('All');
@@ -227,7 +228,7 @@ function FullFeed({ all, loading, preview, detail, onOpen, onClose }) {
     .sort((x, y) => (Number(!!y.isPinned) - Number(!!x.isPinned)) || (sort === 'oldest' ? 1 : -1) * (new Date(x.createdAt) - new Date(y.createdAt)));
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   const safePage = Math.min(page, pages);
-  const cats = CAT_ORDER.filter((c) => all.some((a) => a.category === c)).map((c) => [c, all.filter((a) => a.category === c).length]);
+  const cats = withCurrent(lists.announcementCategories.filter((c) => c !== 'History'), all.map((a) => a.category)).filter((c) => c !== 'History' && all.some((a) => a.category === c)).map((c) => [c, all.filter((a) => a.category === c).length]);
 
   if (loading) return <div className="flex justify-center py-8" role="status"><Spinner className="h-6 w-6 text-primary" /><span className="sr-only">Loading…</span></div>;
   if (!all.length) return <div className="rounded-2xl border border-border/80 bg-surface p-6"><EmptyState icon={Megaphone} title="Nothing yet" description="News from the SK will appear here." /></div>;

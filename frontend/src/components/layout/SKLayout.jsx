@@ -4,7 +4,7 @@
 // cspell:words Barangay Tawiran Marinduque kabataan kagawad
 import { Outlet, useNavigate } from 'react-router-dom';
 import {
-  LayoutDashboard, Megaphone, CalendarDays, Wallet, FolderKanban, Gift, Users, FileText, Settings, ClipboardCheck, PieChart, Archive, HandHeart, BookOpen } from 'lucide-react';
+  LayoutDashboard, Megaphone, CalendarDays, Wallet, FolderKanban, Gift, Users, FileText, Settings, ClipboardCheck, PieChart, Archive, HandHeart, BookOpen, Eye } from 'lucide-react';
 import { useAuth } from '../../context/auth-store';
 import { roleLabel, ROLES, HEAD_ROLES } from '../../lib/roles';
 import NotificationBell from './NotificationBell';
@@ -13,23 +13,32 @@ import AppShell from './AppShell';
 const CHAIR = HEAD_ROLES;
 const ALL = [...CHAIR, ROLES.SECRETARY, ROLES.TREASURER, ROLES.KAGAWAD];
 
+// The menu follows what the system is for (team, 2026-12-01): Project Management → Financial
+// Management → Reports → Transparency, then events and participation, the kabataan, the account.
 const SECTIONS = [
-  { id: 'programs', label: 'Programs & Events', items: [
+  { id: 'projects', label: 'Project Management', items: [
     { to: '/sk/programs', label: 'Programs & Projects', icon: FolderKanban, roles: ALL }, // anyone may be assigned to a PPA
-    { to: '/sk/meetings', label: 'Meetings & Events', icon: CalendarDays, roles: [...CHAIR, ROLES.SECRETARY, ROLES.KAGAWAD] }, // not the Treasurer
-    { to: '/sk/attendance', label: 'Attendance', icon: ClipboardCheck, roles: [...CHAIR, ROLES.SECRETARY] }, // the Secretary keeps it
-    { to: '/sk/announcements', label: 'Announcements', icon: Megaphone, roles: [...CHAIR, ROLES.SECRETARY, ROLES.KAGAWAD] },
   ] },
-  { id: 'finance', label: 'Finance', items: [
+  { id: 'finance', label: 'Financial Management', items: [
     { to: '/sk/budget', label: 'Annual Budget', icon: PieChart, roles: ALL }, // Treasurer prepares it; others read it
     { to: '/sk/finance', label: 'Funds & Expenses', icon: Wallet, roles: ALL }, // view-only for secretary & kagawad
     { to: '/sk/donations', label: 'Donations', icon: HandHeart, roles: ALL }, // the Treasurer records; others view
     { to: '/sk/registers', label: 'Fund utilization', icon: BookOpen, roles: ALL }, // the year's expenses and donations, read-only
+  ] },
+  { id: 'reports', label: 'Reports', items: [
     { to: '/sk/reports', label: 'Plans & Reports', icon: FileText, roles: [...CHAIR, ROLES.TREASURER, ROLES.SECRETARY] }, // the Treasurer prepares the plans; the Secretary the Accomplishment Report
+  ] },
+  { id: 'transparency', label: 'Transparency', items: [
+    { to: '/sk/transparency', label: 'What members see', icon: Eye, roles: ALL },
+  ] },
+  { id: 'events', label: 'Events & Participation', items: [
+    { to: '/sk/meetings', label: 'Meetings & Events', icon: CalendarDays, roles: [...CHAIR, ROLES.SECRETARY, ROLES.KAGAWAD] }, // not the Treasurer
+    { to: '/sk/attendance', label: 'Attendance', icon: ClipboardCheck, roles: [...CHAIR, ROLES.SECRETARY] }, // the Secretary keeps it
+    { to: '/sk/announcements', label: 'Announcements', icon: Megaphone, roles: [...CHAIR, ROLES.SECRETARY, ROLES.KAGAWAD] },
+    { to: '/sk/rewards', label: 'Rewards & Points', icon: Gift, roles: [ROLES.SECRETARY, ROLES.KAGAWAD] }, // + Chairperson (Head Console)
   ] },
   { id: 'people', label: 'Kabataan', items: [
     { to: '/sk/members', label: 'Member Registry', icon: Users, roles: [...CHAIR, ROLES.SECRETARY, ROLES.TREASURER] },
-    { to: '/sk/rewards', label: 'Rewards & Points', icon: Gift, roles: [ROLES.SECRETARY, ROLES.KAGAWAD] }, // + Chairperson (Head Console)
   ] },
   { id: 'account', label: 'Account', items: [
     { to: '/sk/archive', label: 'Archive', icon: Archive, roles: ALL }, // each sees only what they could remove

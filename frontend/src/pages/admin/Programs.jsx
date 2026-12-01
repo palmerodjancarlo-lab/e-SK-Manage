@@ -23,6 +23,7 @@ import { audienceText } from '../../lib/audience';
 import MoreOptions from '../../components/ui/MoreOptions';
 import { ProgramRow, Pager } from '../../components/programs/ProgramList';
 import * as XLSX from 'xlsx';
+import { useLists, withCurrent } from '../../lib/lists';
 
 const CATS = ['Youth Development', 'Health', 'Livelihood', 'Education', 'Environment', 'Sports', 'Peace and Order', 'Other'];
 // CBYDP centers of participation; Sports added at the SK's request, and any other can be typed in
@@ -124,6 +125,7 @@ function ComboField({ label, options, value, onChange, placeholder, hint, labelO
 // Shared by the Head Console and the SK Console. The Chairperson manages programs; the Secretary
 // edits their details too; the Treasurer and SK Members view them (the API enforces the same).
 export default function Programs() {
+  const lists = useLists(); // the SK's lists (Maintenance)
   const { user } = useAuth();
   const canManage = isHead(user?.role);
   const base = isHead(user?.role) ? '/admin' : '/sk';
@@ -212,7 +214,7 @@ export default function Programs() {
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:flex lg:shrink-0">
                 <select aria-label="Category" value={cat} onChange={(e) => { setCat(e.target.value); setPage(1); }} className={filterCls}>
                   <option value="all">All categories</option>
-                  {CATS.filter((c) => all.some((p) => p.category === c)).map((c) => <option key={c} value={c}>{c}</option>)}
+                  {withCurrent(lists.programCategories, all.map((p) => p.category)).filter((c) => all.some((p) => p.category === c)).map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
                 <select aria-label="Stage" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} className={filterCls}>
                   {FILTERS.map((st) => <option key={st} value={st}>{st === 'all' ? `All stages (${count('all')})` : `${statusLabel(st)} (${count(st)})`}</option>)}
@@ -300,7 +302,9 @@ function YearBudgetCheck({ year, total, ps, original }) {
   );
 }
 
-export function ProgForm({ modal, onClose, onDone, onCommittees, limited = false }) {
+// budgetOnly: the SK Treasurer, who manages the budget with the Chairperson, edits only the Budget step
+export function ProgForm({ modal, onClose, onDone, onCommittees, limited = false, budgetOnly = false }) {
+  const lists = useLists(); // the SK's lists (Maintenance)
   const isEdit = modal.mode === 'edit';
   const d = modal.data;
   const ref = useBudgetRef();
@@ -381,8 +385,8 @@ export function ProgForm({ modal, onClose, onDone, onCommittees, limited = false
     if (form.startDate && form.startDate !== savedStart && form.startDate < today) return stop(0, 'The start date can’t be in the past.');
     if (!form.category) return stop(0, 'Choose a category.');
     if (form.category === 'Other' && !form.categoryOther.trim()) return stop(0, 'Type the category.');
-    if (coLow) return stop(1, coMsg);
-    if (budgetChanged && form.budgetReason.trim().length < 5) return stop(1, 'Write the reason for changing the budget.');
+    if (coLow) return stop(STEPS.indexOf('Budget'), coMsg);
+    if (budgetChanged && form.budgetReason.trim().length < 5) return stop(STEPS.indexOf('Budget'), 'Write the reason for changing the budget.');
     m.mutate({
       ...form,
       title: form.title.trim(),
@@ -392,7 +396,7 @@ export function ProgForm({ modal, onClose, onDone, onCommittees, limited = false
     });
   };
 
-  const STEPS = limited ? ['What is it?', 'Who is it for?', 'Plan details'] : ['What is it?', 'Budget', 'Who is it for?', 'Plan details'];
+  const STEPS = budgetOnly ? ['Budget'] : limited ? ['What is it?', 'Who is it for?', 'Plan details'] : ['What is it?', 'Budget', 'Who is it for?', 'Plan details'];
   const at = STEPS[step];
   const last = step === STEPS.length - 1;
 
@@ -421,9 +425,9 @@ export function ProgForm({ modal, onClose, onDone, onCommittees, limited = false
         </ol>
 
         {at === 'What is it?' && (<>
-          <Input label="Program title" name="title" value={form.title} onChange={on} placeholder="e.g. Liga ng Kabataan 2026" />
+          <Input label="Program title" name="title" value={form.title} onChange={on} maxLength={160} placeholder="e.g. Liga ng Kabataan 2026" />
           <div className="grid gap-4 sm:grid-cols-3">
-            <Select label="Category" name="category" value={form.category} onChange={on}>{!form.category && <option value="">Choose a category…</option>}{CATS.map((c) => <option key={c}>{c}</option>)}</Select>
+            <Select label="Category" name="category" value={form.category} onChange={on}>{!form.category && <option value="">Choose a category…</option>}{withCurrent(lists.programCategories, form.category).map((c) => <option key={c}>{c}</option>)}</Select>
             <Input label="Start date" name="startDate" type="date" value={form.startDate} onChange={on}
               min={savedStart && savedStart < today ? savedStart : today} />
             <Input label="End date" name="endDate" type="date" value={form.endDate} onChange={on} min={form.startDate || today} />
@@ -508,7 +512,7 @@ export function ProgForm({ modal, onClose, onDone, onCommittees, limited = false
           <fieldset>
             <legend className="mb-2 text-sm font-medium text-muted">Who does it serve? Tick every group.</legend>
             <div className="grid gap-2 sm:grid-cols-2">
-              {(r?.beneficiaryGroups || []).map((g) => (
+              {withCurrent(r?.beneficiaryGroups || [], d?.beneficiaryGroups).map((g) => (
                 <label key={g} className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-lg border border-border px-3 text-sm text-fg hover:bg-surface2/60">
                   <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--primary))]" checked={form.beneficiaryGroups.includes(g)} onChange={() => toggleGroup(g)} />
                   {g}
@@ -559,7 +563,7 @@ export function ProgForm({ modal, onClose, onDone, onCommittees, limited = false
             <ComboField label="Center of participation (CBYDP)" options={CENTERS} value={form.centerOfParticipation} onChange={(v) => setField('centerOfParticipation', v)}
               placeholder="e.g. Agriculture" />
             <ComboField label="Reference code (account code)" options={codeOptions} value={form.referenceCode} onChange={(v) => setField('referenceCode', v)}
-              placeholder="e.g. 5-02-03-990" hint="From the barangay chart of accounts." />
+              placeholder="e.g. 5-02-03-990" hint="From the barangay chart of accounts. Left blank, the system gives it one (e.g. 2026-001)." />
           </div>
           <fieldset>
             <legend className="mb-2 text-sm font-medium text-muted">3-year targets (CBYDP)</legend>

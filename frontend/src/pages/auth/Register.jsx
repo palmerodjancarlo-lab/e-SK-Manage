@@ -8,7 +8,9 @@ import PasswordField from '../../components/auth/PasswordField';
 import { Button, Input, Select } from '../../components/ui';
 import { useAuth } from '../../context/auth-store';
 import { cn, localDateInput } from '../../lib/utils';
-import { SITIOS, SEXES, MIN_PASSWORD } from '../../lib/barangay';
+import { SEXES, MIN_PASSWORD } from '../../lib/barangay';
+import { useLists } from '../../lib/lists';
+import { SUFFIXES } from '../../lib/names';
 
 // The full text of the law, from the National Privacy Commission (the ISO evaluator asked for the real link)
 const DATA_PRIVACY_ACT_URL = 'https://privacy.gov.ph/data-privacy-act/';
@@ -27,7 +29,7 @@ function ageFromBirth(birthDate) {
 }
 
 const EMPTY = {
-  firstName: '', lastName: '', email: '', password: '', confirm: '',
+  firstName: '', lastName: '', middleName: '', suffix: '', email: '', password: '', confirm: '',
   contactNumber: '', sex: '', birthDate: '', civilStatus: '', isPWD: false,
   purok: '', address: '', consent: false,
 };
@@ -97,6 +99,7 @@ function SexToggle({ value, onChange, error }) {
 }
 
 export default function Register() {
+  const { sitios: SITIOS } = useLists(); // the SK's list (Maintenance)
   const { register } = useAuth();
   const navigate = useNavigate();
   const [form, setForm] = useState(EMPTY);
@@ -163,6 +166,8 @@ export default function Register() {
       const payload = {
         firstName: form.firstName.trim(),
         lastName: form.lastName.trim(),
+        middleName: form.middleName.trim(),
+        suffix: form.suffix,
         email: form.email.trim().toLowerCase(),
         password: form.password,
         contactNumber: form.contactNumber.trim(),
@@ -208,6 +213,13 @@ export default function Register() {
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
               <Input label="First name" name="firstName" value={form.firstName} onChange={onChange} error={errors.firstName} autoComplete="given-name" />
               <Input label="Last name" name="lastName" value={form.lastName} onChange={onChange} error={errors.lastName} autoComplete="family-name" />
+            </div>
+            <div className="grid grid-cols-[minmax(0,1fr)_8rem] gap-5">
+              <Input label="Middle name (optional)" name="middleName" value={form.middleName} onChange={onChange} autoComplete="additional-name" />
+              <Select label="Suffix" name="suffix" value={form.suffix} onChange={onChange}>
+                <option value="">None</option>
+                {SUFFIXES.map((s) => <option key={s} value={s}>{s}</option>)}
+              </Select>
             </div>
             <Input
               label="Email address" name="email" type="email" inputMode="email" placeholder="you@example.com"

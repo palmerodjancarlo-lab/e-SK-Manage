@@ -10,12 +10,13 @@ import AppShell from './AppShell';
 import NotificationBell from './NotificationBell';
 
 const NAV = [
+  // what the SK does and spends comes first (the system is about projects, money and transparency)
   { to: '/kabataan', label: 'Home', icon: Home, end: true },
-  { to: '/kabataan/events', label: 'Events', icon: Calendar },
   { to: '/kabataan/programs', label: 'Programs', icon: FolderKanban },
+  { to: '/kabataan/budget', label: 'Budget', icon: Wallet },
+  { to: '/kabataan/events', label: 'Events', icon: Calendar },
   { to: '/kabataan/rewards', label: 'Points & Rewards', icon: Award, short: 'Points' },
   { to: '/kabataan/avatar', label: 'My Avatar', icon: Shirt },
-  { to: '/kabataan/budget', label: 'Budget', icon: Wallet },
   { to: '/kabataan/sk', label: 'Our SK Officials', icon: Landmark },
   { to: '/kabataan/profile', label: 'Profile', icon: User },
 ];

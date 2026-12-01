@@ -32,7 +32,7 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const card = 'rounded-2xl border border-border/80 bg-surface shadow-card';
 
 // A project as a card, like a program in the list: picture, status, title, facts, View details
-function ProjectCard({ project: p, program, base, canManage, canChange, onEdit, onArchive, onReviewed }) {
+function ProjectCard({ project: p, program, base, canManage, canChange, canRemove, onEdit, onArchive, onReviewed }) {
   // work done and money, from the project list (GET /programs/:id/projects)
   const g = p.progress || { total: 0, completed: 0, pct: 0 };
   const work = g.total ? `${g.completed} of ${plural(g.total, 'activity', 'activities')} done · ${g.pct}%` : 'No activities yet';
@@ -58,7 +58,7 @@ function ProjectCard({ project: p, program, base, canManage, canChange, onEdit, 
           </div>
           <div className="hidden shrink-0 flex-col items-end gap-3 md:flex">
             <StagePill stage={p.status === 'planned' ? 'proposed' : p.status === 'completed' ? 'implemented' : p.status} />
-            <ProjectTools to={to} canManage={canChange} onEdit={onEdit} onArchive={onArchive} title={p.title} />
+            <ProjectTools to={to} canEdit={canChange} canRemove={canRemove} onEdit={onEdit} onArchive={onArchive} title={p.title} />
           </div>
         </div>
       </div>
@@ -73,17 +73,17 @@ function ProjectCard({ project: p, program, base, canManage, canChange, onEdit, 
       </div>
       <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-3 md:hidden">
         <StagePill stage={p.status === 'planned' ? 'proposed' : p.status === 'completed' ? 'implemented' : p.status} className="px-2.5 text-[0.8125rem]" />
-        <ProjectTools to={to} canManage={canChange} onEdit={onEdit} onArchive={onArchive} title={p.title} />
+        <ProjectTools to={to} canEdit={canChange} canRemove={canRemove} onEdit={onEdit} onArchive={onArchive} title={p.title} />
       </div>
     </li>
   );
 }
 
-function ProjectTools({ to, canManage, onEdit, onArchive, title }) {
+function ProjectTools({ to, canEdit, canRemove, onEdit, onArchive, title }) {
   return (
     <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
-      {canManage && <button type="button" onClick={onEdit} aria-label={`Edit ${title}`} title="Edit" className="inline-flex h-10 w-9 items-center justify-center rounded-lg text-muted hover:bg-surface2 hover:text-fg sm:w-10"><Pencil aria-hidden="true" className="h-4 w-4" /></button>}
-      {canManage && <button type="button" onClick={onArchive} aria-label={`Move ${title} to the Archive`} title="Move to the Archive" className="inline-flex h-10 w-9 items-center justify-center rounded-lg text-muted hover:bg-danger/10 hover:text-danger sm:w-10"><ArchiveIcon aria-hidden="true" className="h-4 w-4" /></button>}
+      {canEdit && <button type="button" onClick={onEdit} aria-label={`Edit ${title}`} title="Edit" className="inline-flex h-10 w-9 items-center justify-center rounded-lg text-muted hover:bg-surface2 hover:text-fg sm:w-10"><Pencil aria-hidden="true" className="h-4 w-4" /></button>}
+      {canRemove && <button type="button" onClick={onArchive} aria-label={`Move ${title} to the Archive`} title="Move to the Archive" className="inline-flex h-10 w-9 items-center justify-center rounded-lg text-muted hover:bg-danger/10 hover:text-danger sm:w-10"><ArchiveIcon aria-hidden="true" className="h-4 w-4" /></button>}
       <Link to={to} className="ml-1 inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-surface px-3 text-sm font-semibold text-fg transition-colors hover:border-primary/40 hover:text-primary sm:px-4">
         View details <ArrowRight aria-hidden="true" className="h-4 w-4" />
       </Link>
@@ -96,7 +96,8 @@ const TABS = [['projects', 'Projects'], ['updates', 'Updates'], ['progress', 'Pr
 export default function ProgramPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user, base, canManage, canEdit, canContribute, canDraft, canChangeItem } = useProgramAccess();
+  const { user, base, canManage, canEdit, canContribute, canDraft, canChangeItem, canRemoveItem, canEditBudget } = useProgramAccess();
+  const [budgetOnly, setBudgetOnly] = useState(false);
   const refresh = useProgramRefresh();
   const [tab, setTab] = useState('projects');
   const [editing, setEditing] = useState(false);
@@ -153,7 +154,8 @@ export default function ProgramPage() {
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               {contribute && <Button onClick={() => { setTab('updates'); setPosting(true); }}><MessageSquarePlus className="h-4 w-4" /> Post update</Button>}
-              {canEdit(p) && <Button variant="outline" onClick={() => setEditing(true)}><Pencil className="h-4 w-4" /> Edit</Button>}
+              {canEdit(p) && <Button variant="outline" onClick={() => { setBudgetOnly(false); setEditing(true); }}><Pencil className="h-4 w-4" /> Edit</Button>}
+              {!canEdit(p) && canEditBudget && stageOf(p.status) !== 'cancelled' && <Button variant="outline" onClick={() => { setBudgetOnly(true); setEditing(true); }}><Pencil className="h-4 w-4" /> Edit budget</Button>}
               {canManage && <Button variant="outline" onClick={() => setArchiving(true)}><ArchiveIcon className="h-4 w-4" /> Move to Archive</Button>}
             </div>
           </div>
@@ -192,7 +194,7 @@ export default function ProgramPage() {
             ) : (
               <ul className="space-y-3">
                 {projects.map((x) => (
-                  <ProjectCard key={x._id} project={x} program={p} base={base} canManage={canManage} canChange={canChangeItem(x)} onReviewed={refresh}
+                  <ProjectCard key={x._id} project={x} program={p} base={base} canManage={canManage} canChange={canChangeItem(x)} canRemove={canRemoveItem(x)} onReviewed={refresh}
                     onEdit={() => setProjForm({ data: x })}
                     onArchive={() => setConfirm({ label: `Move project “${x.title}” and its activities to the Archive? The Chairperson can restore them from the Archive.`, url: `/programs/projects/${x._id}` })} />
                 ))}
@@ -232,7 +234,7 @@ export default function ProgramPage() {
 
       <RecordStamp record={p} />
 
-      {editing && <ProgForm modal={{ mode: 'edit', data: p }} limited={!canManage} onClose={() => setEditing(false)} onDone={() => { setEditing(false); refresh(); }} onCommittees={() => setCommittees(true)} />}
+      {editing && <ProgForm modal={{ mode: 'edit', data: p }} limited={!canManage} budgetOnly={budgetOnly} onClose={() => setEditing(false)} onDone={() => { setEditing(false); refresh(); }} onCommittees={() => setCommittees(true)} />}
       {committees && <CommitteesModal onClose={() => setCommittees(false)} />}
       {projForm && <ProjectForm program={p} projects={projQ.data || []} data={projForm.data} onClose={() => setProjForm(null)} onDone={() => { setProjForm(null); refresh(); }} />}
       <Modal open={archiving} onClose={() => setArchiving(false)} title="Remove this program?"

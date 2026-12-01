@@ -23,8 +23,23 @@ export function useProgramAccess() {
   // Projects and activities: the Chairperson or the Secretary adds them; the Secretary's wait for the
   // Chairperson's approval, and they change only their own until then (backend utils/review.js)
   const canDraft = canManage || user?.role === ROLES.SECRETARY;
-  const canChangeItem = (x) => canManage || (user?.role === ROLES.SECRETARY && isDraft(x) && String(x?.createdBy?._id || x?.createdBy) === String(user?._id));
-  return { user, base, canManage, canEdit, canContribute, canDraft, canChangeItem };
+  const ownDraft = (x) => user?.role === ROLES.SECRETARY && isDraft(x) && String(x?.createdBy?._id || x?.createdBy) === String(user?._id);
+  // How a project or activity may be edited (team, 2026-12-01): 'all' (Chairperson), 'draft' (the
+  // Secretary's own draft: all but the status), 'details' (the Secretary, once approved: not the budget
+  // or status), 'budget' (the SK Treasurer, once approved), or null
+  const editMode = (x) => {
+    if (canManage) return 'all';
+    if (ownDraft(x)) return 'draft';
+    if (isDraft(x)) return null;
+    if (user?.role === ROLES.SECRETARY) return 'details';
+    if (user?.role === ROLES.TREASURER) return 'budget';
+    return null;
+  };
+  const canChangeItem = (x) => !!editMode(x);
+  const canRemoveItem = (x) => canManage || ownDraft(x);
+  // a program's budget: the Chairperson, or the SK Treasurer who manages it with them
+  const canEditBudget = canManage || user?.role === ROLES.TREASURER;
+  return { user, base, canManage, canEdit, canContribute, canDraft, canChangeItem, canRemoveItem, editMode, canEditBudget };
 }
 
 // Everything that shows a program's money or parts, refreshed after a change

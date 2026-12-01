@@ -1,9 +1,11 @@
 // Who an event is for: the whole barangay, or particular sitios (the ISO evaluators).
 // Members of other sitios don't see a sitio-only event.
-import { SITIOS } from '../../lib/barangay';
+import { useLists, withCurrent } from '../../lib/lists';
 
 // "All sitios" is the whole barangay (no sitio chosen). Ticking every sitio one by one means the same.
 export default function SitioPicker({ value = [], onChange }) {
+  const lists = useLists(); // the SK's list (Maintenance)
+  const SITIOS = withCurrent(lists.sitios, value); // a hidden sitio the event already has stays
   const all = value.length === 0;
   const toggle = (s) => {
     const next = value.includes(s) ? value.filter((x) => x !== s) : [...value, s];

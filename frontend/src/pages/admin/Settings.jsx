@@ -29,18 +29,18 @@ const TABS = [
   { key: 'security', label: 'Sign-in & security', icon: Lock, description: 'Email and password' },
   { key: 'landing', label: 'Public contact', icon: Globe, description: 'Shown on the landing page' },
   { key: 'roles', label: 'Roles & access', icon: ShieldCheck, description: 'What each role can do' },
-  { key: 'system', label: 'System', icon: Server, description: 'Status, backup and version' },
+  { key: 'system', label: 'System', icon: Server, description: 'Status, export and version' },
   { key: 'appearance', label: 'Appearance', icon: Palette, description: 'Light or dark theme' },
   { key: 'account', label: 'Account', icon: BadgeCheck, description: 'Role and sign out' },
 ];
 
-// Mirrors the permission lists in backend/routes — keep the two in step
+// Mirrors backend/config/permissions.js and lib/permissions.js (checked Dec 1, 2026) — keep them in step
 const ROLES_INFO = [
-  { role: 'SK Chairperson', color: 'bg-flag-blue', perms: ['Full oversight of the system', 'Manage accounts and verify residents', 'Record funds; approve, reject and void expenses', 'Create programs and projects', 'Give points and word the recognition levels', 'View the audit logs'] },
-  { role: 'SK Secretary', color: 'bg-sky-600', perms: ['Post announcements', 'Schedule meetings and take attendance (QR)', 'Give points and view member recognition', 'Add program photos and attendance', 'View finance records'] },
-  { role: 'SK Treasurer', color: 'bg-emerald-600', perms: ['Record expenses (scan or manual)', 'Prepare the Annual Budget', 'Schedule meetings and take attendance', 'View finance records'] },
-  { role: 'SK Member', color: 'bg-amber-600', perms: ['Schedule meetings and take attendance', 'Add program photos and attendance', 'View finance records'] },
-  { role: 'Kabataan member', color: 'bg-flag-yellow', perms: ['Join events and check in with QR', 'Earn points and a recognition level', 'See programs and budget usage', 'RSVP, volunteer and comment', 'Manage own profile and residency document'] },
+  { role: 'SK Chairperson', color: 'bg-flag-blue', perms: ['Oversees the whole system and approves the Secretary’s projects and activities', 'Creates programs; sets budgets and stages', 'Manages accounts, corrects people’s details and verifies residents', 'Verifies funds; approves, rejects and voids expenses', 'Assigns who prepares each report', 'Keeps the lists and committees in Maintenance', 'Reads the audit logs and exports the records'] },
+  { role: 'SK Secretary', color: 'bg-sky-600', perms: ['Adds projects and activities (the Chairperson approves them)', 'Edits the details of approved projects and activities', 'Posts announcements and schedules events', 'Takes attendance (QR) and can ask an SK Member to help', 'Prepares the Accomplishment Report', 'Gives points; views the finance records'] },
+  { role: 'SK Treasurer', color: 'bg-emerald-600', perms: ['Enters the Annual Budget; changes program, project and activity budgets', 'Records funds and expenses with their receipts', 'Approves the Chairperson’s expenses', 'Prepares the Annual Budget, Fund Utilization, ABYIP and CBYDP', 'Answers members’ questions about the budget'] },
+  { role: 'SK Member', color: 'bg-amber-600', perms: ['Posts announcements and schedules events', 'Gives points and manages rewards', 'Takes attendance only at events they are asked to keep', 'Views programs, finance records and reports'] },
+  { role: 'Kabataan member', color: 'bg-flag-yellow', perms: ['Joins events and checks in with QR', 'Earns points and a recognition level', 'Sees programs and the budget usage', 'RSVPs, volunteers and gives feedback', 'Manages own profile and residency document'] },
 ];
 
 export default function AdminSettings() {
@@ -189,19 +189,17 @@ function SystemPanel({ q }) {
   const exportBackup = async () => {
     setExporting(true);
     try {
-      const [members, programs, meetings] = await Promise.all([
-        api.get('/auth/members').then((r) => r.data.users || r.data).catch(() => []),
-        api.get('/programs').then((r) => r.data.programs || r.data).catch(() => []),
-        api.get('/meetings').then((r) => r.data.meetings || r.data).catch(() => []),
-      ]);
-      const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), barangay: 'Tawiran', members, programs, meetings }, null, 2)], { type: 'application/json' });
+      // every record, in one request: if any part fails, nothing is downloaded (no half-empty file)
+      const { data } = await api.get('/settings/export');
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
-      const a = Object.assign(document.createElement('a'), { href: url, download: `esk-backup-${new Date().toISOString().slice(0, 10)}.json` });
+      const a = Object.assign(document.createElement('a'), { href: url, download: `esk-records-${new Date().toISOString().slice(0, 10)}.json` });
       document.body.appendChild(a); a.click(); a.remove();
       URL.revokeObjectURL(url);
-      toast.success('Backup downloaded. It contains personal data, so store it securely.');
-    } catch {
-      toast.error('Export failed. Try again.');
+      const n = Object.values(data.counts || {}).reduce((s, x) => s + x, 0);
+      toast.success(`Downloaded ${n.toLocaleString()} records. The file has personal data, so store it securely.`);
+    } catch (e) {
+      toast.error(e.response?.data?.message || 'The export failed, so nothing was downloaded. Try again.');
     } finally {
       setExporting(false);
     }
@@ -257,9 +255,10 @@ function SystemPanel({ q }) {
       </SettingsCard>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <SettingsCard icon={Download} title="Backup" description="Download members, programs and meetings as a JSON file."
+        <SettingsCard icon={Download} title="Export all records" description="Every record of the SK as one JSON file, archived ones included."
           footer={<Button variant="outline" loading={exporting} onClick={exportBackup}><Download className="h-4 w-4" /> Export data</Button>}>
-          <p className="text-sm text-muted">The file includes members’ personal information. Keep it in a secure place and do not share it.</p>
+          <p className="text-sm text-muted">Members and officials, programs, projects and activities, events and attendance, announcements, the Annual Budget, funds, expenses and donations, points and rewards, reports and the audit logs.</p>
+          <p className="mt-2 text-sm text-muted">Passwords, sign-in codes and ID documents are never included. The file still has personal information: keep it secure. Each export is recorded in the Audit Logs.</p>
         </SettingsCard>
         <SettingsCard icon={Server} title="Version" description="About this installation.">
           <dl className="space-y-2.5 text-sm">

@@ -1,14 +1,15 @@
 // Attendance of one event: who checked in (QR) or was marked present by an officer,
 // plus the softcopies — Excel, Print/PDF and a blank sign-in sheet for the venue.
-// The Secretary and the Chairperson keep the attendance (mark present, remove, sheets);
-// SK Members running the event see the live list. Downloads are written to the audit logs.
+// The Secretary and the Chairperson keep the attendance (mark present, remove, sheets); when the
+// Secretary is busy, the Secretary or the Chairperson asks SK Members to take it for one event (team,
+// 2026-12-01). Other SK Members see the live list only. Downloads are written to the audit logs.
 import { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { FileSpreadsheet, Printer, ClipboardList, UserPlus, X, QrCode, UserCheck, Users, Hourglass, ListChecks, Search } from 'lucide-react';
 import api from '../../lib/api';
 import { Button, Select, Avatar, Badge, Spinner, EmptyState, Input } from '../ui';
-import { SITIOS } from '../../lib/barangay';
+import { useLists } from '../../lib/lists';
 import { audienceText } from '../../lib/audience';
 import { downloadEventAttendanceXlsx, printEventAttendance, printSignInSheet } from '../../lib/attendance';
 import { roleLabel, SK_ROLES as OFFICIAL, ROLES } from '../../lib/roles';
@@ -28,7 +29,11 @@ const KEEPERS = [ROLES.ADMIN, ROLES.CHAIR, ROLES.SECRETARY];
 
 export default function AttendancePanel({ meetingId, audience }) {
   const { user } = useAuth();
-  const keeper = KEEPERS.includes(user?.role);
+  const head = KEEPERS.includes(user?.role); // the Secretary or the Chairperson
+  const [takers, setTakers] = useState(() => (audience?.attendanceTakers || []).map((x) => String(x?._id || x)));
+  const assigned = takers.includes(String(user?._id));
+  const keeper = head || assigned;
+  const [taker, setTaker] = useState('');
   const confirm = useConfirm();
   const qc = useQueryClient();
   const [userId, setUserId] = useState('');
@@ -65,6 +70,13 @@ export default function AttendancePanel({ meetingId, audience }) {
     onSuccess: (r) => { toast.success(r.data.message || 'Marked present.'); setUserId(''); refresh(); },
     onError: (e) => toast.error(e.response?.data?.message || 'Could not mark present.'),
   });
+  // who else takes the attendance at this event (SK Members the Secretary or Chairperson asked)
+  const takersM = useMutation({
+    mutationFn: (ids) => api.put(`/meetings/${meetingId}/attendance-takers`, { userIds: ids }),
+    onSuccess: (r) => { toast.success(r.data.message); setTakers((r.data.attendanceTakers || []).map(String)); setTaker(''); refresh(); },
+    onError: (e) => toast.error(e.response?.data?.message || 'Could not save who takes attendance.'),
+  });
+  const skMembers = (councilQ.data || []).filter((u) => u.role === ROLES.KAGAWAD && u.isActive !== false).sort(byName);
   const removeM = useMutation({
     mutationFn: (uid) => api.delete(`/meetings/${meetingId}/checkins/${uid}`),
     onSuccess: (r) => { toast.success(r.data.message || 'Removed.'); refresh(); },
@@ -90,7 +102,38 @@ export default function AttendancePanel({ meetingId, audience }) {
 
   return (
     <div className="space-y-4">
-      {!keeper && <p className="rounded-xl border border-border bg-surface2/50 p-3 text-sm text-muted">The SK Secretary keeps the attendance. Here you can see who has checked in with the QR code.</p>}
+      {!keeper && <p className="rounded-xl border border-border bg-surface2/50 p-3 text-sm text-muted">The SK Secretary keeps the attendance. Here you can see who has checked in with the QR code. If the Secretary asks you to take it for this event, you can mark members present here.</p>}
+      {assigned && !head && <p className="rounded-xl border border-primary/25 bg-primary/5 p-3 text-sm text-fg">You were asked to take the attendance at this event. Mark members present below, or let them scan the QR code.</p>}
+      {head && (
+        <div className="rounded-xl border border-border p-3">
+          <p className="text-sm font-semibold text-fg">Who else takes attendance</p>
+          <p className="text-xs text-muted">The SK Secretary takes it. If the Secretary is busy or away, ask an SK Member to take it for this event; they get a notification.</p>
+          {takers.length > 0 && (
+            <ul className="mt-2 flex flex-wrap gap-2">
+              {takers.map((id) => {
+                const u = skMembers.find((x) => String(x._id) === id);
+                return (
+                  <li key={id} className="inline-flex items-center gap-1 rounded-full border border-border bg-surface2/60 py-1 pl-3 pr-1 text-sm text-fg">
+                    {u ? `${u.firstName} ${u.lastName}` : 'SK Member'}
+                    <button type="button" aria-label={`Stop ${u ? u.firstName : 'this member'} from taking attendance`} disabled={takersM.isPending}
+                      onClick={() => takersM.mutate(takers.filter((x) => x !== id))}
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-full text-muted hover:bg-danger/10 hover:text-danger"><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <div className="mt-2 flex flex-wrap items-end gap-2">
+            <div className="min-w-[12rem] flex-1">
+              <Select aria-label="SK Member to take attendance" value={taker} onChange={(e) => setTaker(e.target.value)}>
+                <option value="">{skMembers.length ? 'Choose an SK Member…' : 'No active SK Member account'}</option>
+                {skMembers.filter((u) => !takers.includes(String(u._id))).map((u) => <option key={u._id} value={u._id}>{u.firstName} {u.lastName}</option>)}
+              </Select>
+            </div>
+            <Button size="sm" variant="outline" disabled={!taker} loading={takersM.isPending} onClick={() => takersM.mutate([...takers, taker])}><UserCheck className="h-4 w-4" /> Assign</Button>
+          </div>
+        </div>
+      )}
       {keeper && <>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" loading={busy === 'xlsx'} disabled={!rows.length} onClick={() => download('xlsx')}><FileSpreadsheet className="h-4 w-4" /> Excel</Button>
@@ -140,6 +183,7 @@ export default function AttendancePanel({ meetingId, audience }) {
 /* Tick several members from the list and mark them present at once (the ISO evaluators:
    no need to give points one by one). Filters by name and sitio. */
 function MarkMany({ meetingId, members, outside = 0, audience, loading, onDone }) {
+  const { sitios: SITIOS } = useLists(); // the SK's list (Maintenance)
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [sitio, setSitio] = useState('');

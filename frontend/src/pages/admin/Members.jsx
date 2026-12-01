@@ -5,8 +5,9 @@ import { useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
   Search, ShieldCheck, ShieldOff, Power, KeyRound, Trash2,
-  Eye, EyeOff, UserCheck, Users as UsersIcon,
+  Eye, EyeOff, UserCheck, Users as UsersIcon, Pencil,
 } from 'lucide-react';
+import { useLists, withCurrent } from '../../lib/lists';
 import api from '../../lib/api';
 import {
   PageHeader, Spinner, Badge, Button, Input, Select, Modal,
@@ -19,6 +20,7 @@ import { hasSubmittedId } from '../../lib/residency';
 import IdDocumentViewer from '../../components/account/IdDocumentViewer';
 import RecordStamp from '../../components/ui/RecordStamp';
 import ArchiveLink from '../../components/ui/ArchiveLink';
+import { fullName, SUFFIXES } from '../../lib/names';
 
 const TABS = [
   { key: 'all', label: 'All', test: () => true },
@@ -62,6 +64,55 @@ function AppointOfficial({ member, onDone }) {
   );
 }
 
+// The Chairperson corrects a person's details: a misspelled verified name (members can't change it
+// themselves once verified), an official's contact number or position. Every change is logged.
+function EditDetails({ member, onClose, onSaved }) {
+  const official = member.role !== 'kabataan';
+  const SITIOS = withCurrent(useLists().sitios, member.purok); // the SK's list (Maintenance)
+  const [f, setF] = useState({
+    firstName: member.firstName || '', middleName: member.middleName || '', lastName: member.lastName || '', suffix: member.suffix || '',
+    contactNumber: member.contactNumber || '', purok: member.purok || '', address: member.address || '', position: member.position || '',
+  });
+  const on = (e) => setF((x) => ({ ...x, [e.target.name]: e.target.value }));
+  const m = useMutation({
+    mutationFn: () => api.put(`/admin/users/${member._id}`, { ...f, ...(official ? {} : { position: undefined }) }),
+    onSuccess: (r) => { toast.success('Details saved. The change is kept in the Audit Logs.'); onSaved(r.data.user); },
+    onError: (e) => toast.error(e.response?.data?.message || 'Could not save the details.'),
+  });
+  const submit = (e) => {
+    e.preventDefault();
+    if (!f.firstName.trim() || !f.lastName.trim()) return toast.error('Enter the first and last name.');
+    m.mutate();
+  };
+  return (
+    <form onSubmit={submit} className="space-y-4 rounded-xl border border-border p-4" noValidate>
+      <p className="text-sm font-semibold text-fg">Edit details</p>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Input label="First name" name="firstName" value={f.firstName} onChange={on} maxLength={60} />
+        <Input label="Last name" name="lastName" value={f.lastName} onChange={on} maxLength={60} />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_9rem]">
+        <Input label="Middle name (optional)" name="middleName" value={f.middleName} onChange={on} maxLength={60} />
+        <Select label="Suffix" name="suffix" value={f.suffix} onChange={on}>
+          <option value="">None</option>
+          {SUFFIXES.map((s) => <option key={s} value={s}>{s}</option>)}
+        </Select>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Input label="Contact number" name="contactNumber" value={f.contactNumber} onChange={on} inputMode="tel" placeholder="09171234567" />
+        {official
+          ? <Input label="Position title (optional)" name="position" value={f.position} onChange={on} maxLength={60} placeholder="e.g. Committee on Sports" />
+          : <Select label="Sitio" name="purok" value={f.purok} onChange={on}><option value="">Choose…</option>{SITIOS.map((s) => <option key={s} value={s}>{s}</option>)}</Select>}
+      </div>
+      <Input label="House no. / landmark" name="address" value={f.address} onChange={on} maxLength={200} />
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
+        <Button type="submit" loading={m.isPending}>Save details</Button>
+      </div>
+    </form>
+  );
+}
+
 // An officer who is no longer an officer becomes a KK member again
 function EndOfficial({ member, onDone }) {
   const confirm = useConfirm();
@@ -95,6 +146,7 @@ export default function Members() {
   const [showId, setShowId] = useState(false);
   const [newPass, setNewPass] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [editing, setEditing] = useState(false);
 
   const { data: users = [], isLoading } = useQuery({
     queryKey: ['admin-users'],
@@ -147,7 +199,7 @@ export default function Members() {
 
   const table = useTableData(filtered, { accessors: ACCESSORS, initialSort: { key: 'name', dir: 'asc' }, pageSize: 15 });
   const pendingCount = users.filter(TABS[3].test).length;
-  const openManage = (u) => { setSelected(u); setNewPass(''); setConfirmDelete(false); setShowId(false); };
+  const openManage = (u) => { setSelected(u); setNewPass(''); setConfirmDelete(false); setShowId(false); setEditing(false); };
 
   return (
     <>
@@ -230,7 +282,7 @@ export default function Members() {
             {table.pageRows.map((u) => (
               <TR key={u._id}>
                 <TD label="Name">
-                  <div className="font-semibold text-fg">{u.firstName} {u.lastName}</div>
+                  <div className="font-semibold text-fg">{fullName(u)}</div>
                   <div className="break-all text-xs text-subtle">{u.email}</div>
                 </TD>
                 <TD label="Role">
@@ -265,7 +317,7 @@ export default function Members() {
       <Modal
         open={!!selected}
         onClose={() => setSelected(null)}
-        title={selected ? `${selected.firstName} ${selected.lastName}` : ''}
+        title={selected ? fullName(selected) : ''}
         description={selected ? `${roleLabel(selected.role)} · ${selected.email}` : ''}
         size="lg"
       >
@@ -283,6 +335,10 @@ export default function Members() {
               <Detail label="Address" value={selected.address || '—'} className="col-span-2 sm:col-span-3" />
             </div>
             <RecordStamp record={selected} className="-mt-3" />
+            {selected.role !== 'system_admin' && (editing
+              ? <EditDetails key={selected._id} member={selected} onClose={() => setEditing(false)}
+                  onSaved={(u) => { setEditing(false); refresh(); syncSelected(selected._id, u); }} />
+              : <Button variant="outline" size="sm" onClick={() => setEditing(true)}><Pencil className="h-4 w-4" /> Edit details</Button>)}
             </>}
             {selected.kkStatus === 'former' && (
               <p className="rounded-xl border border-border bg-surface2/50 p-3 text-sm text-muted">Over 30, so no longer a KK member. The account, history and earlier points stay; no new points are earned.</p>

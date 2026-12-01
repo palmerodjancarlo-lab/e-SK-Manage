@@ -13,6 +13,7 @@ import { Card, CardContent, Button, PageHeader } from '../../components/ui';
 import { cn } from '../../lib/utils';
 import { pdfToLines } from '../../lib/pdfText';
 import { FILE_RULES, fileRuleText, fileProblem } from '../../lib/fileRules';
+import { SUFFIXES } from '../../lib/names';
 
 const ROLES = [
   { value: 'sk_chairperson', label: 'SK Chairperson', note: 'Head of the council', single: true },
@@ -294,7 +295,7 @@ function BulkUpload() {
 
 /* ---------------- Single create (original) ---------------- */
 const emptySingle = {
-  firstName: '', lastName: '', email: '', password: '',
+  firstName: '', lastName: '', middleName: '', suffix: '', email: '', password: '',
   role: 'sk_kagawad', position: '', contactNumber: '', address: '',
 };
 
@@ -356,6 +357,10 @@ function SingleCreate() {
           <div className="grid gap-4 sm:grid-cols-2">
             <div><label className={labelCls}>First name</label><input className={inputCls} value={form.firstName} onChange={set('firstName')} placeholder="Juan" /></div>
             <div><label className={labelCls}>Last name</label><input className={inputCls} value={form.lastName} onChange={set('lastName')} placeholder="Dela Cruz" /></div>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem]">
+            <div><label className={labelCls}>Middle name (optional)</label><input className={inputCls} value={form.middleName} onChange={set('middleName')} placeholder="Santos" /></div>
+            <div><label className={labelCls}>Suffix</label><select className={inputCls} value={form.suffix} onChange={set('suffix')}><option value="">None</option>{SUFFIXES.map((s) => <option key={s} value={s}>{s}</option>)}</select></div>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">

@@ -17,6 +17,7 @@ import MoneyHistory from '../../components/finance/MoneyHistory';
 import { PageHeader, Badge, Button, Input, Select, Textarea, Modal, Spinner, EmptyState, Table, THead, TBody, TR, TH, TD, SortableTH, TablePagination } from '../../components/ui';
 import TableTools from '../../components/ui/TableTools';
 import useTableData from '../../lib/useTableData';
+import RecordStamp from '../../components/ui/RecordStamp';
 
 const fmt = (d) => (d ? new Date(d).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }) : '—');
 const STATUS = { offered: ['warning', 'Waiting for the Chairperson'], accepted: ['success', 'Accepted'], declined: ['default', 'Declined'] };
@@ -222,6 +223,7 @@ function DonationDetail({ d, head, canRecord, initialMode = null, onClose, onCha
           {d.kind === 'in_kind' && d.status === 'accepted' && <div className="col-span-2"><dt className="text-xs text-subtle">Kept by · used for</dt><dd className="text-fg">{d.custodian || '—'} · {d.usedFor || '—'}</dd></div>}
           {d.fund && <div className="col-span-2"><dt className="text-xs text-subtle">In Funds &amp; Expenses</dt><dd className="text-fg">{d.fund.needsVerification ? 'Recorded as received; waiting for verification' : 'Recorded as received and verified'}</dd></div>}
         </dl>
+        <RecordStamp record={d} />
         {d.proof && <a href={d.proof} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline"><Paperclip className="h-4 w-4" /> View proof</a>}
 
         {!mode && (

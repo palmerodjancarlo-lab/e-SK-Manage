@@ -21,6 +21,9 @@ export const programIcon = (category) => CAT_ICON[category] || Shapes;
 export const categoryLabel = (p) => (p?.category === 'Other' && p?.categoryOther) || p?.category || '';
 
 // Status/stage = a coloured dot + the word (never colour alone)
+// "120 people · In-school youth, Out-of-school youth · 8 sitio teams" — who a program or project serves
+export const beneficiaryText = (x) => [x?.beneficiaryCount != null ? `${Number(x.beneficiaryCount).toLocaleString()} people` : '', (x?.beneficiaryGroups || []).join(', '), x?.targetBeneficiaries].filter(Boolean).join(' · ');
+
 export const STATUS_DOT = {
   planned: 'bg-info', ongoing: 'bg-warning', completed: 'bg-success', cancelled: 'bg-danger',
   proposed: 'bg-info', implemented: 'bg-success', liquidated: 'bg-primary',

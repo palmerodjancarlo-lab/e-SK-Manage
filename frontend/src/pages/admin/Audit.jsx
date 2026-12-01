@@ -449,8 +449,9 @@ export default function SecurityCenter() {
                   ['Area', selected._module, <ScrollText key="m" className="mt-0.5 h-4 w-4 shrink-0 text-subtle" />],
                   ['Date & Time', fmtFull(selected._when), <Clock key="c" className="mt-0.5 h-4 w-4 shrink-0 text-subtle" />],
                   ...(selected._amount != null ? [['Amount', peso(selected._amount), <Wallet key="w" className="mt-0.5 h-4 w-4 shrink-0 text-subtle" />]] : []),
-                  ['IP Address', selected._ip, <MapPin key="i" className="mt-0.5 h-4 w-4 shrink-0 text-subtle" />],
-                  ['Device', selected._device, <Monitor key="d" className="mt-0.5 h-4 w-4 shrink-0 text-subtle" />],
+                  // only recorded for sign-ins; left out where there is nothing to show
+                  ...(selected._ip !== '—' ? [['IP Address', selected._ip, <MapPin key="i" className="mt-0.5 h-4 w-4 shrink-0 text-subtle" />]] : []),
+                  ...(selected._device !== '—' ? [['Device', selected._device, <Monitor key="d" className="mt-0.5 h-4 w-4 shrink-0 text-subtle" />]] : []),
                   ['Details', selected.details || '—', <FileText key="dt" className="mt-0.5 h-4 w-4 shrink-0 text-subtle" />],
                 ].map(([label, value, ico]) => (
                   <div key={label} className="flex items-start gap-3">

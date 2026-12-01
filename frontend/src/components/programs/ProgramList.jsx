@@ -96,7 +96,7 @@ export function ProgramRow({ program: p, due, onOpen, onEdit, onArchive }) {
               {p.stageRequest?.to && <span className="hidden rounded-md bg-warning/12 px-2 py-0.5 text-xs font-bold text-warning sm:inline">Stage change waiting</span>}
             </div>
             <h3 className="mt-1 font-display text-base font-bold leading-snug tracking-[-0.01em] text-fg sm:mt-1.5 sm:text-lg">
-              <button type="button" onClick={onOpen} className="text-left hover:text-primary focus-visible:outline-none focus-visible:underline">{p.title}</button>
+              <button type="button" onClick={onOpen} className="text-left [overflow-wrap:anywhere] hover:text-primary focus-visible:outline-none focus-visible:underline">{p.title}</button>
             </h3>
             {p.description && <p className="mt-0.5 hidden max-w-[68ch] text-sm text-muted sm:line-clamp-2">{p.description}</p>}
             <Facts p={p} dates={dates} inside={inside} className="mt-2 hidden sm:flex" />

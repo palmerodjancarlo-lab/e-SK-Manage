@@ -61,7 +61,7 @@ export function DashHeader({ title, sub, actions, chip, extra }) {
         </p>
       </div>
       {(actions?.length > 0 || extra) && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 md:shrink-0 md:justify-end">
           {extra}
           {actions.map((a) => (
             <Link key={a.to} to={a.to}

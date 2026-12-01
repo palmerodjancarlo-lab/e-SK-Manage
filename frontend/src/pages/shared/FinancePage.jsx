@@ -72,6 +72,8 @@ export default function FinancePage() {
     const r = params.get('record');
     return (r === 'expense' && canRecordExpense) || (r === 'fund' && canRecordFund) ? r : null;
   }); // 'fund' | 'expense'
+  // ?program=&project=&activity= (from a project's page): the expense form opens already charged there
+  const urlPpa = params.get('program') ? { program: params.get('program') || '', project: params.get('project') || '', activity: params.get('activity') || '' } : null;
   const [form, setForm] = useState(null);       // { mode: 'fund'|'edit-fund'|'expense', data }
   const [reason, setReason] = useState(null);
   const [detail, setDetail] = useState(null);
@@ -279,7 +281,7 @@ export default function FinancePage() {
       {reason && <ReasonModal state={reason} onClose={() => setReason(null)} onDone={() => { setReason(null); refresh(); }} />}
       {detail && <ExpenseDetail expense={detail} onClose={() => setDetail(null)} canAttach={canRecordExpense} onAttached={(x) => { refresh(); setDetail((d) => ({ ...d, receiptPhoto: x.receiptPhoto })); }}
  />}
-      {scanner && <DocumentScanner open kind={scanner.kind || scanner} initial={scanner.initial || null} onClose={() => setScanner(null)} onDone={refresh} />}
+      {scanner && <DocumentScanner open kind={scanner.kind || scanner} initial={scanner.initial || null} initialPpa={scanner === 'expense' ? urlPpa : null} onClose={() => setScanner(null)} onDone={refresh} />}
       {linking && <LinkPpaModal expense={linking} onClose={() => setLinking(null)} onDone={() => { setLinking(null); refresh(); }} />}
     </>
   );

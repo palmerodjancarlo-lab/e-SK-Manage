@@ -30,8 +30,9 @@ import { EventRow, RecentRow, MinutesNote, SectionBar, ViewTabs } from '../../co
 import PageBand from '../../components/ui/PageBand';
 import { Pager } from '../../components/programs/ProgramList';
 import ArchiveLink from '../../components/ui/ArchiveLink';
+import RecordStamp from '../../components/ui/RecordStamp';
+import { useLists, withCurrent } from '../../lib/lists';
 
-const TYPES = ['Meeting', 'Workshop', 'Event', 'Seminar', 'Livelihood', 'Sports'];
 const asArray = (d) => (Array.isArray(d) ? d : d?.meetings || []);
 
 
@@ -167,6 +168,7 @@ export default function SKMeetings() {
 }
 
 function MeetingForm({ modal, onClose, onDone }) {
+  const lists = useLists(); // the SK's lists (Maintenance)
   const isEdit = modal.mode === 'edit';
   const d = modal.data;
   const [form, setForm] = useState({
@@ -198,7 +200,7 @@ function MeetingForm({ modal, onClose, onDone }) {
       <form onSubmit={submit} className="space-y-4">
         <Input label="Title" name="title" value={form.title} onChange={on} />
         <div className="grid gap-4 sm:grid-cols-2">
-          <Select label="Type" name="type" value={form.type} onChange={on}>{TYPES.map((t) => <option key={t}>{t}</option>)}</Select>
+          <Select label="Type" name="type" value={form.type} onChange={on}>{withCurrent(lists.eventTypes, form.type).map((t) => <option key={t}>{t}</option>)}</Select>
           <CriterionSelect value={form.criterion} onChange={on} />
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -312,6 +314,7 @@ function ManageModal({ id, initialTab, onClose }) {
 
   return (
     <Modal open onClose={onClose} title={m.title || 'Event'} size="lg" footer={<Button variant="ghost" onClick={onClose}>Close</Button>}>
+      <RecordStamp record={m} className="mb-3" />
       <div className="mb-4 inline-flex flex-wrap rounded-xl border border-border bg-surface p-1">
         {tabs.map((t) => (
           <button key={t.k} onClick={() => setTab(t.k)}

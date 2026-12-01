@@ -111,7 +111,7 @@ export default function ReportsHub() {
                     </TD>
                     <TD label="Status"><Badge variant={REPORT_STATUS_TONE[r.status] || 'default'}>{REPORT_STATUS_LABEL[r.status] || r.status}</Badge></TD>
                     <TD label="Prepared by" className="text-muted">{r.generatedBy ? <>{r.generatedBy.firstName} {r.generatedBy.lastName}<span className="block text-xs text-subtle">{roleLabel(r.generatedBy.role)}</span></> : '—'}</TD>
-                    <TD label="Last updated" className="whitespace-nowrap text-muted">{fmt(r.updatedAt || r.createdAt)}</TD>
+                    <TD label="Last updated" className="whitespace-nowrap text-muted">{fmt(r.updatedAt || r.createdAt)}{r.updatedBy?.firstName && <span className="block text-xs text-subtle">by {r.updatedBy.firstName} {r.updatedBy.lastName}</span>}</TD>
                     <TD className="text-right">
                       <div className="flex justify-end gap-1">
                         {!RETIRED.includes(r.type) && (

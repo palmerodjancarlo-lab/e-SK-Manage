@@ -367,7 +367,7 @@ export default function KabHome() {
 
         {/* the member's pages */}
         <nav aria-label="Your pages" className="grid grid-cols-2 overflow-hidden rounded-2xl border border-border bg-surface shadow-card sm:grid-cols-3 md:col-span-2 xl:col-span-6 xl:grid-cols-6">
-          {[['Events', '/kabataan/events'], ['Programs', '/kabataan/programs'], ['Budget', '/kabataan/budget'], ['Points & rewards', '/kabataan/rewards'], ['My avatar', '/kabataan/avatar'], ['Our SK officials', '/kabataan/sk']].map(([label, to]) => (
+          {[['Programs', '/kabataan/programs'], ['Budget', '/kabataan/budget'], ['Events', '/kabataan/events'], ['Points & rewards', '/kabataan/rewards'], ['My avatar', '/kabataan/avatar'], ['Our SK officials', '/kabataan/sk']].map(([label, to]) => (
             <Link key={to} to={to} className="group flex min-h-[56px] items-center justify-between gap-2 border-b border-r border-border px-4 text-sm font-semibold text-fg transition-colors hover:bg-surface2/60 hover:text-primary xl:border-b-0 [&:nth-child(6)]:border-r-0">
               {label}<ArrowUpRight aria-hidden="true" className="h-4 w-4 text-subtle group-hover:text-primary" />
             </Link>

@@ -9,6 +9,7 @@
 //                   acknowledgement receipts              → POST /finance/funds
 import { useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
+import { useQuery } from '@tanstack/react-query';
 import {
   Camera, ScanLine, Plus, Trash2, RotateCcw, Check, FileText, Aperture,
   Info, AlertTriangle, ExternalLink, ImageOff, PencilLine, Upload,
@@ -31,6 +32,8 @@ import { FILE_RULES, fileRuleText, fileProblem } from '../../lib/fileRules';
 
 const peso = (n) => `₱${Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const todayInput = () => localDateInput();
+// the earliest receipt date the server takes: January 1 of last year (a 1990 date is a typo)
+const earliestInput = () => `${Number(localDateInput().slice(0, 4)) - 1}-01-01`;
 const blankItem = () => ({ description: '', quantity: 1, amount: '' });
 
 const COPY = {
@@ -62,7 +65,25 @@ function FieldLabel({ children, read, confidence }) {
 
 // `initial` (funds only): open straight on the typed-in form with these values filled in —
 // used by "Record the SK Fund" on Funds & Expenses.
-export default function DocumentScanner({ open, kind = 'expense', onClose, onDone, initial = null }) {
+// Opened from a project's page: says where the expense goes before the receipt is even added
+// (same lists, and cache, as the PpaPicker)
+function ChargedTo({ ppa }) {
+  const programsQ = useQuery({ queryKey: ['ppa-programs'], queryFn: async () => (await api.get('/programs')).data.programs || [] });
+  const projectsQ = useQuery({ queryKey: ['ppa-projects', ppa.program], enabled: !!ppa.program, queryFn: async () => (await api.get(`/programs/${ppa.program}/projects`)).data.projects || [] });
+  const activitiesQ = useQuery({ queryKey: ['ppa-activities', ppa.project], enabled: !!ppa.project, queryFn: async () => (await api.get(`/programs/projects/${ppa.project}/activities`)).data.activities || [] });
+  const name = (list, id) => (list || []).find((x) => x._id === id)?.title;
+  const parts = [name(programsQ.data, ppa.program), name(projectsQ.data, ppa.project), name(activitiesQ.data, ppa.activity)].filter(Boolean);
+  if (!parts.length) return null;
+  return (
+    <p className="rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-sm text-fg">
+      <span className="text-muted">Charged to </span><b className="font-semibold">{parts.join(' › ')}</b>
+      <span className="block text-xs text-muted">You can still change it when you check the details.</span>
+    </p>
+  );
+}
+
+// initialPpa: the program / project / activity an expense is for, when opened from a project's page
+export default function DocumentScanner({ open, kind = 'expense', onClose, onDone, initial = null, initialPpa = null }) {
   const confirm = useConfirm();
   const copy = COPY[kind];
   const fileRef = useRef(null);
@@ -79,7 +100,7 @@ export default function DocumentScanner({ open, kind = 'expense', onClose, onDon
   const [dragOver, setDragOver] = useState(false);
   const [previewBroken, setPreviewBroken] = useState(false);
   const [manual, setManual] = useState(false); // typed in, no document read
-  const [ppa, setPpa] = useState(EMPTY_PPA);    // expense → Program / Project / Activity
+  const [ppa, setPpa] = useState(initialPpa || EMPTY_PPA);    // expense → Program / Project / Activity
 
   const ocr = doc?.ocr || {};
   const conf = ocr.confidence || {};
@@ -117,7 +138,7 @@ export default function DocumentScanner({ open, kind = 'expense', onClose, onDon
   const reset = () => {
     stopCamera();
     setStep('pick'); setStage(''); setDoc(null); setSaving(false); setPreviewBroken(false); setManual(false);
-    setLocalPreview(''); setForm({}); setItems([blankItem()]); setPpa(EMPTY_PPA);
+    setLocalPreview(''); setForm({}); setItems([blankItem()]); setPpa(initialPpa || EMPTY_PPA);
   };
   const close = () => { reset(); onClose?.(); };
 
@@ -310,6 +331,7 @@ export default function DocumentScanner({ open, kind = 'expense', onClose, onDon
 
       {step === 'pick' && (
         <div className="space-y-4">
+          {kind === 'expense' && ppa.program && <ChargedTo ppa={ppa} />}
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
@@ -384,7 +406,7 @@ export default function DocumentScanner({ open, kind = 'expense', onClose, onDon
                 <Input label={<FieldLabel>Expense title</FieldLabel>} name="title" value={form.title} onChange={on} placeholder="e.g. Supplies for Youth Summit" />
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Input label={<FieldLabel read={!!ocr.vendor} confidence={conf.vendor}>Store / supplier</FieldLabel>} name="vendor" value={form.vendor} onChange={on} />
-                  <Input label={<FieldLabel read={!!ocr.date} confidence={conf.date}>Date on receipt</FieldLabel>} name="dateSpent" type="date" max={todayInput()} value={form.dateSpent} onChange={on} />
+                  <Input label={<FieldLabel read={!!ocr.date} confidence={conf.date}>Date on receipt</FieldLabel>} name="dateSpent" type="date" min={earliestInput()} max={todayInput()} value={form.dateSpent} onChange={on} />
                   <Input label={<FieldLabel read={!!ocr.referenceNumber} confidence={conf.referenceNumber}>Receipt / OR no.</FieldLabel>} name="receiptNumber" value={form.receiptNumber} onChange={on} />
                 </div>
 
@@ -438,7 +460,7 @@ export default function DocumentScanner({ open, kind = 'expense', onClose, onDon
                     {FUND_SOURCES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
                   </Select>
                   <Input label={<FieldLabel read={ocr.total != null} confidence={conf.total}>Amount received (₱)</FieldLabel>} name="amount" type="number" step="0.01" min="0" value={form.amount} onChange={on} />
-                  <Input label={<FieldLabel read={!!ocr.date} confidence={conf.date}>Date received</FieldLabel>} name="dateReceived" type="date" max={todayInput()} value={form.dateReceived} onChange={on} />
+                  <Input label={<FieldLabel read={!!ocr.date} confidence={conf.date}>Date received</FieldLabel>} name="dateReceived" type="date" min={earliestInput()} max={todayInput()} value={form.dateReceived} onChange={on} />
                   <Input label={<FieldLabel read={!!ocr.referenceNumber} confidence={conf.referenceNumber}>Reference no.</FieldLabel>} name="referenceNumber" value={form.referenceNumber} onChange={on} hint="Check, OR, deposit or transaction number" />
                   <Input label="Purpose / reason" name="purpose" value={form.purpose} onChange={on} placeholder="e.g. Sponsor for the Palarong Lahi prizes" />
                 </div>

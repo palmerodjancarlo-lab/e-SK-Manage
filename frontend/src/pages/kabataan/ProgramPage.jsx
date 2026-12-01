@@ -3,6 +3,8 @@
 // only what GET /programs/public sends (approved spending, budgets when the SK shows them).
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { useMemberBase } from '../../lib/memberBase';
+import { PreviewNote } from '../shared/Transparency';
 import { ArrowLeft, ArrowRight, CalendarDays, Wallet, Layers, UserRound, Users, MapPin, HandHeart, FolderOpen, Megaphone, FileText, ExternalLink } from 'lucide-react';
 import { cn, peso } from '../../lib/utils';
 import { memberStageLabel } from '../../lib/programs';
@@ -24,7 +26,8 @@ export function UsedBar({ spent, budget }) {
 }
 
 function ProjectCard({ project: p, program }) {
-  const to = `/kabataan/programs/${program._id}/projects/${p._id}`;
+  const { base } = useMemberBase();
+  const to = `${base}/programs/${program._id}/projects/${p._id}`;
   const photo = (p.photos || [])[0]?.url;
   const n = (p.activities || []).length;
   const facts = (cls) => (
@@ -88,13 +91,14 @@ export function PhotoGrid({ photos = [], empty }) {
 }
 
 export default function KabProgramPage() {
+  const { preview, programs: allPrograms } = useMemberBase();
   const { id } = useParams();
   const { data: programs = [], isLoading } = usePublicPrograms();
   const [tab, setTab] = useState('projects');
   const g = programs.find((x) => x._id === id);
 
   if (isLoading) return <div className="flex justify-center py-20" role="status"><Spinner className="h-7 w-7 text-primary" /><span className="sr-only">Loading…</span></div>;
-  if (!g) return <EmptyState icon={FolderOpen} title="Program not found" description="It may not be shown to members yet." action={<Link to="/kabataan/programs" className="font-semibold text-primary">Back to all programs</Link>} />;
+  if (!g) return <EmptyState icon={FolderOpen} title="Program not found" description="It may not be shown to members yet." action={<Link to={allPrograms} className="font-semibold text-primary">Back to all programs</Link>} />;
 
   const projects = g.projects || [];
   const who = [g.beneficiaryCount != null ? `${g.beneficiaryCount.toLocaleString()} people` : '', (g.beneficiaryGroups || []).join(', '), g.openAge ? 'open to all ages' : '', g.targetBeneficiaries].filter(Boolean).join(' · ');
@@ -104,7 +108,8 @@ export default function KabProgramPage() {
 
   return (
     <div className="space-y-5">
-      <Link to="/kabataan/programs" className="inline-flex min-h-[40px] items-center gap-1.5 text-sm font-semibold text-muted hover:text-fg"><ArrowLeft aria-hidden="true" className="h-4 w-4" /> All programs</Link>
+      {preview && <PreviewNote />}
+      <Link to={allPrograms} className="inline-flex min-h-[40px] items-center gap-1.5 text-sm font-semibold text-muted hover:text-fg"><ArrowLeft aria-hidden="true" className="h-4 w-4" /> All programs</Link>
 
       <section className={cn(card, 'p-4 sm:p-6')} aria-labelledby="kprog-title">
         <div className="grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-x-4 gap-y-3 sm:grid-cols-[230px_minmax(0,1fr)] sm:items-start sm:gap-x-6">

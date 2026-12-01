@@ -22,7 +22,7 @@ export default function Permissions() {
       <PageHeader title="Who can do what" description="Each action in e-SK Manage and the roles allowed to do it. The system enforces these rules; this page shows them." />
       <p className="flex flex-wrap items-center gap-3 text-xs text-muted">
         <span className="inline-flex items-center gap-1.5"><Cell v="yes" /> Allowed</span>
-        <span className="inline-flex items-center gap-1.5"><Cell v="assigned" /> Only on PPAs the Chairperson assigned them</span>
+        <span className="inline-flex items-center gap-1.5"><Cell v="assigned" /> Only when given the job: a PPA the Chairperson assigned them, or an event’s attendance they were asked to keep</span>
         <span className="inline-flex items-center gap-1.5"><Cell v="no" /> Not allowed</span>
       </p>
       {PERMISSIONS.map((g) => (

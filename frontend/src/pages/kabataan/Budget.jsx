@@ -10,6 +10,7 @@ import { useQuery } from '@tanstack/react-query';
 import { FileText, ExternalLink, Info, ChevronDown, Wallet, Receipt, HandCoins } from 'lucide-react';
 import api from '../../lib/api';
 import { MemberQuestions } from '../../components/finance/BudgetQuestions';
+import { useMemberBase } from '../../lib/memberBase';
 import { peso, cn } from '../../lib/utils';
 import { Card, CardContent, Spinner, EmptyState, PageHeader } from '../../components/ui';
 import FundsPie from '../../components/finance/FundsPie';
@@ -67,7 +68,9 @@ function ProgramBreakdown({ p, open, onToggle, mark }) {
 }
 
 export default function KabBudget() {
-  const sumQ = useQuery({ queryKey: ['fin-summary'], queryFn: async () => (await api.get('/finance/summary')).data });
+  // always the members' figures, also when an officer opens it from "What members see"
+  const sumQ = useQuery({ queryKey: ['fin-summary', 'member'], queryFn: async () => (await api.get('/finance/summary', { params: { view: 'member' } })).data });
+  const { preview } = useMemberBase();
   const kabQ = useQuery({ queryKey: ['kab-budget', YEAR], queryFn: async () => (await api.get('/budget/kabataan', { params: { year: YEAR } })).data });
   const [openId, setOpenId] = useState(null);
 
@@ -203,7 +206,7 @@ export default function KabBudget() {
           </section>
 
           <PublishedUtilization />
-          <MemberQuestions />
+          {!preview && <MemberQuestions />}
 
           <div className="flex items-start gap-3 rounded-2xl border border-info/25 bg-info/10 px-5 py-3.5">
             <Info aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-info" />

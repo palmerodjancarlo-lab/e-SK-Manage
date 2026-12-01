@@ -6,10 +6,10 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { ArrowLeft, CalendarDays, Wallet, Layers, MapPin, Star, Users, ClipboardCheck, Paperclip, Pencil, Archive as ArchiveIcon, CalendarPlus, ChevronDown } from 'lucide-react';
+import { ArrowLeft, CalendarDays, Wallet, Layers, MapPin, Star, Users, ClipboardCheck, Paperclip, Pencil, Archive as ArchiveIcon, CalendarPlus, ChevronDown, Receipt } from 'lucide-react';
 import api from '../../lib/api';
 import { cn, pesoFixed as peso } from '../../lib/utils';
-import { stageOf } from '../../lib/programs';
+import { stageOf, beneficiaryText } from '../../lib/programs';
 import { useProgramAccess, useProgramRefresh, isDraft } from '../../lib/programAccess';
 import ReviewNote from '../../components/programs/ReviewNote';
 import { Button, Modal, Spinner, EmptyState } from '../../components/ui';
@@ -17,6 +17,8 @@ import { ProgramPicture, StagePill } from '../../components/programs/ProgramList
 import DateTile from '../../components/events/DateTile';
 import DocumentsPanel from '../../components/programs/DocumentsPanel';
 import { ProjectForm, ActivityForm, AttendanceModal } from '../../components/programs/ProjectsPanel';
+import RecordStamp from '../../components/ui/RecordStamp';
+import { ROLES } from '../../lib/roles';
 
 const fmt = (d) => (d ? new Date(d).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }) : '');
 const range = (a, b) => (a && b ? (fmt(a) === fmt(b) ? fmt(a) : `${fmt(a)} – ${fmt(b)}`) : a ? `From ${fmt(a)}` : 'Dates not set');
@@ -25,15 +27,16 @@ const card = 'rounded-2xl border border-border/80 bg-surface shadow-card';
 // projects and activities keep planned / ongoing / completed / cancelled; shown in the program words
 const asStage = (s) => (s === 'planned' ? 'proposed' : s === 'completed' ? 'implemented' : s);
 
-function ActivityCard({ activity: a, now, canManage, canChange, onAttendance, onFiles, onEdit, onArchive, onReviewed }) {
+function ActivityCard({ activity: a, now, canManage, canChange, canRemove, onRecord, onAttendance, onFiles, onEdit, onArchive, onReviewed }) {
   const past = a.endDate && new Date(a.endDate).getTime() < now;
   const attended = (a.attendance || []).length;
   const files = (a.documents || []).filter((d) => d.status !== 'superseded').length;
   const tools = (
     <div className="flex min-w-0 shrink items-center gap-0 sm:gap-1">
+      {onRecord && <button type="button" onClick={onRecord} aria-label={`Record an expense for ${a.title}`} title="Record an expense" className="inline-flex h-10 w-9 items-center justify-center rounded-lg text-muted hover:bg-surface2 hover:text-fg sm:w-10"><Receipt aria-hidden="true" className="h-4 w-4" /></button>}
       <button type="button" onClick={onFiles} aria-label={`Files of ${a.title}`} title="Files" className="inline-flex h-10 items-center gap-1 rounded-lg px-2 text-sm font-semibold text-muted hover:bg-surface2 hover:text-fg"><Paperclip aria-hidden="true" className="h-4 w-4" />{files > 0 && files}</button>
       {canChange && <button type="button" onClick={onEdit} aria-label={`Edit ${a.title}`} title="Edit" className="inline-flex h-10 w-9 items-center justify-center rounded-lg text-muted hover:bg-surface2 hover:text-fg sm:w-10"><Pencil aria-hidden="true" className="h-4 w-4" /></button>}
-      {canChange && <button type="button" onClick={onArchive} aria-label={`Move ${a.title} to the Archive`} title="Move to the Archive" className="inline-flex h-10 w-9 items-center justify-center rounded-lg text-muted hover:bg-danger/10 hover:text-danger sm:w-10"><ArchiveIcon aria-hidden="true" className="h-4 w-4" /></button>}
+      {canRemove && <button type="button" onClick={onArchive} aria-label={`Move ${a.title} to the Archive`} title="Move to the Archive" className="inline-flex h-10 w-9 items-center justify-center rounded-lg text-muted hover:bg-danger/10 hover:text-danger sm:w-10"><ArchiveIcon aria-hidden="true" className="h-4 w-4" /></button>}
       {!isDraft(a) && (
         <button type="button" onClick={onAttendance} className="ml-1 inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-surface px-3 text-sm font-semibold text-fg transition-colors hover:border-primary/40 hover:text-primary sm:px-4">
           <ClipboardCheck aria-hidden="true" className="h-4 w-4" /> Attendance
@@ -54,6 +57,7 @@ function ActivityCard({ activity: a, now, canManage, canChange, onAttendance, on
             <h3 className="mt-1 font-display text-base font-bold leading-snug text-fg sm:text-lg">{a.title}</h3>
             {a.description && <p className="mt-0.5 hidden max-w-[68ch] text-sm text-muted sm:line-clamp-2">{a.description}</p>}
             <Facts a={a} attended={attended} className="mt-2 hidden sm:flex" />
+            <RecordStamp record={a} className="mt-1.5 hidden sm:block" />
             <ReviewNote item={a} kind="activity" canDecide={canManage} onDone={onReviewed} className="mt-3 hidden sm:block" />
           </div>
           <div className="hidden shrink-0 flex-col items-end gap-3 md:flex">
@@ -65,6 +69,7 @@ function ActivityCard({ activity: a, now, canManage, canChange, onAttendance, on
       <div className="sm:hidden">
         {a.description && <p className="mt-2 line-clamp-2 text-sm text-muted">{a.description}</p>}
         <Facts a={a} attended={attended} className="mt-3 flex" />
+        <RecordStamp record={a} className="mt-1.5" />
         <ReviewNote item={a} kind="activity" canDecide={canManage} onDone={onReviewed} className="mt-3" />
       </div>
       <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-3 md:hidden">
@@ -93,7 +98,7 @@ function ProjectMeasures({ project, planned, allocated }) {
   const spent = project.spent || 0;
   const left = allocated - spent;
   const spentPct = allocated > 0 ? Math.round((spent / allocated) * 1000) / 10 : null;
-  const parts = [g.ongoing && `${g.ongoing} ongoing`, g.upcoming && `${g.upcoming} not started`, g.cancelled && `${g.cancelled} cancelled`, g.drafts && `${g.drafts} waiting for approval`].filter(Boolean);
+  const parts = [g.ongoing && `${g.ongoing} ongoing`, g.upcoming && `${g.upcoming} proposed`, g.cancelled && `${g.cancelled} cancelled`, g.drafts && `${g.drafts} waiting for approval`].filter(Boolean);
   return (
     <div className="mt-4 grid max-w-3xl gap-4 sm:grid-cols-2">
       <div>
@@ -110,9 +115,47 @@ function ProjectMeasures({ project, planned, allocated }) {
   );
 }
 
+// Where this project's "spent" comes from: every expense charged to it or its activities, with the
+// receipt (project → money, team 2026-12-01). Approved ones count as spent; waiting ones are shown apart.
+function ProjectSpending({ projectId, base }) {
+  const q = useQuery({ queryKey: ['project-expenses', projectId], queryFn: async () => (await api.get('/finance/expenses', { params: { project: projectId } })).data.expenses || [] });
+  const list = q.data || [];
+  const approved = list.filter((e) => e.status === 'approved');
+  const total = approved.reduce((s2, e) => s2 + (Number(e.amount) || 0), 0);
+  return (
+    <section aria-labelledby="spend-title" className="space-y-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="spend-title" className="font-display text-xl font-bold tracking-[-0.02em] text-fg">Spending</h2>
+        <Link to={`${base}/finance?tab=expenses`} className="text-sm font-semibold text-primary hover:underline">Funds &amp; Expenses</Link>
+      </div>
+      <div className={cn(card, 'overflow-hidden')}>
+        {q.isLoading ? <div className="flex justify-center py-8"><Spinner className="h-5 w-5 text-primary" /></div>
+          : list.length === 0 ? <p className="px-4 py-6 text-center text-sm text-muted sm:px-5">No expense is charged to this project yet.</p> : (
+            <>
+              <ul className="divide-y divide-border">
+                {list.map((e) => (
+                  <li key={e._id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 sm:px-5">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold text-fg">{e.title || e.description || 'Expense'}</p>
+                      <p className="text-xs text-subtle">{new Date(e.dateSpent || e.createdAt).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' })}{e.activity?.title ? ` · ${e.activity.title}` : ''}{e.vendor ? ` · ${e.vendor}` : ''}</p>
+                    </div>
+                    <span className={cn('text-xs font-semibold', e.status === 'approved' ? 'text-success' : e.status === 'rejected' ? 'text-danger' : 'text-warning')}>{e.status === 'approved' ? 'Approved' : e.status === 'rejected' ? 'Rejected' : 'Waiting for approval'}</span>
+                    {e.receiptPhoto && <a href={e.receiptPhoto} target="_blank" rel="noreferrer" className="inline-flex min-h-[36px] items-center gap-1 text-sm font-semibold text-primary hover:underline"><Paperclip aria-hidden="true" className="h-3.5 w-3.5" />Receipt</a>}
+                    <span className="w-28 text-right font-bold tabular-nums text-fg">{peso(e.amount)}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="flex justify-between border-t border-border bg-surface2/50 px-4 py-2.5 text-sm sm:px-5"><span className="text-muted">Spent (approved)</span><b className="tabular-nums text-fg">{peso(total)}</b></p>
+            </>
+          )}
+      </div>
+    </section>
+  );
+}
+
 export default function ProjectPage() {
   const { id, projectId } = useParams();
-  const { user, base, canManage, canContribute, canDraft, canChangeItem } = useProgramAccess();
+  const { user, base, canManage, canContribute, canDraft, canChangeItem, canRemoveItem, editMode } = useProgramAccess();
   const refresh = useProgramRefresh();
   const [projForm, setProjForm] = useState(false);
   const [actForm, setActForm] = useState(null);
@@ -138,6 +181,9 @@ export default function ProjectPage() {
   if (progQ.isLoading || projQ.isLoading) return <div className="flex justify-center py-20" role="status"><Spinner className="h-7 w-7 text-primary" /><span className="sr-only">Loading…</span></div>;
   if (!program || !project) return <EmptyState icon={Layers} title="Project not found" description="It may have been moved to the Archive." action={<Link to={program ? `${base}/programs/${id}` : `${base}/programs`} className="font-semibold text-primary">Back</Link>} />;
 
+  // project → money: the Treasurer and the Chairperson record an expense already charged here
+  const canRecordExpense = [ROLES.ADMIN, ROLES.CHAIR, ROLES.TREASURER].includes(user?.role);
+  const recordLink = (activityId) => `${base}/finance?record=expense&program=${id}&project=${project._id}${activityId ? `&activity=${activityId}` : ''}`;
   const planned = project.totalActivityCost || 0;
   const allocated = project.allocatedBudget || 0;
   const photo = (project.photos || [])[0]?.url;
@@ -164,14 +210,17 @@ export default function ProjectPage() {
               <span className="inline-flex items-center gap-1.5"><CalendarDays aria-hidden="true" className="h-4 w-4" />{range(project.startDate, project.adjustedEndDate || project.endDate)}{project.adjustedEndDate ? ' (extended)' : ''}</span>
               <span className="inline-flex items-center gap-1.5"><Layers aria-hidden="true" className="h-4 w-4" />{plural(activities.length, 'activity', 'activities')}</span>
               {project.coordinator?.firstName && <span>Coordinator: {project.coordinator.firstName} {project.coordinator.lastName}</span>}
+              {beneficiaryText(project) && <span className="inline-flex items-center gap-1.5"><Users aria-hidden="true" className="h-4 w-4" />{beneficiaryText(project)}</span>}
             </p>
             <ReviewNote item={project} kind="project" canDecide={canManage} onDone={refresh} className="mt-4 max-w-3xl" />
             <ProjectMeasures project={project} planned={planned} allocated={allocated} />
+            <RecordStamp record={project} className="mt-3" />
             <div className="mt-4 flex flex-wrap gap-2">
               {canDraft && !['completed', 'cancelled'].includes(project.status) && <Button onClick={() => setActForm({ data: {} })}><CalendarPlus className="h-4 w-4" /> Add activity</Button>}
+              {canRecordExpense && !isDraft(project) && <Button variant="outline" onClick={() => navigate(recordLink())}><Receipt className="h-4 w-4" /> Record an expense</Button>}
               <Button variant="outline" onClick={() => setFilesFor({ type: 'project', owner: project })}><Paperclip className="h-4 w-4" /> Files{projFiles > 0 ? ` (${projFiles})` : ''}</Button>
-              {canChangeItem(project) && <Button variant="outline" onClick={() => setProjForm(true)}><Pencil className="h-4 w-4" /> Edit</Button>}
-              {canChangeItem(project) && <Button variant="outline" onClick={() => setConfirm({ label: `Move project “${project.title}” and its activities to the Archive? The Chairperson can restore them from the Archive.`, url: `/programs/projects/${project._id}`, leave: true })}><ArchiveIcon className="h-4 w-4" /> Move to Archive</Button>}
+              {canChangeItem(project) && <Button variant="outline" onClick={() => setProjForm(true)}><Pencil className="h-4 w-4" /> {editMode(project) === 'budget' ? 'Edit budget' : 'Edit'}</Button>}
+              {canRemoveItem(project) && <Button variant="outline" onClick={() => setConfirm({ label: `Move project “${project.title}” and its activities to the Archive? The Chairperson can restore them from the Archive.`, url: `/programs/projects/${project._id}`, leave: true })}><ArchiveIcon className="h-4 w-4" /> Move to Archive</Button>}
             </div>
           </div>
         </div>
@@ -190,7 +239,7 @@ export default function ProjectPage() {
           ) : (
             <ul className="space-y-3">
               {activities.map((a) => (
-                <ActivityCard key={a._id} activity={a} now={now} canManage={canManage} canChange={canChangeItem(a)} onReviewed={refresh}
+                <ActivityCard key={a._id} activity={a} now={now} canManage={canManage} canChange={canChangeItem(a)} canRemove={canRemoveItem(a)} onRecord={canRecordExpense && !isDraft(a) ? () => navigate(recordLink(a._id)) : undefined} onReviewed={refresh}
                   onAttendance={() => setAttendFor(a)} onFiles={() => setFilesFor({ type: 'activity', owner: a })}
                   onEdit={() => setActForm({ data: a })}
                   onArchive={() => setConfirm({ label: `Move activity “${a.title}” to the Archive? Points already earned stay with the members, and it can be restored from the Archive.`, url: `/programs/activities/${a._id}` })} />
@@ -224,6 +273,8 @@ export default function ProjectPage() {
           </details>
         )}
       </section>
+
+      <ProjectSpending projectId={project._id} base={base} />
 
       {projForm && <ProjectForm program={program} projects={projQ.data || []} data={project} onClose={() => setProjForm(false)} onDone={() => { setProjForm(false); refresh(); }} />}
       {actForm && <ActivityForm project={project} data={actForm.data} onClose={() => setActForm(null)} onDone={() => { setActForm(null); refresh(); }} />}
