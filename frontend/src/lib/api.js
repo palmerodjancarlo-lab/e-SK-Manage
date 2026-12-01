@@ -1,5 +1,6 @@
 import axios from 'axios'
 import toast from 'react-hot-toast'
+import { getToken } from './session'
 
 // The free hosting plan puts the server to sleep after a quiet spell; the first request then
 // waits 30–60 s while it starts. So: a generous timeout, automatic retries for reads, and one
@@ -11,7 +12,7 @@ const api = axios.create({
 
 // Attach token on every request
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('esk-token')
+  const token = getToken()
   if (token) config.headers.Authorization = `Bearer ${token}`
   return config
 })
@@ -39,7 +40,7 @@ api.interceptors.response.use(
     // Sign-in, registration and code endpoints answer 401 for a wrong password — not a session end.
     const url = config.url || ''
     const authAttempt = /\/auth\/(login|register|verify-email|resend-code|forgot-password|reset-password)/.test(url)
-    if (err.response?.status === 401 && !authAttempt && localStorage.getItem('esk-token')) {
+    if (err.response?.status === 401 && !authAttempt && getToken()) {
       window.dispatchEvent(new CustomEvent('esk:session-ended', { detail: err.response?.data?.message || '' }))
     }
     return Promise.reject(err)

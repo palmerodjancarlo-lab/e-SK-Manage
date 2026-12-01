@@ -6,6 +6,7 @@ import api from '../../lib/api';
 import { Button } from '../ui';
 import PasswordField from '../auth/PasswordField';
 import SettingsCard from './SettingsCard';
+import { setToken } from '../../lib/session';
 
 const EMPTY = { currentPassword: '', newPassword: '', confirm: '' };
 
@@ -33,7 +34,7 @@ export default function PasswordCard() {
     try {
       const { data } = await api.put('/auth/change-password', { currentPassword: form.currentPassword, newPassword: form.newPassword });
       // Other devices are signed out; this one keeps going with the fresh session
-      if (data?.token) { try { localStorage.setItem('esk-token', data.token); } catch { /* private mode */ } }
+      if (data?.token) setToken(data.token);
       toast.success('Password changed. You were signed out on other devices.');
       setForm(EMPTY);
     } catch (err) {
