@@ -46,8 +46,9 @@ export const PERMISSIONS = [
   ] },
   { area: 'Events and attendance', rows: [
     row('Create, edit and remove events; turn on the QR check-in', 'CSM'),
-    row('Keep the attendance: mark members present, remove, download the sheets', 'CS', 'M'),
-    row('Ask an SK Member to take the attendance at an event', 'CS'),
+    row('Keep the attendance of events and program activities: mark members present, remove, download the sheets', 'CS', 'M'),
+    row('Ask an SK Member to take the attendance at an event or a program activity', 'CS'),
+    row('See the participation history: who attended which events and activities, and each member’s record', 'CSTM'),
     row('Write meeting minutes', 'CS'),
     row('RSVP, volunteer, check in with the QR code, give feedback', 'K'),
   ] },
@@ -77,6 +78,7 @@ export const PERMISSIONS = [
   { area: 'Announcements, points and rewards', rows: [
     row('Post and edit announcements (an SK Member only their own)', 'CSM'),
     row('Give points by award (leadership, active participation)', 'CSM'),
+    row('See members’ points and award levels', 'CSTM'),
     row('Manage rewards and avatar items; release redeemed rewards', 'CSM'),
     row('Redeem rewards; buy and wear avatar items', 'K'),
   ] },

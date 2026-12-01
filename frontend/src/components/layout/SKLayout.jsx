@@ -33,7 +33,7 @@ const SECTIONS = [
   ] },
   { id: 'events', label: 'Events & Participation', items: [
     { to: '/sk/meetings', label: 'Meetings & Events', icon: CalendarDays, roles: [...CHAIR, ROLES.SECRETARY, ROLES.KAGAWAD] }, // not the Treasurer
-    { to: '/sk/attendance', label: 'Attendance', icon: ClipboardCheck, roles: [...CHAIR, ROLES.SECRETARY] }, // the Secretary keeps it
+    { to: '/sk/attendance', label: 'Attendance', icon: ClipboardCheck, roles: ALL }, // every official sees the participation history (SRS M6 a); the Secretary keeps it
     { to: '/sk/announcements', label: 'Announcements', icon: Megaphone, roles: [...CHAIR, ROLES.SECRETARY, ROLES.KAGAWAD] },
     { to: '/sk/rewards', label: 'Rewards & Points', icon: Gift, roles: [ROLES.SECRETARY, ROLES.KAGAWAD] }, // + Chairperson (Head Console)
   ] },

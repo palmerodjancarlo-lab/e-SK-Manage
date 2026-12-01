@@ -130,7 +130,8 @@ export default function App() {
         {/* Each page opens only for the roles that have it in the menu (the server enforces the same) */}
         <Route path="announcements" element={<ProtectedRoute allow={[ROLES.SECRETARY, ROLES.KAGAWAD]}><SKAnnouncements /></ProtectedRoute>} />
         <Route path="meetings" element={<ProtectedRoute allow={[ROLES.SECRETARY, ROLES.KAGAWAD]}><SKMeetings /></ProtectedRoute>} />
-        <Route path="attendance" element={<ProtectedRoute allow={[ROLES.SECRETARY]}><AttendanceSummary /></ProtectedRoute>} />
+        {/* the participation history: every SK official views it (SRS M6 a) */}
+        <Route path="attendance" element={<AttendanceSummary />} />
         <Route path="finance" element={<SKFinance />} />
         <Route path="donations" element={<Donations />} />
         <Route path="registers" element={<Registers />} />

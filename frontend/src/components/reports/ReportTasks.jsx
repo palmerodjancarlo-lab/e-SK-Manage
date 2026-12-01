@@ -1,7 +1,7 @@
 // Who prepares which report (the ISO evaluators: "specify who was assigned to generate a report"),
-// and work the Chairperson hands out (groupmate review, 2026-11-29): Programs & Projects and Meetings &
-// Events to the SK Secretary, Announcements to the Secretary or an SK Member. The officer sees it
-// here (and gets a notification) and marks it done.
+// and work the Chairperson hands out (groupmate review, 2026-11-29): Programs & Projects to the SK
+// Secretary; Meetings & Events and Announcements to the Secretary or a specific SK Member. The officer
+// sees it here (SK Members on their dashboard), gets a notification, and marks it done.
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
@@ -15,14 +15,14 @@ import { Badge, Button, Input, Select } from '../ui';
 // The Treasurer prepares the Annual Budget, Fund Utilization, ABYIP and CBYDP; the Secretary the Accomplishment Report
 const PREPARER_FOR = { annual_budget: ['sk_treasurer'], utilization: ['sk_treasurer'], abyip: ['sk_treasurer'], cbydp: ['sk_treasurer'],
   accomplishment_report: ['sk_secretary'],
-  programs: ['sk_secretary'], events: ['sk_secretary'], announcements: ['sk_secretary', 'sk_kagawad'] };
+  programs: ['sk_secretary'], events: ['sk_secretary', 'sk_kagawad'], announcements: ['sk_secretary', 'sk_kagawad'] };
 const REPORTS = [['annual_budget', 'Annual Budget'], ['utilization', 'Fund Utilization report'], ['abyip', 'ABYIP'], ['cbydp', 'CBYDP'], ['accomplishment_report', 'Accomplishment Report']];
 const TASKS = [['programs', 'Programs & Projects'], ['events', 'Meetings & Events'], ['announcements', 'Announcements']];
 const isTask = (k) => TASKS.some(([x]) => x === k);
 const YEAR = new Date().getFullYear();
 const fmt = (d) => (d ? new Date(d).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }) : '');
 
-export default function ReportTasks({ head, userId }) {
+export default function ReportTasks({ head, userId, className = 'mt-8' }) {
   const qc = useQueryClient();
   const [form, setForm] = useState({ kind: 'abyip', fiscalYear: YEAR, assignedTo: '', dueDate: '', note: '' });
   const tasksQ = useQuery({ queryKey: ['report-tasks'], queryFn: async () => (await api.get('/finance/report-tasks')).data });
@@ -32,7 +32,9 @@ export default function ReportTasks({ head, userId }) {
   });
   // only the officers who prepare the chosen report (same rule as the server)
   const roles = PREPARER_FOR[form.kind];
-  const preparers = (officersQ.data || []).filter((u) => roles.includes(u.role) && u.isActive !== false);
+  // the SK Secretary first, then the SK Members by name
+  const preparers = (officersQ.data || []).filter((u) => roles.includes(u.role) && u.isActive !== false)
+    .sort((a, b) => roles.indexOf(a.role) - roles.indexOf(b.role) || `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`));
   const assignedTo = form.assignedTo && preparers.some((u) => u._id === form.assignedTo) ? form.assignedTo : (preparers.length === 1 ? preparers[0]._id : '');
   const refresh = () => qc.invalidateQueries({ queryKey: ['report-tasks'] });
   const add = useMutation({
@@ -48,7 +50,7 @@ export default function ReportTasks({ head, userId }) {
   if (!head && !tasks.length) return null;
   const today = new Date().setHours(0, 0, 0, 0);
   return (
-    <section className="mt-8 rounded-2xl border border-border bg-surface p-5 shadow-card" aria-labelledby="report-tasks">
+    <section className={cn(className, 'rounded-2xl border border-border bg-surface p-5 shadow-card')} aria-labelledby="report-tasks">
       <h2 id="report-tasks" className="font-bold text-fg">{head ? 'Assignments' : 'Assigned to you'}</h2>
       <p className="mt-0.5 text-sm text-muted">{head ? 'Choose who prepares each report or handles a task, and by when. They get a notification.' : 'Do these, then mark them done.'}</p>
 

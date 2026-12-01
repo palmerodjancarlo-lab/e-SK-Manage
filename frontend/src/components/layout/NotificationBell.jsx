@@ -19,6 +19,7 @@ const TYPE_ICON = {
   EVENT_CANCELLED: { icon: CalendarX, tone: 'bg-danger/10 text-danger' },
   EVENT_REMINDER: { icon: BellRing, tone: 'bg-gold/25 text-gold-fg' },
   ANNOUNCEMENT_POSTED: { icon: Megaphone, tone: 'bg-primary/10 text-primary' },
+  ANNOUNCEMENT_UPDATED: { icon: Megaphone, tone: 'bg-primary/10 text-primary' },
   PROGRAM_PUBLIC: { icon: FolderKanban, tone: 'bg-success/10 text-success' },
   PROGRAM_UPDATE: { icon: FolderKanban, tone: 'bg-primary/10 text-primary' },
   PROGRAM_PROPOSED: { icon: FolderKanban, tone: 'bg-info/10 text-info' },

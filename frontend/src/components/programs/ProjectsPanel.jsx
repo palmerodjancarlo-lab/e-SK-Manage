@@ -4,7 +4,8 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { Plus, Pencil, Trash2, CalendarRange, MapPin, Star, ClipboardCheck, ChevronDown, Wallet, FolderOpen, FileSpreadsheet, Printer, Paperclip } from 'lucide-react';
+import { Plus, Pencil, Trash2, CalendarRange, MapPin, Star, ClipboardCheck, ChevronDown, Wallet, FolderOpen, FileSpreadsheet, Printer, Paperclip, QrCode, Power, UserCheck, X } from 'lucide-react';
+import { QRCodeCanvas } from 'qrcode.react';
 import api from '../../lib/api';
 import DocumentsPanel from './DocumentsPanel';
 import CriterionSelect from '../points/CriterionSelect';
@@ -349,6 +350,34 @@ export function AttendanceModal({ activity, onClose, onDone }) {
   const eligible = (membersQ.data || []).filter((u) => u.isActive !== false)
     .sort((a, b) => `${a.lastName} ${a.firstName}`.localeCompare(`${b.lastName} ${b.firstName}`));
   const rows = attQ.data?.attendance || [];
+  // SRS M6 a: the SK Chairperson and SK Secretary keep it, or an SK Member they assign; others view it
+  const canRecord = !!attQ.data?.canRecord;
+  const canAssign = !!attQ.data?.canAssign;
+  const takers = attQ.data?.attendanceTakers || [];
+  const qr = attQ.data?.qr || {};
+  const [taker, setTaker] = useState('');
+  const [minutes, setMinutes] = useState(120);
+  const officersQ = useQuery({
+    queryKey: ['members-roster', 'officials'], enabled: canAssign,
+    queryFn: async () => (await api.get('/auth/members')).data.users || [],
+  });
+  const skMembers = (officersQ.data || []).filter((u) => u.role === 'sk_kagawad' && u.isActive !== false && !takers.some((t) => String(t._id) === String(u._id)));
+  const reload = () => qc.invalidateQueries({ queryKey: ['activity-attendance', activity._id] });
+  const takersM = useMutation({
+    mutationFn: (ids) => api.put(`/programs/activities/${activity._id}/attendance-takers`, { userIds: ids }),
+    onSuccess: (r) => { toast.success(r.data.message); setTaker(''); reload(); },
+    onError: (e) => toast.error(errMsg(e, 'Could not assign.')),
+  });
+  const qrOn = useMutation({
+    mutationFn: () => api.post(`/programs/activities/${activity._id}/generate-qr`, { durationMinutes: Number(minutes) }),
+    onSuccess: () => { toast.success('QR check-in activated.'); reload(); },
+    onError: (e) => toast.error(errMsg(e, 'Could not turn on the QR check-in.')),
+  });
+  const qrOff = useMutation({
+    mutationFn: () => api.put(`/programs/activities/${activity._id}/deactivate-qr`),
+    onSuccess: () => { toast.success('QR check-in turned off.'); reload(); },
+    onError: (e) => toast.error(errMsg(e, 'Could not turn it off.')),
+  });
 
   const m = useMutation({
     mutationFn: () => api.post(`/programs/activities/${activity._id}/attendance`, { userId, daysAttended: Number(days) }),
@@ -390,6 +419,60 @@ export function AttendanceModal({ activity, onClose, onDone }) {
           <Button size="sm" variant="outline" loading={busy === 'xlsx'} disabled={!rows.length} onClick={() => exportSheet('xlsx')}><FileSpreadsheet className="h-4 w-4" /> Excel</Button>
           <Button size="sm" variant="outline" loading={busy === 'print'} disabled={!rows.length} onClick={() => exportSheet('print')}><Printer className="h-4 w-4" /> Print / PDF</Button>
         </div>
+        {attQ.isSuccess && !canRecord && (
+          <p className="rounded-xl border border-border bg-surface2/50 p-3 text-sm text-muted">The SK Secretary keeps the attendance. Here you can see who attended. If the SK Secretary or SK Chairperson asks you to take it for this activity, you can record members and turn on the QR check-in here.</p>
+        )}
+
+        {canAssign && (
+          <section className="rounded-xl border border-border p-3" aria-label="Who takes the attendance">
+            <p className="text-sm font-semibold text-fg">Who takes the attendance</p>
+            <p className="text-xs text-muted">The SK Secretary keeps it. Ask an SK Member to take it for this activity when you can’t.</p>
+            {takers.length > 0 && (
+              <ul className="mt-2 flex flex-wrap gap-2">
+                {takers.map((t) => (
+                  <li key={t._id} className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface2/60 py-1 pl-3 pr-1 text-sm text-fg">
+                    {t.firstName} {t.lastName}
+                    <button type="button" aria-label={`Stop ${t.firstName} from taking the attendance`} disabled={takersM.isPending}
+                      onClick={() => takersM.mutate(takers.filter((x) => x._id !== t._id).map((x) => x._id))}
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-full text-muted hover:bg-surface hover:text-danger"><X className="h-3.5 w-3.5" /></button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="mt-2 flex flex-wrap items-end gap-2">
+              <Select label="SK Member" value={taker} onChange={(e) => setTaker(e.target.value)} className="min-w-[14rem]">
+                <option value="">{skMembers.length ? 'Choose an SK Member…' : 'No other SK Member'}</option>
+                {skMembers.map((u) => <option key={u._id} value={u._id}>{u.firstName} {u.lastName}</option>)}
+              </Select>
+              <Button size="sm" variant="outline" disabled={!taker} loading={takersM.isPending} onClick={() => takersM.mutate([...takers.map((x) => x._id), taker])}><UserCheck className="h-4 w-4" /> Assign</Button>
+            </div>
+          </section>
+        )}
+
+        {canRecord && (
+          <section className="rounded-xl border border-border p-3" aria-label="QR check-in">
+            <p className="text-sm font-semibold text-fg">QR check-in</p>
+            {qr.active && qr.token ? (
+              <div className="mt-2 space-y-3 text-center">
+                {/* drawn here: the code is a secret and must not go to an outside QR service */}
+                <div className="mx-auto w-fit rounded-xl border border-border bg-white p-3" role="img" aria-label="Check-in QR code"><QRCodeCanvas value={qr.token} size={200} /></div>
+                <p className="text-xs text-muted">KK Members scan this with “Scan to check in”. Each day they scan counts as a day attended.{qr.expiry ? ` Turns off ${new Date(qr.expiry).toLocaleString('en-PH')}.` : ''}</p>
+                <Button variant="danger" size="sm" loading={qrOff.isPending} onClick={() => qrOff.mutate()}><Power className="h-4 w-4" /> Turn off</Button>
+              </div>
+            ) : qr.dayError ? (
+              <p role="status" className="mt-1 text-sm text-muted">{qr.dayError}</p>
+            ) : (
+              <div className="mt-2 flex flex-wrap items-end gap-2">
+                <Select label="Open for" value={minutes} onChange={(e) => setMinutes(e.target.value)} className="w-auto">
+                  {[60, 120, 180, 240].map((d) => <option key={d} value={d}>{d} min</option>)}
+                </Select>
+                <Button size="sm" loading={qrOn.isPending} onClick={() => qrOn.mutate()}><QrCode className="h-4 w-4" /> Turn on QR check-in</Button>
+              </div>
+            )}
+          </section>
+        )}
+
+        {canRecord && (<>
         <form className="grid gap-3 rounded-xl border border-border p-3 sm:grid-cols-[1fr_8rem_auto] sm:items-end"
           onSubmit={(e) => { e.preventDefault(); if (userId && Number(days) > 0 && !m.isPending) m.mutate(); }}>
           <Select label="Member" value={userId} onChange={(e) => pick(e.target.value)}>
@@ -400,6 +483,7 @@ export function AttendanceModal({ activity, onClose, onDone }) {
           <Button type="submit" loading={m.isPending} disabled={!userId || !(Number(days) > 0) || Number(days) > totalDays}>Record</Button>
         </form>
         <p className="-mt-3 text-xs text-subtle">Members not yet verified still get their attendance; their points are held and added once their residency is verified. Recording someone again updates their days and points.</p>
+        </>)}
 
         {attQ.isLoading ? <p className="text-sm text-muted">Loading…</p> : rows.length === 0 ? (
           <p className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted">No attendance recorded yet.</p>
@@ -411,7 +495,7 @@ export function AttendanceModal({ activity, onClose, onDone }) {
                 <li key={r._id || r.user?._id} className="flex items-center gap-3 px-3 py-2">
                   <Avatar name={name} size="sm" />
                   <span className="min-w-0 flex-1 truncate text-sm font-medium text-fg">{name}</span>
-                  <span className="text-xs text-muted">{r.daysAttended}/{totalDays} days</span>
+                  <span className="text-xs text-muted">{r.method === 'qr' ? 'QR · ' : ''}{r.daysAttended}/{totalDays} days</span>
                   <span className="inline-flex items-center gap-1 text-sm font-bold tabular-nums text-accent"><Star aria-hidden="true" className="h-3.5 w-3.5" />{r.pointsEarned}</span>
                 </li>
               );

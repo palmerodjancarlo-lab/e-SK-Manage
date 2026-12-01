@@ -1,4 +1,5 @@
-// pages/shared/AttendanceSummary.jsx — who attended which events and activities in a period.
+// pages/shared/AttendanceSummary.jsx — who attended which events and activities in a period, and each
+// member's whole participation history (SRS M6 a: every SK official can view it).
 // Head Console (/admin/attendance) and SK Console (/sk/attendance). Downloads are audit-logged.
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -8,6 +9,7 @@ import api from '../../lib/api';
 import { cn, localDateInput } from '../../lib/utils';
 import { PageHeader, Card, CardContent, Button, Input, Spinner, EmptyState, StatCard, Badge, Table, THead, TBody, TR, TH, TD } from '../../components/ui';
 import { downloadSummaryXlsx, printSummary } from '../../lib/attendance';
+import ParticipationModal from '../../components/events/ParticipationModal';
 
 const short = (d) => new Date(d).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
 
@@ -23,6 +25,7 @@ export default function AttendanceSummary() {
   const [[from, to], setRange] = useState(() => PRESETS[0].range().map((d) => localDateInput(d)));
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState('');
+  const [history, setHistory] = useState(null); // the member whose participation history is open
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['attendance-summary', from, to],
@@ -113,7 +116,10 @@ export default function AttendanceSummary() {
 
               <section className="xl:col-span-3" aria-labelledby="att-members">
                 <div className="mb-3 flex min-h-[44px] flex-wrap items-center justify-between gap-3">
-                  <h2 id="att-members" className="text-lg font-bold text-fg">KK members ({members.length})</h2>
+                  <div>
+                    <h2 id="att-members" className="text-lg font-bold text-fg">KK members ({members.length})</h2>
+                    <p className="text-xs text-muted">Open a name to see everything that member attended, volunteered for and earned.</p>
+                  </div>
                   <div className="w-full sm:w-64">
                     <Input aria-label="Search members" placeholder="Search name or sitio…" value={q} onChange={(e) => setQ(e.target.value)} leftIcon={<Search className="h-4 w-4" />} />
                   </div>
@@ -124,7 +130,10 @@ export default function AttendanceSummary() {
                     {shown.map((m) => (
                       <TR key={m._id}>
                         <TD label="Member">
-                          <span className="font-semibold text-fg">{m.name}</span>
+                          {m._id ? (
+                            <button type="button" onClick={() => setHistory({ id: m._id, name: m.name })} title="See this member’s participation history"
+                              className="text-left font-semibold text-primary underline-offset-2 hover:underline">{m.name}</button>
+                          ) : <span className="font-semibold text-fg">{m.name}</span>}
                           <span className="mt-0.5 flex flex-wrap items-center justify-end gap-1.5 text-xs text-subtle sm:justify-start">
                             {[m.purok, m.age != null ? `${m.age} yrs` : ''].filter(Boolean).join(' · ')}
                             {!m.verified && <Badge variant="warning">Not yet verified</Badge>}
@@ -157,6 +166,7 @@ export default function AttendanceSummary() {
             </div>
           </>
         )}
+      {history && <ParticipationModal userId={history.id} name={history.name} onClose={() => setHistory(null)} />}
     </>
   );
 }

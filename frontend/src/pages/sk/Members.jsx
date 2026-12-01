@@ -4,13 +4,15 @@ import { useQuery } from '@tanstack/react-query';
 import {
   Search, Mail, Phone, MapPin, Calendar, Star, Cake, VenetianMask,
   Accessibility, X, ShieldCheck, ShieldAlert, BadgeCheck, Users, MailCheck, Heart,
+  History,
 } from 'lucide-react';
 import api from '../../lib/api';
 import { cn } from '../../lib/utils';
 import { roleLabel, ROLES } from '../../lib/roles';
 import {
-  PageHeader, Card, Badge, Input, Spinner, Modal, Avatar, EmptyState,
+  PageHeader, Card, Badge, Input, Spinner, Modal, Avatar, EmptyState, Button,
 } from '../../components/ui';
+import ParticipationModal from '../../components/events/ParticipationModal';
 
 /* ---------- helpers (module scope — not created during render) ---------- */
 
@@ -117,7 +119,7 @@ function MemberRow({ member, onClick }) {
 
 /* ---------------------------- detail modal ---------------------------- */
 
-function MemberDetail({ member, now, onClose }) {
+function MemberDetail({ member, now, onClose, onHistory }) {
   if (!member) return null;
   const kab = isKabataan(member);
   const age = ageOf(member, now);
@@ -195,6 +197,11 @@ function MemberDetail({ member, now, onClose }) {
             />
           )}
         </div>
+        {kab && (
+          <div className="mt-4 flex justify-center">
+            <Button variant="outline" size="sm" onClick={() => onHistory(member)}><History className="h-4 w-4" /> Participation history</Button>
+          </div>
+        )}
       </div>
     </Modal>
   );
@@ -206,6 +213,7 @@ export default function Members() {
   const [tab, setTab] = useState('all');
   const [q, setQ] = useState('');
   const [selected, setSelected] = useState(null);
+  const [history, setHistory] = useState(null); // a member’s participation history (SRS M6 a)
 
   const nowQ = useQuery({ queryKey: ['now'], queryFn: async () => Date.now() });
   const now = nowQ.data || 0;
@@ -302,7 +310,8 @@ export default function Members() {
         </Card>
       )}
 
-      <MemberDetail member={selected} now={now} onClose={() => setSelected(null)} />
+      <MemberDetail member={selected} now={now} onClose={() => setSelected(null)} onHistory={(m) => { setSelected(null); setHistory({ id: m._id, name: fullName(m) }); }} />
+      {history && <ParticipationModal userId={history.id} name={history.name} onClose={() => setHistory(null)} />}
     </div>
   );
 }

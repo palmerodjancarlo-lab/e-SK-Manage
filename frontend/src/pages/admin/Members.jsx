@@ -5,8 +5,9 @@ import { useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
   Search, ShieldCheck, ShieldOff, Power, KeyRound, Trash2,
-  Eye, EyeOff, UserCheck, Users as UsersIcon, Pencil,
+  Eye, EyeOff, UserCheck, Users as UsersIcon, Pencil, History,
 } from 'lucide-react';
+import ParticipationModal from '../../components/events/ParticipationModal';
 import { useLists, withCurrent } from '../../lib/lists';
 import api from '../../lib/api';
 import {
@@ -143,6 +144,7 @@ export default function Members() {
   const [q, setQ] = useState('');
   const [role, setRole] = useState('');
   const [selected, setSelected] = useState(null);
+  const [history, setHistory] = useState(null); // a member's participation history (SRS M6 a)
   const [showId, setShowId] = useState(false);
   const [newPass, setNewPass] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -339,6 +341,9 @@ export default function Members() {
               ? <EditDetails key={selected._id} member={selected} onClose={() => setEditing(false)}
                   onSaved={(u) => { setEditing(false); refresh(); syncSelected(selected._id, u); }} />
               : <Button variant="outline" size="sm" onClick={() => setEditing(true)}><Pencil className="h-4 w-4" /> Edit details</Button>)}
+            {selected.role === 'kabataan' && (
+              <Button variant="outline" size="sm" className="ml-2" onClick={() => setHistory({ id: selected._id, name: fullName(selected) })}><History className="h-4 w-4" /> Participation history</Button>
+            )}
             </>}
             {selected.kkStatus === 'former' && (
               <p className="rounded-xl border border-border bg-surface2/50 p-3 text-sm text-muted">Over 30, so no longer a KK member. The account, history and earlier points stay; no new points are earned.</p>
@@ -435,6 +440,7 @@ export default function Members() {
           </div>
         )}
       </Modal>
+      {history && <ParticipationModal userId={history.id} name={history.name} onClose={() => setHistory(null)} />}
     </>
   );
 }
