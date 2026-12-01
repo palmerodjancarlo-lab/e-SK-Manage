@@ -18,7 +18,7 @@ const MeetingSchema = new mongoose.Schema({
   },
   type: {
     type:    String,
-    enum:    ['Meeting', 'Workshop', 'Event', 'Seminar', 'Livelihood', 'Sports'],
+    trim:    true, // from the SK's list (Maintenance → Event types)
     default: 'Meeting',
   },
   date: {
@@ -54,6 +54,8 @@ const MeetingSchema = new mongoose.Schema({
   qrExpiry: { type: Date },
 
   // Who scanned QR and checked in
+  // SK Members the Secretary or Chairperson asked to take attendance at this event (team, 2026-12-01)
+  attendanceTakers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
   checkedIn: [{
     user:        { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     checkedInAt: { type: Date, default: Date.now },

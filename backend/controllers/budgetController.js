@@ -28,7 +28,7 @@ const blank = { ps: 0, mooe: 0, co: 0, unclassified: 0, total: 0 }
 const getReference = (req, res) => {
   res.json({
     classes: CLASSES, accounts: ACCOUNTS, areas: AREAS, stages: STAGES,
-    beneficiaryGroups: BENEFICIARY_GROUPS, officerResponsible: OFFICER_RESPONSIBLE,
+    beneficiaryGroups: require('../utils/lists').names('beneficiaryGroups'), officerResponsible: OFFICER_RESPONSIBLE,
     psCap: PS_CAP, year: currentYear(),
   })
 }

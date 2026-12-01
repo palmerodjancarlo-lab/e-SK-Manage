@@ -1,5 +1,7 @@
 // controllers/authController.js
 
+const { clean, readSuffix } = require('../utils/personName')
+const { readContact, CONTACT_MESSAGE } = require('../utils/contact')
 const User     = require('../models/User')
 const serverError = require('../utils/serverError')
 const AuditLog = require('../models/AuditLog')
@@ -78,13 +80,18 @@ const register = async (req, res) => {
   try {
     const { firstName, lastName, contactNumber, address, purok,
             sex, isPWD, birthDate, civilStatus } = req.body
+    // optional parts of the name (compound name)
+    const middleName = clean(req.body.middleName)
+    const suffix = readSuffix(req.body.suffix)
+    if (suffix === null) return res.status(400).json({ message: 'Choose the suffix from the list (Jr., Sr., II, III, IV or V), or leave it blank.' })
+    if (readContact(contactNumber) === null) return res.status(400).json({ message: CONTACT_MESSAGE })
     const email    = normEmail(req.body.email)
     const password = typeof req.body.password === 'string' ? req.body.password : ''
 
     if (!firstName || !lastName || !email || !password) {
       return res.status(400).json({ message: 'Please fill all required fields.' })
     }
-    if (!purok || !SITIOS.includes(purok)) {
+    if (!purok || !require('../utils/lists').choosable('sitios', purok)) {
       return res.status(400).json({ message: 'Choose your sitio in Barangay Tawiran.' })
     }
     if (!address) {
@@ -103,8 +110,8 @@ const register = async (req, res) => {
     }
 
     const details = {
-      firstName, lastName, password,
-      contactNumber: contactNumber || '', address: address || '', purok: purok || '',
+      firstName, lastName, middleName, suffix, password,
+      contactNumber: readContact(contactNumber) || '', address: address || '', purok: purok || '',
       sex: sex || '', isPWD: !!isPWD, birthDate: birthDate || null, civilStatus: civilStatus || '',
     }
 
@@ -253,7 +260,11 @@ const updateProfile = async (req, res) => {
     // it in the Member Registry. One account per name still holds; every change is logged.
     const locked = req.user.role !== 'kabataan' || !!req.user.idVerified
     const nameChanged = (v, cur) => v !== undefined && String(v).trim() !== String(cur || '').trim()
+    const middleIn = req.body.middleName !== undefined ? clean(req.body.middleName) : undefined
+    const suffixIn = req.body.suffix !== undefined ? readSuffix(req.body.suffix) : undefined
+    if (suffixIn === null) return res.status(400).json({ message: 'Choose the suffix from the list (Jr., Sr., II, III, IV or V), or leave it blank.' })
     const renaming = nameChanged(firstName, req.user.firstName) || nameChanged(lastName, req.user.lastName)
+      || nameChanged(middleIn, req.user.middleName) || nameChanged(suffixIn, req.user.suffix)
     if (renaming && locked) {
       return res.status(400).json({ message: req.user.idVerified
         ? 'Your name was verified with your ID, so it can’t be changed here. Ask the SK Chairperson to correct it in the Member Registry.'
@@ -267,14 +278,18 @@ const updateProfile = async (req, res) => {
       const twin = await User.findOne({ firstName: sameName(newFirst), lastName: sameName(newLast), _id: { $ne: req.user._id } }).select('_id')
       if (twin) return res.status(400).json({ message: 'An account with this name already exists. If you are a different person with the same name, ask the SK office for help.' })
     }
-    if (purok !== undefined && purok !== '' && purok !== req.user.purok && !SITIOS.includes(purok)) {
+    const contactIn = readContact(contactNumber)
+    if (contactIn === null) return res.status(400).json({ message: CONTACT_MESSAGE })
+    if (purok !== undefined && purok !== '' && purok !== req.user.purok && !require('../utils/lists').choosable('sitios', purok)) {
       return res.status(400).json({ message: 'Choose your sitio from the list.' })
     }
     if (sex !== undefined && sex !== '' && sex !== req.user.sex && !SEXES.includes(sex)) {
       return res.status(400).json({ message: 'Choose Male or Female.' })
     }
 
-    const updates = renaming ? { firstName: newFirst, lastName: newLast, contactNumber, address, purok } : { contactNumber, address, purok }
+    const updates = renaming ? { firstName: newFirst, lastName: newLast, contactNumber: contactIn, address, purok } : { contactNumber: contactIn, address, purok }
+    if (renaming && middleIn !== undefined) updates.middleName = middleIn
+    if (renaming && suffixIn !== undefined) updates.suffix = suffixIn
     if (sex !== undefined) updates.sex = sex
     if (isPWD !== undefined) updates.isPWD = !!isPWD
     if (birthDate) updates.birthDate = birthDate
@@ -384,7 +399,7 @@ const getMembers = async (req, res) => {
     // (idVerified is what drives the Verified/Pending badge — it was missing before).
     const members = await User.find(filter)
       .select([
-        'firstName', 'lastName', 'email', 'role', 'position',
+        'firstName', 'lastName', 'middleName', 'suffix', 'email', 'role', 'position',
         'points', 'isActive', 'isVerified', 'idVerified', 'idVerifiedAt',
         'isPWD', 'sex', 'birthDate', 'civilStatus',
         'municipality', 'barangay', 'photo', 'address', 'purok',

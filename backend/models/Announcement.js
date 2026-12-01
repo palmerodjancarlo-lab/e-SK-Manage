@@ -14,7 +14,7 @@ const AnnouncementSchema = new mongoose.Schema(
     },
     category: {
       type:    String,
-      enum:    ['General', 'Sports', 'Suggestion', 'Events', 'Programs', 'Opportunities', 'Reminder', 'History'],
+      trim:    true, // from the SK's list (Maintenance → Announcement categories)
       default: 'General',
     },
     isPinned: {

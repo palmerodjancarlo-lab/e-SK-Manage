@@ -11,6 +11,7 @@ require('./setup')
 const doc = (d) => ({ populate: async () => d, then: (ok, bad) => Promise.resolve(d).then(ok, bad) })
 const httpMocks = require('node-mocks-http')
 
+jest.mock('../utils/referenceCode', () => ({ nextReferenceCode: async (y) => `${Number(y) || 2026}-001` }))
 jest.mock('../models/Program')
 jest.mock('../models/Project')
 jest.mock('../models/Activity')
@@ -258,13 +259,24 @@ describe('programs', () => {
     await programs.createProgram(makeReq({
       title: 'Table Games Tournament', status: 'liquidated', fiscalYear: 2026, isAdmin: true,
       beneficiaryGroups: ['In-school youth', 'Made-up group'], openAge: true,
-      budget: { mooe: '9300', personnelServices: -5, capitalOutlay: 'x' },
+      budget: { mooe: '9300', personnelServices: '', capitalOutlay: 'x' },
     }), res)
     const saved = Program.create.mock.calls[0][0]
     expect(saved).toEqual(expect.objectContaining({ status: 'proposed', beneficiaryGroups: ['In-school youth'], openAge: true, totalBudget: 9300 }))
     expect(saved.budget).toEqual({ mooe: 9300, personnelServices: 0, capitalOutlay: 0 })
     expect(saved.isAdmin).toBeUndefined()
     expect(Announcement.create).not.toHaveBeenCalled()   // kabataan don't hear about proposals
+  })
+
+  // A negative amount is refused with a message (it used to be saved as ₱0 without a word)
+  test('a negative budget or an impossible fiscal year is refused', async () => {
+    Program.create = jest.fn()
+    for (const body of [{ budget: { mooe: 1000, personnelServices: -5 } }, { fiscalYear: 1999 }]) {
+      const res = makeRes()
+      await programs.createProgram(makeReq({ title: 'Table Games Tournament', fiscalYear: 2026, ...body }), res)
+      expect(res._status).toBe(400)
+    }
+    expect(Program.create).not.toHaveBeenCalled()
   })
 
   const doc = (over = {}) => {

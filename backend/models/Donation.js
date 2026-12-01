@@ -22,7 +22,7 @@ const donationSchema = new mongoose.Schema({
   // what was given
   amount:         { type: Number, min: 0, default: 0, set: roundMoney },          // cash
   description:    { type: String, trim: true, default: '', maxlength: 500 },      // in kind: what it is
-  quantity:       { type: Number, min: 0, default: null },
+  quantity:       { type: Number, min: [1, 'The quantity must be at least 1.'], default: null },
   unit:           { type: String, trim: true, default: '', maxlength: 30 },
   estimatedValue: { type: Number, min: 0, default: 0, set: roundMoney },          // in kind, as stated by the donor or estimated
   dateReceived:   { type: Date, required: true },

@@ -9,6 +9,8 @@ const connectDB = require('./config/db')
 
 dotenv.config()
 connectDB()
+// the SK's lists (Maintenance) are read once the database is connected
+require('mongoose').connection.once('open', () => require('./utils/lists').load().catch((e) => console.error('[lists]', e.message)))
 
 const app = express()
 app.set('trust proxy', 1)  // real client IP behind Render/Vercel proxy
@@ -57,6 +59,7 @@ app.use(`${BASE_URI}/notifications`, require('./routes/notificationRoutes'))
 app.use(`${BASE_URI}/suggestions`,   require('./routes/suggestionRoutes'))
 app.use(`${BASE_URI}/council`,       require('./routes/councilRoutes'))
 app.use(`${BASE_URI}/gamification`,  require('./routes/gamificationRoutes'))
+app.use(`${BASE_URI}/maintenance`,   require('./routes/maintenanceRoutes')) // Administration → Maintenance
 
 app.get('/', (req, res) => {
   res.json({ message: '✅ e-SK Manage API is running' })

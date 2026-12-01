@@ -20,6 +20,7 @@ const what = (d) => (d.kind === 'cash' ? pesoText(d.amount) : `${d.quantity ? `$
 const populateAll = (q) => q
   .populate('program', 'title')
   .populate('recordedBy acceptance.by acknowledgement.by', 'firstName lastName role')
+  .populate('createdBy updatedBy', 'firstName lastName')
   .populate('statusHistory.by', 'firstName lastName')
   .populate('fund', 'amount needsVerification isVoided')
 
@@ -53,6 +54,10 @@ const recordDonation = async (req, res) => {
       program = b.program
     }
     const quantity = Number(b.quantity)
+    // a quantity, when given, is at least 1 (0 or a negative used to be saved as blank without a word)
+    if (kind === 'in_kind' && b.quantity !== undefined && b.quantity !== null && b.quantity !== '' && !(Number.isFinite(quantity) && quantity >= 1)) {
+      return res.status(400).json({ message: 'The quantity must be at least 1, or leave it blank.' })
+    }
     const donation = await Donation.create({
       kind,
       donor: { name: donorName, type: DONOR_TYPES.includes(b.donor?.type) ? b.donor.type : 'individual', contact: str(b.donor?.contact, 160) },

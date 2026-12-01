@@ -48,7 +48,7 @@ const getAnnouncements = async (req, res) => {
 
     const announcements = await Announcement
       .find(query)
-      .populate('author', 'firstName lastName role')
+      .populate('author', 'firstName lastName role').populate('updatedBy', 'firstName lastName')
       .sort({ isPinned: -1, createdAt: -1 })
       .lean()
 
@@ -80,7 +80,7 @@ const getAnnouncement = async (req, res) => {
   try {
     const announcement = await Announcement
       .findById(req.params.id)
-      .populate('author', 'firstName lastName role')
+      .populate('author', 'firstName lastName role').populate('updatedBy', 'firstName lastName')
 
     if (!announcement) {
       return res.status(404).json({ message: 'Announcement not found' })
@@ -94,9 +94,19 @@ const getAnnouncement = async (req, res) => {
 const pick = require('../utils/pick')
 const ANN_EDITABLE = ['title', 'content', 'category', 'isPinned']
 
+// Titles and posts of a sensible length
+const lengthError = (b) => {
+  if (b.category !== undefined && b.category !== '' && !require('../utils/lists').has('announcementCategories', b.category)) return 'Choose the category from the list.'
+  if (typeof b.title === 'string' && b.title.trim().length > 160) return 'Keep the title within 160 characters.'
+  if (typeof b.content === 'string' && b.content.length > 5000) return 'Keep the announcement within 5,000 characters.'
+  return null
+}
+
 // @POST /api/announcements — Create
 const createAnnouncement = async (req, res) => {
   try {
+    const lErr = lengthError(req.body)
+    if (lErr) return res.status(400).json({ message: lErr })
     const reg = readRegistration(req.body.registration)
     const announcement = await Announcement.create({
       ...pick(req.body, ANN_EDITABLE),
@@ -130,6 +140,8 @@ const updateAnnouncement = async (req, res) => {
   try {
     const deny = await notTheirs(req)
     if (deny) return res.status(403).json({ message: deny })
+    const lErr = lengthError(req.body)
+    if (lErr) return res.status(400).json({ message: lErr })
     const announcement = await Announcement
       .findByIdAndUpdate(req.params.id, { ...pick(req.body, ANN_EDITABLE), ...(readRegistration(req.body.registration) ? { registration: readRegistration(req.body.registration) } : {}) }, { new: true, runValidators: true })
 

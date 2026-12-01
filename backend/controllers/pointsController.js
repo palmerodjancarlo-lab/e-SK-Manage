@@ -147,7 +147,11 @@ const getLeaderboard = async (req, res) => {
       .filter((m) => m.idVerified && m.total >= MIN_LEADERBOARD_POINTS)
       .slice(0, 20)
       .map((m) => ({ _id: m._id, firstName: m.firstName, lastName: m.lastName, points: m.total, level: m.level, levelLabel: m.levelLabel, avatar: lookOf(m) })) // the character avatar, never the photo
-    res.json({ year, leaderboard })
+    // counts only, no names: how many members reached each award level this year (the Chairperson's
+    // dashboard, the pre-defense panel); "waiting" have the points but no KK Assembly yet
+    const levels = Object.fromEntries(LEVELS.map((l) => [l.key, all.filter((m) => m.level === l.key).length]))
+    const summary = { members: all.length, withPoints: all.filter((m) => m.total > 0).length, levels, waiting: all.filter((m) => m.level && !m.attendedAssembly).length }
+    res.json({ year, leaderboard, summary })
   } catch (error) {
     serverError(res, error)
   }
@@ -201,6 +205,14 @@ const awardPoints = async (req, res) => {
     if (!kab) return res.status(404).json({ message: 'User not found.' })
     const elig = pointsEligibility(kab, { earning: true })
     if (!elig.eligible) return res.status(400).json({ message: elig.reason })
+
+    // The same award for the same reason, given again within 10 minutes, is usually a second click or
+    // two officers giving it at once: ask first (the officer confirms with allowDuplicate)
+    if (req.body.allowDuplicate !== true) {
+      const esc = `${criterionOf(a.criterion).label}: ${a.reason}`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const twin = await Points.exists({ user: kab._id, type: 'awarded', criterion: a.criterion, reason: new RegExp(`^${esc}$`, 'i'), createdAt: { $gte: new Date(Date.now() - 10 * 60 * 1000) } })
+      if (twin) return res.status(409).json({ duplicate: true, message: `${kab.firstName} ${kab.lastName} was given the same award for the same reason a few minutes ago. Give it again only if it is for something else.` })
+    }
 
     const points = await giveAward(kab, a.criterion, a.reason)
     await AuditLog.create({

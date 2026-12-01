@@ -136,4 +136,33 @@ const resetLanding = async (req, res) => {
   }
 }
 
-module.exports = { getPublicSettings, updateSettings, getSystemInfo, getLanding, updateLanding, resetLanding }
+// GET /api/settings/export — every record of the SK as one JSON file: people, programs, projects,
+// activities, events and attendance, announcements, the money (budgets, funds, expenses, donations),
+// points and rewards, reports and the audit trail. Archived records are included. Passwords,
+// sign-in codes, private ID documents and event QR tokens are never exported.
+const EXPORT = [
+  ['users', 'User', '-idPhoto'], ['programs', 'Program'], ['projects', 'Project'], ['activities', 'Activity'],
+  ['meetings', 'Meeting', '-qrToken'], ['registrations', 'Registration'], ['announcements', 'Announcement'],
+  ['annualBudgets', 'AnnualBudget'], ['budgetAdjustments', 'BudgetAdjustment'], ['funds', 'Fund'], ['expenses', 'Expense'],
+  ['donations', 'Donation'], ['points', 'Points'], ['rewards', 'Reward'], ['redemptions', 'Redemption'], ['avatarItems', 'AvatarItem'],
+  ['reports', 'Report'], ['reportTasks', 'ReportTask'], ['publications', 'Publication'], ['suggestions', 'Suggestion'],
+  ['committees', 'Committee'], ['councilTerms', 'CouncilTerm'], ['settings', 'Setting'], ['auditLogs', 'AuditLog'],
+]
+const exportData = async (req, res) => {
+  try {
+    const out = { exportedAt: new Date().toISOString(), barangay: 'Tawiran', counts: {} }
+    for (const [key, model, select] of EXPORT) {
+      const M = require(`../models/${model}`)
+      const q = M.find({})
+      if (select) q.select(select)
+      out[key] = await q.setOptions({ withArchived: true }).lean()
+      out.counts[key] = out[key].length
+    }
+    await AuditLog.create({ user: req.user._id, action: 'EXPORT_DATA', details: `${req.user.firstName} ${req.user.lastName} downloaded a full export of the system's records` }).catch(() => {})
+    res.json(out)
+  } catch (error) {
+    serverError(res, error)
+  }
+}
+
+module.exports = { getPublicSettings, updateSettings, getSystemInfo, getLanding, updateLanding, resetLanding, exportData }

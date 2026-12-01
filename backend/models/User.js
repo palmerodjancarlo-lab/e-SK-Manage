@@ -28,6 +28,8 @@ const ROLES = [
 const UserSchema = new mongoose.Schema({
   firstName: { type:String, required:[true,'First name is required'], trim:true },
   lastName:  { type:String, required:[true,'Last name is required'],  trim:true },
+  middleName:{ type:String, trim:true, default:'', maxlength:60 },   // optional (compound name)
+  suffix:    { type:String, trim:true, default:'', enum:['', 'Jr.', 'Sr.', 'II', 'III', 'IV', 'V'] },
   email: {
     type:      String,
     required:  [true,'Email is required'],

@@ -52,6 +52,7 @@ const PERMISSIONS = {
   'audit.view':              [...HEAD, SYSADMIN],
   'committees.manage':       HEAD,
   'settings.manage':         HEAD,                            // site settings, landing page
+  'maintenance.manage':      HEAD,                            // Maintenance: the lists, committees, system check, recalculate
 
   // Programs (PPA)
   'ppa.view':                OFFICIALS,

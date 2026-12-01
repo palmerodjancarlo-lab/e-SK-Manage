@@ -36,6 +36,10 @@ const projectSchema = new mongoose.Schema({
   }],
   completionReport: { type:String },  // narrative report when completed
   notes:            { type:String },
+  // Its own target beneficiaries, when they differ from the program's (team, 2026-12-01)
+  beneficiaryGroups:   { type:[String], default:[] },
+  beneficiaryCount:    { type:Number, default:null, min:0 },
+  targetBeneficiaries: { type:String, default:'', trim:true, maxlength:300 },
 }, { timestamps:true })
 
 projectSchema.virtual('remainingBudget').get(function() {

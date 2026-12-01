@@ -6,6 +6,16 @@ const money = require('../utils/money') // sums in whole centavos (audit F-20)
 const Fund = require('../models/Fund')
 const serverError = require('../utils/serverError')
 const Expense = require('../models/Expense')
+const { isAfterToday, isRealDate, phDay } = require('../utils/dates')
+// A money record's date: a real day, not after today, and not before last year (late encoding of
+// last year's receipts is fine; a 1990 date is a typing mistake)
+const moneyDateError = (d, what) => {
+  if (!isRealDate(d)) return `Enter a real ${what}.`
+  if (isAfterToday(d)) return `The ${what} can’t be after today.`
+  const earliest = `${Number(phDay(Date.now()).slice(0, 4)) - 1}-01-01`
+  if (phDay(d) < earliest) return `The ${what} can’t be before January 1, ${earliest.slice(0, 4)}. Check the year.`
+  return null
+}
 const Activity = require('../models/Activity')
 const Project = require('../models/Project')
 const Program = require('../models/Program')
@@ -141,6 +151,8 @@ const recordFund = async (req, res) => {
     if (!source || !amount || !dateReceived) {
       return res.status(400).json({ message: 'Source, amount, and date received are required.' })
     }
+    const dErr = moneyDateError(dateReceived, 'date received')
+    if (dErr) return res.status(400).json({ message: dErr })
     // Every fund is saved with its proof (deposit slip, check, transfer or acknowledgement receipt)
     if (typeof receiptPhoto !== 'string' || !/^https:\/\//.test(receiptPhoto.trim())) {
       return res.status(400).json({ message: 'Attach the proof first: the deposit slip, check, transfer or acknowledgement receipt.' })
@@ -383,6 +395,8 @@ const recordExpense = async (req, res) => {
     if (!title || !finalAmount || !dateSpent) {
       return res.status(400).json({ message: 'Title, amount, and date spent are required.' })
     }
+    const dErr = moneyDateError(dateSpent, 'date on the receipt')
+    if (dErr) return res.status(400).json({ message: dErr })
     // Every expense is saved with its receipt
     if (typeof receiptPhoto !== 'string' || !/^https:\/\//.test(receiptPhoto.trim())) {
       return res.status(400).json({ message: 'Attach the receipt first. An expense can’t be saved without it.' })
@@ -747,7 +761,9 @@ const getSummary = async (req, res) => {
     // They see what was spent, plus the year's approved budget and what is left of it.
     // What was spent is the published year's spending, counted as on the Annual Budget page (not every
     // expense ever recorded), so "Remaining" is that year's ending balance.
-    if (req.user?.role === 'kabataan') {
+    // ?view=member: the same members' figures for an officer checking "What members see" (a subset of
+    // what officers already see)
+    if (req.user?.role === 'kabataan' || req.query.view === 'member') {
       const fy = published?.fiscalYear || year
       const spentYear = (await require('../utils/budgetLedger').annualSummary(fy)).spent.total
       return res.json({

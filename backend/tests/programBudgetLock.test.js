@@ -2,6 +2,7 @@
 // budget adjustment (Phase 6, audit F-13). Before approval it is still edited directly.
 require('./setup')
 const httpMocks = require('node-mocks-http')
+jest.mock('../utils/referenceCode', () => ({ nextReferenceCode: async (y) => `${Number(y) || 2026}-001` }))
 jest.mock('../models/AuditLog')
 jest.mock('../models/Announcement')
 jest.mock('../models/AnnualBudget')
@@ -26,6 +27,7 @@ beforeEach(() => {
   program = new Program({ _id: '64f0000000000000000000a1', title: 'Liga', category: 'Sports', fiscalYear: 2026, status: 'ongoing', createdBy: CHAIR._id, budget: { mooe: 20000 }, totalBudget: 20000 })
   program.save = jest.fn().mockResolvedValue(program)
   jest.spyOn(Program, 'findById').mockResolvedValue(program)
+  jest.spyOn(Program, 'exists').mockResolvedValue(null) // no other program has the same title
 })
 afterEach(() => jest.restoreAllMocks())
 const edit = async (body) => { const res = makeRes(); await ctrl.updateProgram(httpMocks.createRequest({ user: CHAIR, params: { id: program._id }, body: { title: 'Liga', ...body } }), res); return res }

@@ -45,6 +45,7 @@ const EXPECT = {
   'residency.verify':       HEAD,
   'committees.manage':      HEAD,
   'settings.manage':        HEAD,
+  'maintenance.manage':     HEAD,   // Maintenance: the lists, committees, system check (the pre-defense panel)
   'ppa.view':               OFFICIALS,
   'ppa.manage':             HEAD,
   'ppa.contribute':         OFFICIALS,

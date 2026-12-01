@@ -9,7 +9,7 @@ const OFFICIAL_ROLES = ['admin', 'sk_chairperson', 'sk_secretary', 'sk_treasurer
 // Clean the audience fields from a form: { sitios, openToSex } (only what was sent)
 const readAudience = (b = {}) => {
   const out = {}
-  if (Array.isArray(b.sitios)) out.sitios = [...new Set(b.sitios.filter((s) => SITIOS.includes(s)))]
+  if (Array.isArray(b.sitios)) out.sitios = [...new Set(b.sitios.filter((s) => require('./lists').has('sitios', s)))]
   if (b.openToSex !== undefined) out.openToSex = OPEN_TO.includes(b.openToSex) ? b.openToSex : 'all'
   return out
 }

@@ -23,4 +23,24 @@ const implementationText = (start, end) => {
   return `${a.m} ${a.y} - ${b.m} ${b.y}`
 }
 
-module.exports = { isBeforeToday, implementationText, phDay }
+// True when the date falls on a day after today (PH)
+const isAfterToday = (d) => {
+  if (!d || Number.isNaN(new Date(d).getTime())) return false
+  return phDay(d) > phDay(Date.now())
+}
+// A real calendar day: "2027-02-31" is not one (JavaScript would quietly make it March 3)
+const isRealDate = (v) => {
+  if (v === undefined || v === null || v === '') return false
+  const s = String(v)
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/)
+  if (m) {
+    const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])]
+    const t = new Date(Date.UTC(y, mo - 1, d))
+    return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d
+  }
+  return !Number.isNaN(new Date(s).getTime())
+}
+// "Nov 1, 2026"
+const shortDay = (d) => new Date(d).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric', timeZone: TZ })
+
+module.exports = { isBeforeToday, isAfterToday, isRealDate, implementationText, phDay, shortDay }

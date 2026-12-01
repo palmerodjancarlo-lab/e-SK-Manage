@@ -3,6 +3,7 @@ const mongoose = require('mongoose')
 // Manages Programs (umbrella), Projects (under program), Activities (under project)
 // Budget rolls up: Activity actualCost → Project totalActivityCost → Program totalProjectCost
 
+const { nextReferenceCode } = require('../utils/referenceCode')
 const Program = require('../models/Program')
 const Fund = require('../models/Fund')
 const serverError = require('../utils/serverError')
@@ -50,6 +51,7 @@ const isResponsible = async (program, user) =>
 const NOT_YOURS = 'Only the SK Chairperson, the SK Secretary, or the official responsible for this PPA can do this.'
 // The SK Secretary edits every PPA's details too (the SK's decision); the Treasurer and SK Members view them
 const isSecretary = (user) => user?.role === 'sk_secretary'
+const isTreasurer = (user) => user?.role === 'sk_treasurer'
 // Projects and activities: the Chairperson or the Secretary adds them; what the Secretary adds waits
 // for the Chairperson's approval (utils/review.js)
 const { APPROVED, isApproved, REVIEW_WORD } = require('../utils/review')
@@ -65,6 +67,42 @@ const draftError = (doc, user, what) => {
   if (isApproved(doc)) return `This ${what} is already approved, so only the SK Chairperson can change it.`
   if (String(doc.createdBy?._id || doc.createdBy) !== String(user._id)) return `Only the SK Secretary who added this ${what}, or the SK Chairperson, can change it.`
   return null
+}
+
+// Editing a project or activity (team, 2026-12-01): the Chairperson changes anything; the Secretary
+// changes everything but the status on their own drafts, and once it is approved its details (not the
+// budget or the status); the SK Treasurer, who manages the budget with the Chairperson, changes the
+// budget figure of an approved one. Removes from `changes` what this person may not change, or
+// returns why they can't edit it at all.
+const BUDGET_FIELD = { project: 'allocatedBudget', activity: 'estimatedCost' }
+const limitChanges = (doc, user, what, changes) => {
+  if (isChair(user)) return null
+  delete changes.status
+  delete changes.actualCost
+  if (isTreasurer(user)) {
+    if (!isApproved(doc)) return `This ${what} is still waiting for the SK Chairperson’s approval.`
+    for (const k of Object.keys(changes)) if (k !== BUDGET_FIELD[what]) delete changes[k]
+    return null
+  }
+  if (!isSecretary(user)) return 'Only the SK Chairperson, the SK Secretary or the SK Treasurer (its budget) can change this.'
+  if (!isApproved(doc)) {
+    if (String(doc.createdBy?._id || doc.createdBy) !== String(user._id)) return `Only the SK Secretary who added this ${what}, or the SK Chairperson, can change it.`
+    return null
+  }
+  delete changes[BUDGET_FIELD[what]] // an approved one: details only
+  return null
+}
+
+// A project's own target beneficiaries (optional; the program's apply when none are given)
+const readBeneficiaries = (b = {}) => {
+  const out = {}
+  if (Array.isArray(b.beneficiaryGroups)) out.beneficiaryGroups = [...new Set(b.beneficiaryGroups.filter((g) => lists.has('beneficiaryGroups', g)))]
+  if (b.beneficiaryCount !== undefined) {
+    const n = Number(b.beneficiaryCount)
+    out.beneficiaryCount = b.beneficiaryCount === '' || b.beneficiaryCount === null || !Number.isFinite(n) ? null : Math.max(0, Math.round(n))
+  }
+  if (typeof b.targetBeneficiaries === 'string') out.targetBeneficiaries = b.targetBeneficiaries.trim().slice(0, 300)
+  return out
 }
 // a draft can't start, finish or be cancelled: the Chairperson approves it (or moves it to the Archive)
 const unapprovedError = (doc) => (isApproved(doc) ? null : `“${doc.title}” is ${REVIEW_WORD[doc.review.state]}. The SK Chairperson approves it first${doc.review.state === 'pending' ? ' (or moves it to the Archive)' : ''}.`)
@@ -99,7 +137,7 @@ const syncProgramCost = async (programId) => {
 
 const pick = require('../utils/pick')
 const PROJECT_EDITABLE = ['title', 'description', 'status', 'startDate', 'endDate', 'adjustedEndDate',
-  'coordinator', 'allocatedBudget', 'completionReport', 'notes']
+  'coordinator', 'allocatedBudget', 'completionReport', 'notes', 'beneficiaryGroups', 'beneficiaryCount', 'targetBeneficiaries']
 const ACTIVITY_EDITABLE = ['title', 'description', 'type', 'status', 'startDate', 'endDate', 'venue',
   'estimatedCost', 'actualCost', 'criterion', 'notes']
 
@@ -160,7 +198,7 @@ const CATEGORIES = ['Youth Development', 'Health', 'Livelihood', 'Education', 'E
 const readProgram = (b = {}) => {
   const out = {}
   for (const k of TEXT) if (typeof b[k] === 'string') out[k] = b[k].trim().slice(0, k === 'title' ? 160 : 1000)
-  if (CATEGORIES.includes(b.category)) out.category = b.category
+  if (lists.has('programCategories', b.category)) out.category = b.category
   // "Other" with the SK's own wording (the ISO evaluators)
   if (typeof b.categoryOther === 'string') out.categoryOther = b.categoryOther.trim().slice(0, 60)
   if (out.category && out.category !== 'Other') out.categoryOther = ''
@@ -171,7 +209,7 @@ const readProgram = (b = {}) => {
   if (b.openAge !== undefined) out.openAge = !!b.openAge
   if (b.trainingFund !== undefined) out.trainingFund = b.trainingFund === true
   if (b.fiscalYear !== undefined) { const y = Number(b.fiscalYear); out.fiscalYear = Number.isInteger(y) && y >= 2000 && y <= 2100 ? y : null }
-  if (Array.isArray(b.beneficiaryGroups)) out.beneficiaryGroups = [...new Set(b.beneficiaryGroups.filter((g) => BENEFICIARY_GROUPS.includes(g)))]
+  if (Array.isArray(b.beneficiaryGroups)) out.beneficiaryGroups = [...new Set(b.beneficiaryGroups.filter((g) => lists.has('beneficiaryGroups', g)))]
   if (b.beneficiaryCount !== undefined) {
     const n = Number(b.beneficiaryCount)
     out.beneficiaryCount = b.beneficiaryCount === '' || b.beneficiaryCount === null || !Number.isFinite(n) ? null : Math.max(0, Math.round(n))
@@ -185,6 +223,23 @@ const readProgram = (b = {}) => {
   return out
 }
 const invalid = (v) => v.startDate && v.endDate && v.endDate < v.startDate ? 'The end date is before the start date.' : null
+
+// A project's dates fall within its program's, an activity's within its project's (utils/withinDates.js)
+const { withinError } = require('../utils/withinDates')
+const lists = require('../utils/lists') // the SK's lists (Maintenance)
+// Amounts are never negative (they used to be saved as ₱0 without a word)
+const negative = (...vals) => vals.some((v) => v !== undefined && v !== null && v !== '' && Number(v) < 0)
+const NEGATIVE = 'Amounts can’t be negative.'
+const yearError = (b) => (b.fiscalYear !== undefined && b.fiscalYear !== '' && b.fiscalYear !== null
+  && !(Number.isInteger(Number(b.fiscalYear)) && Number(b.fiscalYear) >= 2000 && Number(b.fiscalYear) <= 2100) ? 'Choose a fiscal year between 2000 and 2100.' : null)
+const titleLengthError = (b) => (typeof b.title === 'string' && b.title.trim().length > 160 ? 'Keep the title within 160 characters.' : null)
+// One program per title in a fiscal year, so lists, pickers and reports can tell them apart
+const sameTitleError = async (title, fiscalYear, selfId) => {
+  if (!title) return null
+  const esc = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const twin = await Program.exists({ title: new RegExp(`^${esc}$`, 'i'), fiscalYear: fiscalYear ?? null, status: { $ne: 'cancelled' }, ...(selfId ? { _id: { $ne: selfId } } : {}) })
+  return twin ? `There is already a program named “${title}” for ${fiscalYear ? `FY ${fiscalYear}` : 'this year'}. Use a different title, for example add the month or the batch.` : null
+}
 
 // Announce a program to everyone once kabataan can see it (it is under way and published)
 const announceIfPublic = async (program, userId) => {
@@ -271,6 +326,23 @@ const stageError = async (program, to, { correction = false } = {}) => {
 
 // GET /api/programs/stage-suggestions — PPAs whose next stage is due (from their dates, supporting
 // document and expenses), for the SK Chairperson to confirm with one click
+// GET /api/programs/project-counts?year= — the year's projects by status (the SRS: the officials'
+// dashboard shows how many projects are proposed, ongoing and completed). Approved projects of the
+// year's programs; the Secretary's drafts are not counted yet.
+const getProjectCounts = async (req, res) => {
+  try {
+    const year = Number(req.query.year) || new Date().getFullYear()
+    const ids = (await Program.find({ fiscalYear: year }).select('_id').lean()).map((p) => p._id)
+    const rows = ids.length ? await Project.aggregate([
+      { $match: { program: { $in: ids }, archivedAt: null, 'review.state': { $nin: ['pending', 'returned'] } } },
+      { $group: { _id: '$status', n: { $sum: 1 } } },
+    ]) : []
+    const counts = { planned: 0, ongoing: 0, completed: 0, cancelled: 0 }
+    for (const r of rows) if (r._id in counts) counts[r._id] = r.n
+    res.json({ year, counts, total: rows.reduce((s, r) => s + r.n, 0) })
+  } catch (error) { serverError(res, error) }
+}
+
 const getStageSuggestions = async (req, res) => {
   try {
     res.json({ suggestions: await listStageSuggestions() })
@@ -282,6 +354,11 @@ const createProgram = async (req, res) => {
   try {
     const v = readProgram(req.body)
     if (!v.title) return res.status(400).json({ message: 'Program title is required.' })
+    const inErr = titleLengthError(req.body) || yearError(req.body)
+      || (req.body.budget && negative(req.body.budget.mooe, req.body.budget.personnelServices, req.body.budget.capitalOutlay) ? NEGATIVE : null)
+    if (inErr) return res.status(400).json({ message: inErr })
+    const twinErr = await sameTitleError(v.title, v.fiscalYear)
+    if (twinErr) return res.status(400).json({ message: twinErr })
     if (invalid(v)) return res.status(400).json({ message: invalid(v) })
     if (coBudgetError(v.budget)) return res.status(400).json({ message: coBudgetError(v.budget) })
     if (v.startDate && isBeforeToday(v.startDate)) return res.status(400).json({ message: 'The start date can’t be in the past.' })
@@ -289,6 +366,7 @@ const createProgram = async (req, res) => {
     // The ABYIP's "Date of implementation" follows the start and end dates
     if (v.startDate || v.endDate) v.dateOfImplementation = implementationText(v.startDate, v.endDate)
     v.status = 'proposed' // every PPA starts as a proposal
+    if (!v.referenceCode) v.referenceCode = await nextReferenceCode(v.fiscalYear)
     // A new program gets its budget here, from the money not yet given to other programs (checked
     // below), even when the year's Annual Budget is already approved; the Chairperson then approves it
     const err = await checkProgramBudget({ next: v })
@@ -313,16 +391,32 @@ const updateProgram = async (req, res) => {
     const program = await Program.findById(req.params.id)
     if (!program) return res.status(404).json({ message: 'Program not found' })
     const chair = isChair(req.user)
-    if (!chair && !isSecretary(req.user)) return res.status(403).json({ message: 'Only the SK Chairperson or the SK Secretary can edit a PPA.' })
+    const treasurer = isTreasurer(req.user)
+    if (!chair && !isSecretary(req.user) && !treasurer) return res.status(403).json({ message: 'Only the SK Chairperson, the SK Secretary (details) or the SK Treasurer (budget) can edit a PPA.' })
     const v = readProgram(req.body)
     if (v.title === '') return res.status(400).json({ message: 'Program title is required.' })
-    if (!chair) {
+    if (treasurer) {
+      // The SK Treasurer manages the budget with the Chairperson (team, 2026-12-01): only the budget
+      for (const k of Object.keys(v)) if (k !== 'budget') delete v[k]
+      if (typeof req.body.status === 'string' && normalizeStage(req.body.status) !== normalizeStage(program.status)) {
+        return res.status(403).json({ message: 'Only the SK Chairperson can change a PPA’s stage.' })
+      }
+    } else if (!chair) {
       // The Secretary edits the details; the Chairperson's fields are ignored
       for (const k of HEAD_ONLY) delete v[k]
       if (typeof req.body.status === 'string' && normalizeStage(req.body.status) !== normalizeStage(program.status)) {
         return res.status(403).json({ message: 'Only the SK Chairperson can change a PPA’s stage.' })
       }
     }
+    const upErr = titleLengthError(req.body) || yearError(req.body)
+      || (req.body.budget && negative(req.body.budget.mooe, req.body.budget.personnelServices, req.body.budget.capitalOutlay) ? NEGATIVE : null)
+    if (upErr) return res.status(400).json({ message: upErr })
+    if ((v.title && v.title.toLowerCase() !== String(program.title).toLowerCase()) || (v.fiscalYear !== undefined && v.fiscalYear !== program.fiscalYear)) {
+      const twinErr = await sameTitleError(v.title || program.title, v.fiscalYear !== undefined ? v.fiscalYear : program.fiscalYear, program._id)
+      if (twinErr) return res.status(400).json({ message: twinErr })
+    }
+    // a code cleared to blank gets a generated one again
+    if (v.referenceCode === '') v.referenceCode = await nextReferenceCode(v.fiscalYear ?? program.fiscalYear)
     const next = { ...program.toObject(), ...v, status: normalizeStage(program.status) }
     if (invalid(next)) return res.status(400).json({ message: invalid(next) })
     // A CO budget below ₱50,000 is refused when it is set or changed (older programs keep theirs until edited)
@@ -472,7 +566,7 @@ const getProjects = async (req, res) => {
   try {
     const projects = await Project.find({ program: req.params.programId })
       .populate('coordinator', 'firstName lastName')
-      .populate('createdBy', 'firstName lastName')
+      .populate('createdBy updatedBy', 'firstName lastName')
       .sort({ createdAt: -1 })
       .lean()
     // each project with its activities counted by status, its physical progress (utils/progress.js)
@@ -497,9 +591,13 @@ const createProject = async (req, res) => {
     const { title, description, status, startDate, endDate, coordinator, allocatedBudget, notes } = req.body
     if (!canDraft(req.user)) return res.status(403).json({ message: NOT_DRAFTER })
     if (!title) return res.status(400).json({ message: 'Project title is required.' })
+    if (titleLengthError(req.body)) return res.status(400).json({ message: titleLengthError(req.body) })
+    if (negative(allocatedBudget)) return res.status(400).json({ message: NEGATIVE })
 
     const program = await Program.findById(req.params.programId)
     if (!program) return res.status(404).json({ message: 'Program not found' })
+    const wErr = withinError(startDate, endDate, program, 'project')
+    if (wErr) return res.status(400).json({ message: wErr })
     // a finished program takes no new projects (it was marked Completed with all of them done)
     if (['implemented', 'liquidated'].includes(normalizeStage(program.status))) return res.status(400).json({ message: `“${program.title}” is already ${stageLabel(normalizeStage(program.status))}, so it can’t take new projects.` })
     const alloc = num(allocatedBudget)
@@ -517,6 +615,7 @@ const createProject = async (req, res) => {
       program: program._id, title, description, status: st,
       startDate, endDate, coordinator, allocatedBudget: alloc,
       createdBy: req.user._id, notes, review: reviewFor(req.user),
+      ...readBeneficiaries(req.body),
     })
     if (!chair) await tellHeadsToReview('project', project, program._id, req.user)
 
@@ -533,9 +632,18 @@ const updateProject = async (req, res) => {
     const changes = pick(req.body, PROJECT_EDITABLE)
     const current = await Project.findById(req.params.id)
     if (!current) return res.status(404).json({ message: 'Project not found' })
-    const dErr = draftError(current, req.user, 'project')
+    const dErr = limitChanges(current, req.user, 'project', changes) // only the Chairperson moves its status
     if (dErr) return res.status(403).json({ message: dErr })
-    if (!isChair(req.user)) delete changes.status // only the Chairperson moves a project's status
+    if (titleLengthError(changes)) return res.status(400).json({ message: titleLengthError(changes) })
+    if (negative(changes.allocatedBudget)) return res.status(400).json({ message: NEGATIVE })
+    if (changes.startDate !== undefined || changes.endDate !== undefined) {
+      const parent = await Program.findById(current.program).select('title startDate endDate fiscalYear').lean()
+      const wErr = withinError(changes.startDate !== undefined ? changes.startDate || null : current.startDate,
+        changes.endDate !== undefined ? changes.endDate || null : current.endDate, parent, 'project')
+      if (wErr) return res.status(400).json({ message: wErr })
+    }
+    for (const k of ['beneficiaryGroups', 'beneficiaryCount', 'targetBeneficiaries']) delete changes[k]
+    Object.assign(changes, readBeneficiaries(pick(req.body, isTreasurer(req.user) ? [] : ['beneficiaryGroups', 'beneficiaryCount', 'targetBeneficiaries'])))
     if (changes.status !== undefined && changes.status !== current.status) {
       const uErr = unapprovedError(current)
       if (uErr) return res.status(400).json({ message: uErr })
@@ -628,7 +736,7 @@ const deleteProject = async (req, res) => {
 const getActivities = async (req, res) => {
   try {
     const activities = await Activity.find({ project: req.params.projectId })
-      .populate('createdBy', 'firstName lastName')
+      .populate('createdBy updatedBy', 'firstName lastName')
       .sort({ startDate: 1 })
     res.json({ activities })
   } catch (error) {
@@ -640,11 +748,16 @@ const getActivities = async (req, res) => {
 const createActivity = async (req, res) => {
   try {
     const { title, description, type, startDate, endDate, venue, estimatedCost, notes } = req.body
+    if (type !== undefined && type !== '' && !lists.has('activityTypes', type)) return res.status(400).json({ message: 'Choose the activity type from the list.' })
     if (!canDraft(req.user)) return res.status(403).json({ message: NOT_DRAFTER })
     if (!title || !startDate || !endDate) return res.status(400).json({ message: 'Title, start date, and end date are required.' })
+    if (titleLengthError(req.body)) return res.status(400).json({ message: titleLengthError(req.body) })
+    if (negative(estimatedCost)) return res.status(400).json({ message: NEGATIVE })
 
     const project = await Project.findById(req.params.projectId).populate('program')
     if (!project) return res.status(404).json({ message: 'Project not found' })
+    const wErr = withinError(startDate, endDate, project.startDate || project.endDate ? project : project.program, 'activity')
+    if (wErr) return res.status(400).json({ message: wErr })
     // a finished project takes no new activities (it was marked Completed with all of them done)
     if (['completed', 'cancelled'].includes(project.status)) return res.status(400).json({ message: `“${project.title}” is already ${project.status === 'completed' ? 'Completed' : 'cancelled'}, so it can’t take new activities.` })
     const eErr = await estimateError(project, num(estimatedCost))
@@ -696,15 +809,24 @@ const updateActivity = async (req, res) => {
     // findById + save so the pre-save hook recomputes totalDays / totalPoints
     const activity = await Activity.findById(req.params.id)
     if (activity) {
-      const dErr = draftError(activity, req.user, 'activity')
-      if (dErr) return res.status(403).json({ message: dErr })
       const changes = pick(req.body, ACTIVITY_EDITABLE)
-      if (!isChair(req.user)) delete changes.status // only the Chairperson moves an activity's status
+      const dErr = limitChanges(activity, req.user, 'activity', changes) // only the Chairperson moves its status
+      if (dErr) return res.status(403).json({ message: dErr })
+      if (titleLengthError(changes)) return res.status(400).json({ message: titleLengthError(changes) })
+      if (negative(changes.estimatedCost)) return res.status(400).json({ message: NEGATIVE })
+      if (changes.startDate !== undefined || changes.endDate !== undefined) {
+        const proj = await Project.findById(activity.project).select('title startDate endDate adjustedEndDate program').populate('program', 'title startDate endDate fiscalYear').lean()
+        const parent = proj && (proj.startDate || proj.endDate ? proj : proj.program)
+        const wErr = withinError(changes.startDate !== undefined ? changes.startDate || null : activity.startDate,
+          changes.endDate !== undefined ? changes.endDate || null : activity.endDate, parent, 'activity')
+        if (wErr) return res.status(400).json({ message: wErr })
+      }
       if (changes.status !== undefined && changes.status !== activity.status) {
         const uErr = unapprovedError(activity) || unapprovedError(await Project.findById(activity.project).select('title review').lean() || {})
         if (uErr) return res.status(400).json({ message: uErr })
       }
       if (changes.criterion !== undefined) changes.criterion = eventCriterion(changes.criterion)
+      if (changes.type !== undefined && !lists.choosable('activityTypes', changes.type, activity.type)) return res.status(400).json({ message: 'Choose the activity type from the list.' })
       if (changes.status !== undefined && changes.status !== activity.status) {
         if (!STATUS_WORDS.includes(changes.status)) return res.status(400).json({ message: 'Choose a status from the list.' })
         const back = backwardStatus(activity.status, changes.status)
@@ -1343,6 +1465,7 @@ const getPublicPrograms = async (req, res) => {
       projByProgram[gid].push({
         _id: p._id, title: p.title, description: p.description, status: p.status,
         startDate: p.startDate, endDate: p.endDate,
+        beneficiaryGroups: p.beneficiaryGroups || [], beneficiaryCount: p.beneficiaryCount ?? null, targetBeneficiaries: p.targetBeneficiaries || '',
         spent: spentProj[p._id.toString()] || 0,
         ...(showBudgets ? { budget: money(p.allocatedBudget) } : {}),
         photos: safePhotos(p.photos),
@@ -1389,7 +1512,7 @@ module.exports = {
   __test_stageError: stageError, // for tests only
   reviewDocument, replaceDocument,
   saveMilestones, reportMilestone, verifyMilestone, physicalProgress, statusError, backwardStage, backwardStatus,
-  reviewStageRequest, getStageSuggestions,
+  reviewStageRequest, getStageSuggestions, getProjectCounts,
   // Programs
   getPrograms, getProgram, createProgram, updateProgram, deleteProgram,
   // Projects

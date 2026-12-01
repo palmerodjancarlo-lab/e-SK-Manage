@@ -278,15 +278,21 @@ describe('role rules', () => {
     }
   })
 
-  test('events are run by the Chairperson, Secretary and SK Members; attendance is kept by the Secretary and Chairperson', () => {
+  test('events are run by the Chairperson, Secretary and SK Members; attendance is kept by the Secretary and Chairperson, or an SK Member they assign to the event', () => {
     const src = require('fs').readFileSync(require.resolve('../routes/meetingRoutes.js'), 'utf8')
     const { PERMISSIONS } = require('../config/permissions')
     expect([...PERMISSIONS['events.manage']].sort()).toEqual(['admin', 'sk_chairperson', 'sk_kagawad', 'sk_secretary'])
     expect([...PERMISSIONS['attendance.manage']].sort()).toEqual(['admin', 'sk_chairperson', 'sk_secretary'])
     for (const [, key] of src.matchAll(/can\('([a-z_.]+)'\)/g)) expect(PERMISSIONS[key]).not.toContain('sk_treasurer')
-    for (const route of ['mark-present', 'mark-present-many', 'attendance-sheet', 'attendance-summary']) {
+    // the year's summary and choosing who takes it: the Secretary and the Chairperson only
+    for (const route of ['attendance-summary', 'attendance-takers']) {
       const line = src.split('\n').find((l) => l.includes(`/${route}'`))
       expect(line).toContain("can('attendance.manage')")
+    }
+    // one event's attendance: they, or an SK Member assigned to that event (team, 2026-12-01)
+    for (const route of ['mark-present', 'mark-present-many', 'attendance-sheet']) {
+      const line = src.split('\n').find((l) => l.includes(`/${route}'`))
+      expect(line).toContain('ctrl.keepsAttendance')
     }
   })
 })

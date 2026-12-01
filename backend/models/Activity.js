@@ -10,7 +10,7 @@ const activitySchema = new mongoose.Schema({
   program:     { type:mongoose.Schema.Types.ObjectId, ref:'Program', required:true },
   title:       { type:String, required:true, trim:true },
   description: { type:String, trim:true },
-  type:        { type:String, enum:['Meeting','Workshop','Community Service','Training','Sports','Health','Livelihood','Other'], default:'Other' },
+  type:        { type:String, trim:true, default:'Other' }, // from the SK's list (Maintenance → Activity types)
   status:      { type:String, enum:['planned','ongoing','completed','cancelled'], default:'planned' },
 
   // Schedule

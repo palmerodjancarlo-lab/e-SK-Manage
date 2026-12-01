@@ -56,16 +56,31 @@ test('the Secretary can’t change the stage or remove a PPA', async () => {
   expect(res._status).toBe(403)
 })
 
-test('the Treasurer and SK Members only view: they can’t edit or remove', async () => {
-  for (const who of [treas, other]) {
-    Program.findById = jest.fn().mockResolvedValue(prog())
-    let res = makeRes()
-    await updateProgram(makeReq({ description: 'x' }, who), res)
-    expect(res._status).toBe(403)
-    res = makeRes()
-    await deleteProgram(makeReq({}, who), res)
-    expect(res._status).toBe(403)
-  }
+test('SK Members only view: they can’t edit or remove', async () => {
+  Program.findById = jest.fn().mockResolvedValue(prog())
+  let res = makeRes()
+  await updateProgram(makeReq({ description: 'x' }, other), res)
+  expect(res._status).toBe(403)
+  res = makeRes()
+  await deleteProgram(makeReq({}, other), res)
+  expect(res._status).toBe(403)
+})
+
+test('the Treasurer manages the budget with the Chairperson: never the details, stage or removal', async () => {
+  const p = prog()
+  Program.findById = jest.fn().mockResolvedValue(p)
+  let res = makeRes()
+  await updateProgram(makeReq({ description: 'Changed by the Treasurer', showToKabataan: false }, treas), res)
+  expect(res._status).not.toBe(403)
+  expect(p.description).not.toBe('Changed by the Treasurer')
+  expect(p.showToKabataan).toBe(true)
+  Program.findById = jest.fn().mockResolvedValue(prog())
+  res = makeRes()
+  await updateProgram(makeReq({ status: 'ongoing' }, treas), res)
+  expect(res._status).toBe(403)
+  res = makeRes()
+  await deleteProgram(makeReq({}, treas), res)
+  expect(res._status).toBe(403)
 })
 
 test('"officers who can update" is gone: an assignment sent by the Chairperson is ignored', async () => {

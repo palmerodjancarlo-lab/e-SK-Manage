@@ -18,4 +18,7 @@ router.delete('/landing', protect, can('settings.manage'), ctrl.resetLanding)
 // Head only — live system health + counts for the Settings monitor panel.
 router.get('/system', protect, can('settings.manage'), ctrl.getSystemInfo)
 
+// Head only — every record as one JSON file (Settings → System → Export data); logged
+router.get('/export', protect, can('settings.manage'), ctrl.exportData)
+
 module.exports = router

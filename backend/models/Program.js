@@ -9,7 +9,7 @@ const { STAGE_KEYS, LEGACY_STAGE, BENEFICIARY_GROUPS, normalizeStage } = require
 const programSchema = new mongoose.Schema({
   title:        { type:String, required:true, trim:true },
   description:  { type:String, trim:true },
-  category:     { type:String, enum:['Youth Development','Health','Livelihood','Education','Environment','Sports','Peace and Order','Other'], default:'Other' },
+  category:     { type:String, trim:true, default:'Other' }, // from the SK's list (Maintenance → Program categories)
   categoryOther:{ type:String, default:'', trim:true, maxlength:60 }, // the SK's own wording when the category is Other
   // Stage: proposed → ongoing → implemented → liquidated (or cancelled). Older records may still
   // say planned/completed until the startup migration renames them (utils/migrations.js).
@@ -98,7 +98,7 @@ const programSchema = new mongoose.Schema({
 
   // Who the PPA is for: groups from a fixed list, open age (adults may benefit too),
   // optional details, and how many
-  beneficiaryGroups:   [{ type:String, enum:BENEFICIARY_GROUPS }],
+  beneficiaryGroups:   [{ type:String, trim:true }], // from the SK's list (Maintenance → Beneficiary groups)
   openAge:             { type:Boolean, default:false },
   targetBeneficiaries: { type:String, default:'', trim:true },
   beneficiaryCount:    { type:Number, default:null, min:0 },

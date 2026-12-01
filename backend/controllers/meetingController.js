@@ -6,9 +6,10 @@
 // - Volunteer sign-up
 
 const Meeting      = require('../models/Meeting')
+const { formalName } = require('../utils/personName')
 const mongoose = require('mongoose')
 const serverError = require('../utils/serverError')
-const { isBeforeToday, phDay } = require('../utils/dates')
+const { isBeforeToday, phDay, isRealDate } = require('../utils/dates')
 
 // QR check-in works only on the event's own day, in Philippine time, so no one can scan (and earn
 // points) before the event or days after it. Attendance after the day goes through "Mark present".
@@ -60,7 +61,7 @@ const getMeetings = async (req, res) => {
     const isKabataan = req.user.role === 'kabataan'
     const sanitized  = meetings.map(m => {
       const obj = m.toObject()
-      if (isKabataan) { delete obj.qrToken; delete obj.minutes }
+      if (isKabataan) { delete obj.qrToken; delete obj.minutes; delete obj.attendanceTakers }
       return obj
     })
     res.json({ meetings: sanitized })
@@ -110,7 +111,8 @@ const pick = require('../utils/pick')
 const MEETING_EDITABLE = ['title', 'type', 'date', 'time', 'endTime', 'venue', 'municipality', 'agenda', 'description',
   'criterion', 'needsVolunteers', 'volunteerRole', 'volunteerSlots', 'sitios', 'openToSex']
 // Only Tawiran's own sitios; an empty list means the whole barangay
-const cleanSitios = (v) => (Array.isArray(v) ? [...new Set(v.filter((s) => SITIOS.includes(s)))] : undefined)
+const cleanSitios = (v) => (Array.isArray(v) ? [...new Set(v.filter((s) => lists.has('sitios', s)))] : undefined)
+const lists = require('../utils/lists') // the SK's lists (Maintenance)
 
 // The time an event runs: "8:00 AM – 11:00 AM", or just the start
 const timeRange = (m) => (m.time ? (m.endTime ? `${m.time} – ${m.endTime}` : m.time) : '')
@@ -119,6 +121,7 @@ const minutesOf = (t) => {
   const x = String(t || '').trim().toLowerCase().match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/)
   if (!x) return null
   let h = Number(x[1]); const m = Number(x[2] || 0)
+  if (m > 59 || (x[3] ? h < 1 || h > 12 : h > 23)) return null // "25:99" or "13:00 PM" isn't a time
   if (x[3] === 'pm' && h < 12) h += 12
   if (x[3] === 'am' && h === 12) h = 0
   return h * 60 + m
@@ -130,6 +133,16 @@ const endTimeError = (time, endTime) => {
   const a = minutesOf(time), b = minutesOf(endTime)
   if (a == null || b == null) return 'Choose the time from the lists.'
   return b > a ? null : 'The end time must be after the start time.'
+}
+
+// The date is a real day, the times are real times, and the text fits
+const eventInputError = (b, isNew) => {
+  if ((isNew || b.date !== undefined) && !isRealDate(b.date)) return 'Choose a real date for the event.'
+  if (b.time && minutesOf(b.time) == null) return 'Choose the time from the list.'
+  if (b.endTime && minutesOf(b.endTime) == null) return 'Choose the end time from the list.'
+  if (typeof b.title === 'string' && b.title.trim().length > 160) return 'Keep the title within 160 characters.'
+  if (typeof b.description === 'string' && b.description.length > 5000) return 'Keep the description within 5,000 characters.'
+  return null
 }
 
 // Structured details shown on the meeting's auto-announcement
@@ -157,6 +170,9 @@ const createMeeting = async (req, res) => {
     // Points come from the SK's award matrix: the officer picks what the event counts as
     // Events are scheduled from today on (the ISO evaluators)
     if (!req.body.date) return res.status(400).json({ message: 'Choose the date of the event.' })
+    const inErr = eventInputError(req.body, true)
+    if (inErr) return res.status(400).json({ message: inErr })
+    if (req.body.type !== undefined && req.body.type !== '' && !lists.choosable('eventTypes', req.body.type)) return res.status(400).json({ message: 'Choose the event type from the list.' })
     if (isBeforeToday(req.body.date)) return res.status(400).json({ message: 'The event date can’t be in the past.' })
     const tErr = endTimeError(req.body.time, req.body.endTime)
     if (tErr) return res.status(400).json({ message: tErr })
@@ -215,6 +231,9 @@ const updateMeeting = async (req, res) => {
       changes.criterion = eventCriterion(changes.criterion)
       changes.pointsReward = pointsFor(changes.criterion)
     }
+    const upErr = eventInputError(req.body, false)
+    if (upErr) return res.status(400).json({ message: upErr })
+    if (req.body.type !== undefined && !lists.has('eventTypes', req.body.type)) return res.status(400).json({ message: 'Choose the event type from the list.' })
     const before = await Meeting.findById(req.params.id).select('date time endTime venue municipality').lean()
     if (!before) return res.status(404).json({ message: 'Meeting not found' })
     const tErr = endTimeError(changes.time !== undefined ? changes.time : before.time, changes.endTime !== undefined ? changes.endTime : before.endTime)
@@ -655,13 +674,13 @@ const ageAt = (birthDate, when) => {
   if (d.getMonth() < b.getMonth() || (d.getMonth() === b.getMonth() && d.getDate() < b.getDate())) age--
   return Number.isFinite(age) ? age : null
 }
-const PERSON = 'firstName lastName purok sex birthDate idVerified role'
+const PERSON = 'firstName middleName lastName suffix purok sex birthDate idVerified role'
 // Officials in council order: Chairperson, Secretary, Treasurer, then SK Members by name
 const RANK = ['SK Chairperson', 'SK Secretary', 'SK Treasurer', 'SK Member']
 const byPosition = (a, b) => RANK.indexOf(a.position) - RANK.indexOf(b.position) || a.name.localeCompare(b.name)
 const phDate = (d) => new Date(d).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric' })
 const personRow = (u, when) => ({
-  _id: u?._id, name: u ? `${u.lastName}, ${u.firstName}` : 'Deleted member',
+  _id: u?._id, name: u ? formalName(u) : 'Deleted member',
   purok: u?.purok || '', sex: u?.sex || '', age: ageAt(u?.birthDate, when), verified: !!u?.idVerified,
   official: isOfficial(u), position: isOfficial(u) ? POSITION[u.role] : '',
 })
@@ -825,7 +844,45 @@ const deleteComment = async (req, res) => {
   }
 }
 
+// Taking attendance is the SK Secretary's job (and the Chairperson's). When the Secretary is busy or away,
+// the Secretary or the Chairperson asks SK Members to take it for one event; the others keep watching
+// the live list only (team, 2026-12-01).
+const keepsAttendance = async (req, res, next) => {
+  try {
+    if (['admin', 'sk_chairperson', 'sk_secretary'].includes(req.user?.role)) return next()
+    const m = mongoose.Types.ObjectId.isValid(req.params.id) ? await Meeting.findById(req.params.id).select('attendanceTakers').lean() : null
+    if (m && (m.attendanceTakers || []).some((id) => String(id) === String(req.user._id))) return next()
+    return res.status(403).json({ message: 'The SK Secretary takes the attendance. Ask the Secretary or the Chairperson to assign you to this event.' })
+  } catch (error) { serverError(res, error) }
+}
+
+// PUT /api/meetings/:id/attendance-takers { userIds: [] } — the Secretary or the Chairperson
+const setAttendanceTakers = async (req, res) => {
+  try {
+    const meeting = await Meeting.findById(req.params.id)
+    if (!meeting) return res.status(404).json({ message: 'Meeting not found' })
+    const ids = Array.isArray(req.body?.userIds) ? [...new Set(req.body.userIds.map(String))].filter((v) => mongoose.Types.ObjectId.isValid(v)).slice(0, 5) : []
+    const members = ids.length ? await User.find({ _id: { $in: ids }, role: 'sk_kagawad', isActive: true }).select('firstName lastName') : []
+    if (members.length !== ids.length) return res.status(400).json({ message: 'Choose active SK Members only.' })
+    const before = new Set((meeting.attendanceTakers || []).map(String))
+    meeting.attendanceTakers = members.map((u) => u._id)
+    await meeting.save()
+    const Notification = require('../models/Notification')
+    const added = members.filter((u) => !before.has(String(u._id)))
+    if (added.length) {
+      await Notification.insertMany(added.map((u) => ({
+        user: u._id, type: 'ATTENDANCE_ASSIGNED', title: `Take attendance: ${meeting.title}`,
+        message: `${req.user.firstName} ${req.user.lastName} asked you to take the attendance at this event.`, link: '/sk/meetings',
+      }))).catch(() => {})
+    }
+    const names = members.map((u) => `${u.firstName} ${u.lastName}`).join(', ')
+    await AuditLog.create({ user: req.user._id, action: 'ASSIGN_ATTENDANCE', details: `${req.user.firstName} ${req.user.lastName} ${names ? `asked ${names} to take attendance at` : 'cleared who takes attendance at'} "${meeting.title}"` }).catch(() => {})
+    res.json({ message: names ? `${names} can take attendance at this event.` : 'Only the SK Secretary and the Chairperson take attendance at this event now.', attendanceTakers: meeting.attendanceTakers })
+  } catch (error) { serverError(res, error) }
+}
+
 module.exports = {
+  keepsAttendance, setAttendanceTakers,
   markPresentMany, endTimeError, timeRange,
   getMeetings, getMeeting, createMeeting, updateMeeting, deleteMeeting,
   rsvpMeeting, updateAttendance, volunteerMeeting, getVolunteers, saveMinutes,

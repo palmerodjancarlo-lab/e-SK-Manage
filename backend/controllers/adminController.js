@@ -4,6 +4,8 @@
 
 // The technical administrator keeps the system from being locked out when the SK changes, so the
 // SK cannot switch it off, reset its password or archive it; only another technical administrator can.
+const { clean, readSuffix } = require('../utils/personName')
+const { readContact, CONTACT_MESSAGE } = require('../utils/contact')
 const protectSysadmin = (target, actor) => (target?.role === 'system_admin' && actor?.role !== 'system_admin'
   ? 'This is the technical administrator account. Only a technical administrator can change it.' : null)
 
@@ -25,7 +27,7 @@ const tempPassword = () => `sk-${require('crypto').randomBytes(8).toString('hex'
 
 // GET /api/admin/users
 // What the technical administrator sees of an account (Phase 2): who it is and whether it works
-const ACCOUNT_FIELDS = 'firstName lastName email role position isActive isVerified idVerified termStart termEnd createdAt updatedAt createdBy updatedBy birthDate'
+const ACCOUNT_FIELDS = 'firstName lastName middleName suffix email role position isActive isVerified idVerified termStart termEnd createdAt updatedAt createdBy updatedBy birthDate'
 // KK membership status (active, pending, inactive, former, official). The birth date is used for the
 // status only; the technical administrator gets the age, not the date.
 const withStatus = (viewer) => (u) => {
@@ -65,6 +67,10 @@ const getUser = async (req, res) => {
 const createSKAccount = async (req, res) => {
   try {
     const { firstName, lastName, password, role, position, contactNumber, address } = req.body
+    const middleName = clean(req.body.middleName)
+    const suffix = readSuffix(req.body.suffix)
+    if (suffix === null) return res.status(400).json({ message: 'Choose the suffix from the list (Jr., Sr., II, III, IV or V), or leave it blank.' })
+    if (readContact(contactNumber) === null) return res.status(400).json({ message: CONTACT_MESSAGE })
     const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : ''
 
     if (!firstName || !lastName || !email || !password || !role) {
@@ -91,9 +97,9 @@ const createSKAccount = async (req, res) => {
     }
 
     const user = await User.create({
-      firstName, lastName, email, password,
+      firstName, lastName, middleName, suffix, email, password,
       role, position: position || '',
-      contactNumber: contactNumber || '',
+      contactNumber: readContact(contactNumber) || '',
       address:       address || '',
       municipality: 'Santa Cruz',
       barangay:     'Tawiran',
@@ -112,7 +118,9 @@ const createSKAccount = async (req, res) => {
       user: {
         _id:      user._id,
         firstName:user.firstName,
+        middleName:user.middleName,
         lastName: user.lastName,
+        suffix:   user.suffix,
         email:    user.email,
         role:     user.role,
         position: user.position,
@@ -166,8 +174,8 @@ const bulkCreateSK = async (req, res) => {
 
       try {
         const user = await User.create({
-          firstName, lastName, email, password, role,
-          position: o.position || '', contactNumber: o.contactNumber || '', address: o.address || '',
+          firstName, lastName, middleName: clean(o.middleName), suffix: readSuffix(o.suffix) || '', email, password, role,
+          position: o.position || '', contactNumber: readContact(o.contactNumber) || '', address: o.address || '',
           municipality: 'Santa Cruz', barangay: 'Tawiran', isVerified: true, isActive: true,
         })
         seenEmails.add(email)
@@ -195,17 +203,38 @@ const bulkCreateSK = async (req, res) => {
 const updateUser = async (req, res) => {
   try {
     // Personal details only — role, points, verification, email and password have their own flows
-    const fields = ['firstName', 'lastName', 'contactNumber', 'address', 'purok', 'position', 'sex', 'civilStatus', 'birthDate', 'isPWD']
+    if (req.body.suffix !== undefined && readSuffix(req.body.suffix) === null) return res.status(400).json({ message: 'Choose the suffix from the list (Jr., Sr., II, III, IV or V), or leave it blank.' })
+    if (req.body.suffix !== undefined) req.body.suffix = readSuffix(req.body.suffix)
+    for (const k of ['firstName', 'lastName', 'middleName', 'position', 'address']) if (req.body[k] !== undefined) req.body[k] = clean(req.body[k], k === 'address' ? 200 : 60)
+    if ((req.body.firstName !== undefined && !req.body.firstName) || (req.body.lastName !== undefined && !req.body.lastName)) return res.status(400).json({ message: 'Enter the first and last name.' })
+    if (req.body.contactNumber !== undefined) {
+      const c = readContact(req.body.contactNumber)
+      if (c === null) return res.status(400).json({ message: CONTACT_MESSAGE })
+      req.body.contactNumber = c
+    }
+    if (req.body.purok !== undefined && req.body.purok !== '' && !require('../utils/lists').has('sitios', req.body.purok)) return res.status(400).json({ message: 'Choose the sitio from the list.' })
+    const fields = ['firstName', 'lastName', 'middleName', 'suffix', 'contactNumber', 'address', 'purok', 'position', 'sex', 'civilStatus', 'birthDate', 'isPWD']
     const updates = Object.fromEntries(fields.filter((f) => req.body[f] !== undefined).map((f) => [f, req.body[f]]))
-    const lockedTarget = protectSysadmin(await User.findById(req.params.id).select('role').lean(), req.user)
+    const before = await User.findById(req.params.id).select('role firstName middleName lastName suffix contactNumber address purok position email').lean()
+    if (!before) return res.status(404).json({ message: 'User not found.' })
+    const lockedTarget = protectSysadmin(before, req.user)
     if (lockedTarget) return res.status(403).json({ message: lockedTarget })
+    // one account per person: the new name can't be someone else's
+    const nf = updates.firstName ?? before.firstName, nl = updates.lastName ?? before.lastName
+    if (nf !== before.firstName || nl !== before.lastName) {
+      const esc = (x) => new RegExp(`^${String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i')
+      if (await User.exists({ firstName: esc(nf), lastName: esc(nl), _id: { $ne: before._id } })) return res.status(400).json({ message: 'Another account already has this name.' })
+    }
     const user = await User.findByIdAndUpdate(req.params.id, updates, { new:true, runValidators:true }).select('-password')
     if (!user) return res.status(404).json({ message: 'User not found.' })
 
+    // what changed, old → new (kept in the Audit Logs)
+    const changed = Object.keys(updates).filter((k) => String(before[k] ?? '') !== String(user[k] ?? ''))
+      .map((k) => `${k}: "${before[k] ?? ''}" → "${user[k] ?? ''}"`).join('; ')
     await AuditLog.create({
       user:    req.user._id,
       action:  'UPDATE_USER',
-      details: `Admin updated user: ${user.email}`,
+      details: `${req.user.firstName} ${req.user.lastName} corrected the details of ${user.firstName} ${user.lastName} (${user.email})${changed ? `: ${changed}` : ''}`.slice(0, 1000),
     })
 
     res.json({ message: 'User updated.', user })

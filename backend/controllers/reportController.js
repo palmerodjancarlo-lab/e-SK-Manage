@@ -11,6 +11,7 @@ const AuditLog = require('../models/AuditLog')
 const AnnualBudget = require('../models/AnnualBudget')
 const { ACCOUNTS, AREAS, CLASS_KEYS, classOf, appropriationOf } = require('../config/budget')
 
+const { fullName } = require('../utils/personName')
 const num = (v) => Number(v) || 0
 const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100
 // a report's name in the Audit Logs
@@ -84,11 +85,11 @@ const getAbyipPrefill = async (req, res) => {
     // ── Signatories (from Users): Prepared by the Secretary, Certified by the Treasurer,
     //    Approved by the Chairperson — the ABYIP format the SK uses
     const [sec, treas, chair] = await Promise.all([
-      User.findOne({ role: 'sk_secretary', isActive: true }).select('firstName lastName'),
-      User.findOne({ role: 'sk_treasurer', isActive: true }).select('firstName lastName'),
-      User.findOne({ role: { $in: ['sk_chairperson', 'admin'] }, isActive: true }).select('firstName lastName'),
+      User.findOne({ role: 'sk_secretary', isActive: true }).select('firstName middleName lastName suffix'),
+      User.findOne({ role: 'sk_treasurer', isActive: true }).select('firstName middleName lastName suffix'),
+      User.findOne({ role: { $in: ['sk_chairperson', 'admin'] }, isActive: true }).select('firstName middleName lastName suffix'),
     ])
-    const nameOf = (u) => (u ? `${u.firstName} ${u.lastName}` : '')
+    const nameOf = (u) => fullName(u)
 
     res.json({
       fiscalYear: year,
@@ -146,8 +147,8 @@ const getCbydpPrefill = async (req, res) => {
     const centers = Object.entries(groups).map(([center, rows]) => ({ center, rows }))
 
     const [sec, chair] = await Promise.all([
-      User.findOne({ role: 'sk_secretary', isActive: true }).select('firstName lastName'),
-      User.findOne({ role: { $in: ['sk_chairperson', 'admin'] }, isActive: true }).select('firstName lastName'),
+      User.findOne({ role: 'sk_secretary', isActive: true }).select('firstName middleName lastName suffix'),
+      User.findOne({ role: { $in: ['sk_chairperson', 'admin'] }, isActive: true }).select('firstName middleName lastName suffix'),
     ])
 
     res.json({
@@ -155,8 +156,8 @@ const getCbydpPrefill = async (req, res) => {
       years: [from, from + 1, from + 2],
       centers,
       signatories: {
-        preparedBy: sec ? `${sec.firstName} ${sec.lastName}` : '', preparedByTitle: 'SK Secretary',
-        recommendingApproval: chair ? `${chair.firstName} ${chair.lastName}` : '', recommendingApprovalTitle: 'SK Chairperson',
+        preparedBy: fullName(sec), preparedByTitle: 'SK Secretary',
+        recommendingApproval: fullName(chair), recommendingApprovalTitle: 'SK Chairperson',
         notedApproved: '', notedApprovedTitle: 'Punong Barangay',
       },
     })
@@ -239,11 +240,11 @@ const getAnnualBudgetPrefill = async (req, res) => {
     // Signatories as on the SK's signed Annual Budget: Prepared by the Treasurer,
     // Certified by the Secretary, Approved by the Chairperson
     const [treas, sec, chair] = await Promise.all([
-      User.findOne({ role: 'sk_treasurer', isActive: true }).select('firstName lastName'),
-      User.findOne({ role: 'sk_secretary', isActive: true }).select('firstName lastName'),
-      User.findOne({ role: { $in: ['sk_chairperson', 'admin'] }, isActive: true }).select('firstName lastName'),
+      User.findOne({ role: 'sk_treasurer', isActive: true }).select('firstName middleName lastName suffix'),
+      User.findOne({ role: 'sk_secretary', isActive: true }).select('firstName middleName lastName suffix'),
+      User.findOne({ role: { $in: ['sk_chairperson', 'admin'] }, isActive: true }).select('firstName middleName lastName suffix'),
     ])
-    const nameOf = (u) => (u ? `${u.firstName} ${u.lastName}` : '')
+    const nameOf = (u) => fullName(u)
 
     res.json({
       fiscalYear: year,
@@ -266,7 +267,7 @@ const getAnnualBudgetPrefill = async (req, res) => {
 // GET /api/finance/reports
 const listReports = async (req, res) => {
   try {
-    const reports = await Report.find().populate('generatedBy', 'firstName lastName role').sort({ createdAt: -1 })
+    const reports = await Report.find().populate('generatedBy', 'firstName lastName role').populate('updatedBy', 'firstName lastName').sort({ createdAt: -1 })
     res.json({ reports })
   } catch (e) { serverError(res, e) }
 }
@@ -295,7 +296,7 @@ const listPublishedUtilization = async (req, res) => {
 // GET /api/finance/reports/:id
 const getReport = async (req, res) => {
   try {
-    const report = await Report.findById(req.params.id).populate('generatedBy', 'firstName lastName role')
+    const report = await Report.findById(req.params.id).populate('generatedBy', 'firstName lastName role').populate('updatedBy', 'firstName lastName')
     if (!report) return res.status(404).json({ message: 'Report not found.' })
     res.json({ report })
   } catch (e) { serverError(res, e) }
@@ -395,7 +396,7 @@ const deleteReport = async (req, res) => {
 // One row per activity (approved by the Chairperson), under its program; a project with no activities is
 // its own row, and so is a program with no projects. Participants are the members marked present;
 // the amount used is the approved expenses charged to it.
-const STATUS_WORD = { planned: 'Not started', ongoing: 'Ongoing', completed: 'Completed', cancelled: 'Cancelled', proposed: 'Proposed', implemented: 'Completed', liquidated: 'Liquidated' }
+const STATUS_WORD = { planned: 'Proposed', ongoing: 'Ongoing', completed: 'Completed', cancelled: 'Cancelled', proposed: 'Proposed', implemented: 'Completed', liquidated: 'Liquidated' }
 const fmtDay = (d) => (d ? new Date(d).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' }) : '')
 const dateSpan = (a, b) => { const x = fmtDay(a), y = fmtDay(b); return !x ? '' : (!y || x === y) ? x : `${x} to ${y}` }
 const getAccomplishmentPrefill = async (req, res) => {
@@ -468,10 +469,10 @@ const getAccomplishmentPrefill = async (req, res) => {
     }
 
     const [sec, chair] = await Promise.all([
-      User.findOne({ role: 'sk_secretary', isActive: true }).select('firstName lastName'),
-      User.findOne({ role: { $in: ['sk_chairperson', 'admin'] }, isActive: true }).select('firstName lastName'),
+      User.findOne({ role: 'sk_secretary', isActive: true }).select('firstName middleName lastName suffix'),
+      User.findOne({ role: { $in: ['sk_chairperson', 'admin'] }, isActive: true }).select('firstName middleName lastName suffix'),
     ])
-    const nameOf = (u) => (u ? `${u.firstName} ${u.lastName}` : '')
+    const nameOf = (u) => fullName(u)
     res.json({
       fiscalYear: year, quarter, groups,
       signatories: {

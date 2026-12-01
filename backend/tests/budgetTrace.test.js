@@ -3,6 +3,7 @@
 // program are acknowledged to members.
 require('./setup')
 const httpMocks = require('node-mocks-http')
+jest.mock('../utils/referenceCode', () => ({ nextReferenceCode: async (y) => `${Number(y) || 2026}-001` }))
 jest.mock('../models/Program')
 jest.mock('../models/Project')
 jest.mock('../models/AuditLog')

@@ -9,7 +9,7 @@ const {
   getActivities, createActivity, reviewActivity, updateActivity, deleteActivity,
   recordAttendance, getAttendance,
   addPhoto, deletePhoto, getPublicPrograms,
-  addProgressUpdate, reviewStageRequest, getStageSuggestions, deleteProgressUpdate, addDocument, deleteDocument,
+  addProgressUpdate, reviewStageRequest, getStageSuggestions, getProjectCounts, deleteProgressUpdate, addDocument, deleteDocument,
   saveMilestones, reportMilestone, verifyMilestone,
   reviewDocument, replaceDocument,
 } = require('../controllers/programController')
@@ -22,6 +22,7 @@ router.get('/public', protect, getPublicPrograms)
 
 // PPAs whose next stage is due — the Chairperson confirms each (before '/:id')
 router.get('/stage-suggestions', protect, can('ppa.manage'), getStageSuggestions)
+router.get('/project-counts', protect, can('ppa.view'), getProjectCounts)
 
 // ── Programs
 router.get('/',      protect, can('ppa.view'), getPrograms)       // officers; kabataan use /public (no budgets)
