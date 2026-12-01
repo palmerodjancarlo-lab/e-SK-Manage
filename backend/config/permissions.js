@@ -65,12 +65,14 @@ const PERMISSIONS = {
   // Events, announcements, points
   'events.manage':           [...HEAD, 'sk_secretary', 'sk_kagawad'],
   'attendance.manage':       [...HEAD, 'sk_secretary'],
+  'attendance.view':         OFFICIALS,                       // participation history and the attendance summary (SRS M6 a)
   'minutes.manage':          [...HEAD, 'sk_secretary'],
   'announcements.post':      [...HEAD, 'sk_secretary', 'sk_kagawad'], // SK Members edit only their own (controller)
   'announcements.pin':       [...HEAD, 'sk_secretary'],
   'registrations.view':      [...HEAD, 'sk_secretary', 'sk_kagawad'],
   'registrations.join':      ['kabataan'],
   'points.award':            [...HEAD, 'sk_secretary', 'sk_kagawad'],
+  'points.view':             OFFICIALS,                       // monitor members' points and award levels (SRS M6 b)
   'rewards.manage':          [...HEAD, 'sk_secretary', 'sk_kagawad'],
   'rewards.redeem':          ['kabataan'],
   'avatar.use':              ['kabataan'],

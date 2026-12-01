@@ -8,7 +8,8 @@ const { can } = require('../middleware/authorize') // who may do what: config/pe
 // IMPORTANT: /checkin must be declared BEFORE /:id routes
 // otherwise Express might try to match 'checkin' as an :id param
 router.post('/checkin',           protect, ctrl.checkIn)
-router.get('/attendance-summary', protect, can('attendance.manage'), ctrl.getAttendanceSummary)
+router.get('/attendance-summary', protect, can('attendance.view'), ctrl.getAttendanceSummary) // every SK official views (SRS M6 a)
+router.get('/participation/:userId', protect, can('attendance.view'), ctrl.getParticipation) // one member's whole participation
 
 router.get('/',                   protect, ctrl.getMeetings)
 router.post('/',                  protect, can('events.manage'), ctrl.createMeeting)

@@ -136,6 +136,19 @@ const notifyAnnouncementPosted = async (ann, actor) => {
   } catch (e) { log('announcement notification')(e) }
 }
 
+// An official edited the title or text of their post (SRS M5 a: "new and updated announcements"):
+// every member is told what it says now
+const notifyAnnouncementUpdated = async (ann) => {
+  try {
+    if (ann.sourceType && ann.sourceType !== 'manual') return
+    await sendTo(await membersFor({}), {
+      type: 'ANNOUNCEMENT_UPDATED', link: NEWS_LINK,
+      title: `Updated announcement: ${ann.title}`,
+      message: clip(ann.content) || 'Open it in Events → News.',
+    })
+  } catch (e) { log('announcement notification')(e) }
+}
+
 // ── Programs (PPA) ─────────────────────────────────────────────────────────
 // A new program, for the other officials (it starts as Proposed; members can't see it yet)
 const notifyProgramProposed = (program, actor) => toOfficers(OFFICER_ROLES, actor?._id, (base) => ({
@@ -168,6 +181,6 @@ const notifyProgramUpdate = async (program, note) => {
 
 module.exports = {
   notifyResidencyChange, notifyEventPosted, notifyEventChanged, notifyEventCancelled,
-  notifyAnnouncementPosted, notifyProgramProposed, notifyProgramPublic, notifyProgramUpdate,
+  notifyAnnouncementPosted, notifyAnnouncementUpdated, notifyProgramProposed, notifyProgramPublic, notifyProgramUpdate,
   audienceQuery, consoleOf, OFFICER_ROLES, EVENT_ROLES, HEAD_ROLES,
 }

@@ -6,7 +6,7 @@ const Registration = require('../models/Registration')
 const User         = require('../models/User')
 const { isBeforeToday, phDay } = require('../utils/dates')
 const { cleanTitle } = require('../utils/announcementTitle')
-const { notifyAnnouncementPosted } = require('../utils/notify')
+const { notifyAnnouncementPosted, notifyAnnouncementUpdated } = require('../utils/notify')
 
 // Registration from an announcement is open when it is turned on and not past its last day
 const regClosed = (ann) => !ann.registration?.open || (ann.registration.closesAt && isBeforeToday(ann.registration.closesAt))
@@ -142,6 +142,7 @@ const updateAnnouncement = async (req, res) => {
     if (deny) return res.status(403).json({ message: deny })
     const lErr = lengthError(req.body)
     if (lErr) return res.status(400).json({ message: lErr })
+    const before = await Announcement.findById(req.params.id).select('title content').lean()
     const announcement = await Announcement
       .findByIdAndUpdate(req.params.id, { ...pick(req.body, ANN_EDITABLE), ...(readRegistration(req.body.registration) ? { registration: readRegistration(req.body.registration) } : {}) }, { new: true, runValidators: true })
 
@@ -154,6 +155,8 @@ const updateAnnouncement = async (req, res) => {
       action: 'UPDATE_ANNOUNCEMENT',
       details: `Updated announcement: ${announcement.title}`
     }).catch(() => {})
+    // members are told when what it says changed (not for pinning or the sign-up settings)
+    if (before && (before.title !== announcement.title || before.content !== announcement.content)) await notifyAnnouncementUpdated(announcement)
 
     res.json({ message: 'Announcement updated', announcement })
   } catch (error) {

@@ -10,14 +10,14 @@ const HEAD = ['admin', 'sk_chairperson']
 // Officers who prepare the SK's plans and reports (the Secretary is the usual "Prepared by")
 // Who prepares each report (team, 2026-11-30): the SK Treasurer prepares the Annual Budget, the Fund
 // Utilization report, the ABYIP and the CBYDP; the SK Secretary's only report is the Accomplishment Report.
-// Who may be given each task: Programs & Projects and Meetings & Events go to the SK Secretary,
-// Announcements to any official but the Treasurer
+// Who may be given each task: Programs & Projects go to the SK Secretary; Meetings & Events and
+// Announcements to the SK Secretary or a specific SK Member (SK Members also create and edit events)
 const PREPARER_FOR = { annual_budget: ['sk_treasurer'], utilization: ['sk_treasurer'], abyip: ['sk_treasurer'], cbydp: ['sk_treasurer'],
   accomplishment_report: ['sk_secretary'],
-  programs: ['sk_secretary'], events: ['sk_secretary'], announcements: ['sk_secretary', 'sk_kagawad'] }
+  programs: ['sk_secretary'], events: ['sk_secretary', 'sk_kagawad'], announcements: ['sk_secretary', 'sk_kagawad'] }
 const PREPARER_LABEL = { annual_budget: 'the SK Treasurer', utilization: 'the SK Treasurer', abyip: 'the SK Treasurer', cbydp: 'the SK Treasurer',
   accomplishment_report: 'the SK Secretary',
-  programs: 'the SK Secretary', events: 'the SK Secretary', announcements: 'the SK Secretary or an SK Member' }
+  programs: 'the SK Secretary', events: 'the SK Secretary or an SK Member', announcements: 'the SK Secretary or an SK Member' }
 const LABEL = { annual_budget: 'Annual Budget', utilization: 'Fund Utilization report', abyip: 'ABYIP', cbydp: 'CBYDP',
   accomplishment_report: 'Accomplishment Report',
   programs: 'Programs & Projects', events: 'Meetings & Events', announcements: 'Announcements' }

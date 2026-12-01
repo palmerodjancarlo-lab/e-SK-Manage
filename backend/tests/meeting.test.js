@@ -13,12 +13,14 @@ jest.mock('../models/User')
 jest.mock('../models/Points')
 jest.mock('../models/AuditLog')
 jest.mock('../models/Announcement')
+jest.mock('../models/Activity')
 
 const Meeting      = require('../models/Meeting')
 const User         = require('../models/User')
 const Points       = require('../models/Points')
 const AuditLog     = require('../models/AuditLog')
 const Announcement = require('../models/Announcement')
+const Activity     = require('../models/Activity')
 
 const {
   getMeetings, getMeeting, createMeeting,
@@ -284,6 +286,8 @@ describe('checkIn', () => {
 
   test('returns 404 if token not found', async () => {
     Meeting.findOne = jest.fn().mockResolvedValue(null)
+    // not a program activity's code either
+    Activity.findOne = jest.fn(() => ({ select: () => Promise.resolve(null) }))
 
     const req = makeReq({ qrToken:'badtoken' }, fakeKab())
     const res = makeRes()

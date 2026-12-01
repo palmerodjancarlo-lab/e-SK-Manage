@@ -263,7 +263,7 @@ describe('event feedback', () => {
 })
 
 describe('role rules', () => {
-  test('Rewards & Points belong to the Chairperson, Secretary and SK Members — never the Treasurer', () => {
+  test('Rewards & Points are run by the Chairperson, Secretary and SK Members — the Treasurer only views members’ points (SRS M6 b)', () => {
     const fs = require('fs')
     const { PERMISSIONS } = require('../config/permissions')
     const officialKeys = new Set()
@@ -271,7 +271,10 @@ describe('role rules', () => {
       const src = fs.readFileSync(require.resolve(`../${file}`), 'utf8')
       for (const [, key] of src.matchAll(/can\('([a-z_.]+)'\)/g)) if (!PERMISSIONS[key].includes('kabataan')) officialKeys.add(key)
     }
-    expect([...officialKeys].sort()).toEqual(['points.award', 'rewards.manage'])
+    expect([...officialKeys].sort()).toEqual(['points.award', 'points.view', 'rewards.manage'])
+    // "SK Officials monitor participation records and points": every official may view them
+    expect([...PERMISSIONS['points.view']].sort()).toEqual(['admin', 'sk_chairperson', 'sk_kagawad', 'sk_secretary', 'sk_treasurer'])
+    officialKeys.delete('points.view')
     for (const key of officialKeys) {
       expect(PERMISSIONS[key]).toEqual(expect.arrayContaining(['sk_chairperson', 'sk_secretary', 'sk_kagawad']))
       expect(PERMISSIONS[key]).not.toContain('sk_treasurer')
@@ -283,12 +286,15 @@ describe('role rules', () => {
     const { PERMISSIONS } = require('../config/permissions')
     expect([...PERMISSIONS['events.manage']].sort()).toEqual(['admin', 'sk_chairperson', 'sk_kagawad', 'sk_secretary'])
     expect([...PERMISSIONS['attendance.manage']].sort()).toEqual(['admin', 'sk_chairperson', 'sk_secretary'])
-    for (const [, key] of src.matchAll(/can\('([a-z_.]+)'\)/g)) expect(PERMISSIONS[key]).not.toContain('sk_treasurer')
-    // the year's summary and choosing who takes it: the Secretary and the Chairperson only
-    for (const route of ['attendance-summary', 'attendance-takers']) {
+    // the participation history is viewed by every official (SRS M6 a); everything else leaves the Treasurer out
+    for (const [, key] of src.matchAll(/can\('([a-z_.]+)'\)/g)) if (key !== 'attendance.view') expect(PERMISSIONS[key]).not.toContain('sk_treasurer')
+    expect([...PERMISSIONS['attendance.view']].sort()).toEqual(['admin', 'sk_chairperson', 'sk_kagawad', 'sk_secretary', 'sk_treasurer'])
+    for (const route of ['attendance-summary', 'participation/:userId']) {
       const line = src.split('\n').find((l) => l.includes(`/${route}'`))
-      expect(line).toContain("can('attendance.manage')")
+      expect(line).toContain("can('attendance.view')")
     }
+    // choosing who takes it: the Secretary and the Chairperson only
+    expect(src.split('\n').find((l) => l.includes("/attendance-takers'"))).toContain("can('attendance.manage')")
     // one event's attendance: they, or an SK Member assigned to that event (team, 2026-12-01)
     for (const route of ['mark-present', 'mark-present-many', 'attendance-sheet']) {
       const line = src.split('\n').find((l) => l.includes(`/${route}'`))

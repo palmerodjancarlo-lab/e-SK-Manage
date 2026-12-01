@@ -42,10 +42,10 @@ test('only someone who prepares reports can be assigned', async () => {
   expect(res._status).toBe(400)
 })
 
-test('the Annual Budget, Fund Utilization, ABYIP and CBYDP go only to the Treasurer; the Accomplishment Report, Programs and Events to the Secretary; Announcements to the Secretary or an SK Member (never the Chairperson)', async () => {
+test('the Annual Budget, Fund Utilization, ABYIP and CBYDP go only to the Treasurer; the Accomplishment Report and Programs to the Secretary; Events and Announcements to the Secretary or an SK Member (never the Chairperson)', async () => {
   User.findOne = jest.fn(() => ({ select: () => Promise.resolve(null) }))
   const expected = { annual_budget: ['sk_treasurer'], utilization: ['sk_treasurer'], abyip: ['sk_treasurer'], cbydp: ['sk_treasurer'], accomplishment_report: ['sk_secretary'],
-    programs: ['sk_secretary'], events: ['sk_secretary'], announcements: ['sk_secretary', 'sk_kagawad'] }
+    programs: ['sk_secretary'], events: ['sk_secretary', 'sk_kagawad'], announcements: ['sk_secretary', 'sk_kagawad'] }
   for (const [kind, roles] of Object.entries(expected)) {
     const res = makeRes()
     await createTask(makeReq({ kind, fiscalYear: 2026, assignedTo: '64b0000000000000000000f9', note: 'Post the Liga sign-ups' }, chair), res)
@@ -54,6 +54,17 @@ test('the Annual Budget, Fund Utilization, ABYIP and CBYDP go only to the Treasu
     expect(res._json.message).toMatch(roles[0] === 'sk_treasurer' ? /SK Treasurer/ : /SK Secretary/)
   }
   expect(ReportTask.create).not.toHaveBeenCalled()
+})
+
+test('Meetings & Events can be given to a specific SK Member, who is notified with a link to the events page', async () => {
+  const member = { _id: '64b0000000000000000000k1', firstName: 'Ben', lastName: 'Kag', role: 'sk_kagawad' }
+  User.findOne = jest.fn(() => ({ select: () => Promise.resolve(member) }))
+  ReportTask.create = jest.fn().mockImplementation(async (d) => ({ _id: 't2', ...d }))
+  const res = makeRes()
+  await createTask(makeReq({ kind: 'events', fiscalYear: 2026, assignedTo: '64b0000000000000000000a1', note: 'Run the Liga sign-in on Saturday' }, chair), res)
+  expect(res._status).toBe(201)
+  expect(ReportTask.create).toHaveBeenCalledWith(expect.objectContaining({ kind: 'events', assignedTo: member._id }))
+  expect(Notification.create).toHaveBeenCalledWith(expect.objectContaining({ user: member._id, link: '/sk/meetings' }))
 })
 
 test('a task (not a report) needs a note saying what to do', async () => {

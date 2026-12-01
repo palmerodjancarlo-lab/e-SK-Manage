@@ -535,7 +535,14 @@ const checkIn = async (req, res) => {
     if (!qrToken) return res.status(400).json({ message: 'QR token is required.' })
 
     const meeting = await Meeting.findOne({ qrToken })
-    if (!meeting)          return res.status(404).json({ message: 'Invalid QR code. Event not found.' })
+    if (!meeting) {
+      // not an event's code: a program activity's QR (SRS M6 a: QR check-in for SK activities and programs)
+      const activity = await Activity.findOne({ qrToken }).select('+qrToken')
+      if (!activity) return res.status(404).json({ message: 'Invalid QR code. Event not found.' })
+      const r = await require('./programController').activityCheckIn(activity, req.user)
+      if (r.status !== 200) return res.status(r.status).json({ message: r.message, alreadyCheckedIn: !!r.already })
+      return res.json({ message: r.message, pointsAwarded: r.points || 0, pointsHeld: !!r.held, meeting: { title: activity.title, type: 'Activity' } })
+    }
     if (!meeting.qrActive) return res.status(400).json({ message: 'QR check-in is not active. Wait for the SK Officer to activate it.' })
     if (meeting.qrExpiry && new Date() > meeting.qrExpiry) {
       return res.status(400).json({ message: 'QR code has expired. Ask your SK Officer.' })
@@ -784,6 +791,57 @@ const getAttendanceSummary = async (req, res) => {
   }
 }
 
+// @GET /api/meetings/participation/:userId  (every SK official — SRS M6 a "view participation history")
+// One KK Member's whole participation: the events they attended, the program activities they
+// attended, what they volunteered for and signed up to, and their points.
+const getParticipation = async (req, res) => {
+  try {
+    const id = req.params.userId
+    if (!mongoose.Types.ObjectId.isValid(id)) return res.status(404).json({ message: 'Member not found.' })
+    const member = await User.findById(id).select('firstName middleName lastName suffix purok sex birthDate idVerified role points isActive').lean()
+    if (!member) return res.status(404).json({ message: 'Member not found.' })
+    const uid = new mongoose.Types.ObjectId(id)
+    const Registration = require('../models/Registration')
+    const [checked, marked, acts, vols, regs, ledger] = await Promise.all([
+      Meeting.find({ 'checkedIn.user': uid }).select('title type date checkedIn').lean(),
+      Meeting.find({ attendance: { $elemMatch: { user: uid, present: true } } }).select('title type date').lean(), // the older present list
+      Activity.find({ attendance: { $elemMatch: { user: uid, daysAttended: { $gt: 0 } } } }).select('title type startDate endDate totalDays attendance program').populate('program', 'title').lean(),
+      Meeting.find({ 'volunteers.user': uid }).select('title date volunteers').lean(),
+      Registration.find({ user: uid }).populate('announcement', 'title').select('announcement createdAt pointsAwardedAt').lean(),
+      Points.find({ user: uid }).sort({ createdAt: -1 }).limit(200).select('pointsEarned type reason createdAt').lean(),
+    ])
+    const events = new Map()
+    for (const m of checked) {
+      const c = (m.checkedIn || []).find((x) => String(x.user) === id)
+      events.set(String(m._id), { _id: m._id, title: m.title, type: m.type, date: m.date, how: c?.method === 'manual' ? 'Marked present' : 'QR check-in', at: c?.checkedInAt })
+    }
+    for (const m of marked) if (!events.has(String(m._id))) events.set(String(m._id), { _id: m._id, title: m.title, type: m.type, date: m.date, how: 'Marked present' })
+    const activities = acts.map((a) => {
+      const row = a.attendance.find((x) => String(x.user) === id)
+      return { _id: a._id, title: a.title, type: a.type, date: a.startDate, program: a.program?.title || '', days: row?.daysAttended || 0, totalDays: a.totalDays || 1, points: row?.pointsEarned || 0 }
+    })
+    const year = new Date().getFullYear()
+    const sum = (rows) => rows.reduce((s, p) => s + (p.pointsEarned || 0), 0)
+    const thisYear = ledger.filter((p) => new Date(p.createdAt).getFullYear() === year)
+    res.json({
+      member: { _id: member._id, name: formalName(member), purok: member.purok || '', sex: member.sex || '', age: ageAt(member.birthDate, new Date()), verified: !!member.idVerified, official: isOfficial(member), active: member.isActive !== false },
+      events: [...events.values()].sort((a, b) => new Date(b.date) - new Date(a.date)),
+      activities: activities.sort((a, b) => new Date(b.date) - new Date(a.date)),
+      volunteered: vols.map((m) => ({ _id: m._id, title: m.title, date: m.date, note: (m.volunteers || []).find((v) => String(v.user) === id)?.note || '' })).sort((a, b) => new Date(b.date) - new Date(a.date)),
+      signups: regs.filter((r) => r.announcement).map((r) => ({ _id: r._id, title: r.announcement.title, at: r.createdAt, pointsGiven: !!r.pointsAwardedAt })).sort((a, b) => new Date(b.at) - new Date(a.at)),
+      points: {
+        year,
+        earnedThisYear: sum(thisYear.filter((p) => ['earned', 'awarded'].includes(p.type))),
+        held: sum(ledger.filter((p) => p.type === 'held')),
+        left: member.points || 0,
+        recent: ledger.slice(0, 15).map((p) => ({ _id: p._id, points: p.pointsEarned, type: p.type, reason: p.reason || '', at: p.createdAt })),
+      },
+    })
+  } catch (error) {
+    serverError(res, error)
+  }
+}
+
 // @GET /api/meetings/:id/checkins
 const getCheckIns = async (req, res) => {
   try {
@@ -887,6 +945,6 @@ module.exports = {
   getMeetings, getMeeting, createMeeting, updateMeeting, deleteMeeting,
   rsvpMeeting, updateAttendance, volunteerMeeting, getVolunteers, saveMinutes,
   generateQR, deactivateQR,
-  checkIn, markPresent, removeCheckIn, getAttendanceSheet, getAttendanceSummary,
+  checkIn, markPresent, removeCheckIn, getAttendanceSheet, getAttendanceSummary, getParticipation,
   getCheckIns, addComment, deleteComment,
 }

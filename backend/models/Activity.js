@@ -37,7 +37,15 @@ const activitySchema = new mongoose.Schema({
     pointsEarned:  { type:Number, default:0 },   // the criterion's points if they attended, else 0
     recordedAt:    { type:Date, default:Date.now },
     recordedBy:    { type:mongoose.Schema.Types.ObjectId, ref:'User' },
+    method:        { type:String, enum:['manual', 'qr'], default:'manual' },
+    scanDays:      [{ type:String }],   // the days (YYYY-MM-DD, PH time) the member checked in with the QR
   }],
+  // Who keeps the attendance (SRS M6 a): the SK Chairperson and SK Secretary, or an SK Member they assign
+  attendanceTakers: [{ type:mongoose.Schema.Types.ObjectId, ref:'User' }],
+  // QR check-in, like events: on only on a day of the activity, switched on by whoever keeps the attendance
+  qrToken:  { type:String, unique:true, sparse:true, select:false }, // secret: only sent to whoever keeps the attendance
+  qrActive: { type:Boolean, default:false },
+  qrExpiry: { type:Date, default:null },
 
 
   // Progress/proof photos — SK uploads pictures of the actual PPA

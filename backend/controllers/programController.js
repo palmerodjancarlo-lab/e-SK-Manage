@@ -916,6 +916,127 @@ const reviewActivity = reviewDraft(Activity, 'activity')
 
 // ── ATTENDANCE & POINTS (Prorated + Priority bonus) ─────────────────────────────
 
+// Who keeps an activity's attendance (SRS M6 a, the same rule as events): the SK Chairperson and the
+// SK Secretary, or an SK Member they assigned to this activity. Other officials only view it.
+const keepsActivity = (user, activity) => isChair(user) || isSecretary(user)
+  || (activity.attendanceTakers || []).some((id) => String(id?._id || id) === String(user?._id))
+const NOT_KEEPER = 'The SK Secretary keeps the attendance. Ask the SK Secretary or the SK Chairperson to assign you to this activity.'
+const { phDay } = require('../utils/dates')
+const { fitsAudience } = require('../utils/audience')
+const crypto = require('crypto')
+// QR check-in is open only on a day of the activity (Philippine time)
+const activityDayError = (a) => {
+  const today = phDay(Date.now()), first = phDay(a.startDate), last = phDay(a.endDate || a.startDate)
+  const long = (d) => new Date(d).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', month: 'long', day: 'numeric', year: 'numeric' })
+  if (today < first) return `QR check-in opens on the first day of the activity, ${long(a.startDate)}.`
+  if (today > last) return `This activity ended on ${long(a.endDate || a.startDate)}. QR check-in works only on its days; record anyone who attended by hand.`
+  return null
+}
+
+// PUT /api/programs/activities/:id/attendance-takers { userIds } — the SK Chairperson or SK Secretary
+// asks one or more SK Members to keep this activity's attendance
+const setActivityTakers = async (req, res) => {
+  try {
+    const activity = await Activity.findById(req.params.id)
+    if (!activity) return res.status(404).json({ message: 'Activity not found' })
+    const ids = Array.isArray(req.body.userIds) ? [...new Set(req.body.userIds.filter((x) => typeof x === 'string' && mongoose.Types.ObjectId.isValid(x)))] : null
+    if (!ids) return res.status(400).json({ message: 'Choose the SK Members.' })
+    const members = await User.find({ _id: { $in: ids }, role: 'sk_kagawad', isActive: true }).select('firstName lastName').lean()
+    if (members.length !== ids.length) return res.status(400).json({ message: 'Only active SK Members can be asked to take the attendance.' })
+    const before = new Set((activity.attendanceTakers || []).map(String))
+    activity.attendanceTakers = members.map((m) => m._id)
+    await activity.save()
+    const added = members.filter((m) => !before.has(String(m._id)))
+    if (added.length) {
+      await Notification.insertMany(added.map((m) => ({
+        user: m._id, type: 'ATTENDANCE_TAKER', title: `Take the attendance: ${activity.title}`,
+        message: `${req.user.firstName} ${req.user.lastName} asked you to keep the attendance of this activity. Open it to mark members present or turn on the QR check-in.`,
+        link: `/sk/programs/${activity.program}/projects/${activity.project}`,
+      }))).catch(() => {})
+    }
+    await AuditLog.create({ user: req.user._id, action: 'SET_ATTENDANCE_TAKERS', details: `${req.user.firstName} ${req.user.lastName} set who takes the attendance of activity “${activity.title}”: ${members.map((m) => `${m.firstName} ${m.lastName}`).join(', ') || 'only the SK Secretary'}` })
+    res.json({ message: members.length ? `Assigned to ${members.map((m) => m.firstName).join(', ')}.` : 'Only the SK Secretary keeps it now.', attendanceTakers: activity.attendanceTakers })
+  } catch (error) { serverError(res, error) }
+}
+
+// POST /api/programs/activities/:id/generate-qr { durationMinutes } — whoever keeps the attendance
+const generateActivityQR = async (req, res) => {
+  try {
+    const activity = await Activity.findById(req.params.id).select('+qrToken')
+    if (!activity) return res.status(404).json({ message: 'Activity not found' })
+    if (!keepsActivity(req.user, activity)) return res.status(403).json({ message: NOT_KEEPER })
+    const uErr = unapprovedError(activity)
+    if (uErr) return res.status(400).json({ message: uErr })
+    if (activity.status === 'cancelled') return res.status(400).json({ message: 'This activity is cancelled.' })
+    const dayErr = activityDayError(activity)
+    if (dayErr) return res.status(400).json({ message: dayErr })
+    if (!activity.qrToken) activity.qrToken = crypto.randomBytes(32).toString('hex')
+    const asked = Number(req.body?.durationMinutes)
+    const minutes = Number.isFinite(asked) ? Math.min(Math.max(asked, 5), 720) : 120
+    const endOfToday = new Date(`${phDay(Date.now())}T23:59:59.999+08:00`).getTime()
+    activity.qrActive = true
+    activity.qrExpiry = new Date(Math.min(Date.now() + minutes * 60 * 1000, endOfToday))
+    await activity.save()
+    await AuditLog.create({ user: req.user._id, action: 'GENERATE_QR', details: `Activated QR for activity: ${activity.title}` })
+    res.json({ message: 'QR check-in activated.', qrToken: activity.qrToken, qrActive: true, qrExpiry: activity.qrExpiry })
+  } catch (error) { serverError(res, error) }
+}
+
+// PUT /api/programs/activities/:id/deactivate-qr — whoever keeps the attendance
+const deactivateActivityQR = async (req, res) => {
+  try {
+    const activity = await Activity.findById(req.params.id)
+    if (!activity) return res.status(404).json({ message: 'Activity not found' })
+    if (!keepsActivity(req.user, activity)) return res.status(403).json({ message: NOT_KEEPER })
+    activity.qrActive = false
+    await activity.save()
+    res.json({ message: 'QR check-in turned off.', qrActive: false })
+  } catch (error) { serverError(res, error) }
+}
+
+// A KK Member scanned an activity's QR (called from POST /api/meetings/checkin, which reads every
+// check-in code). The first scan records the attendance and the activity's points (held while the
+// residency is not verified); a scan on another day of a multi-day activity adds that day.
+// Returns { status, message, points, held }
+const activityCheckIn = async (activity, member) => {
+  if (!activity.qrActive) return { status: 400, message: 'QR check-in is not active. Wait for the SK officer to turn it on.' }
+  if (activity.qrExpiry && new Date() > activity.qrExpiry) return { status: 400, message: 'QR code has expired. Ask your SK officer.' }
+  if (activityDayError(activity)) return { status: 400, message: 'QR check-in works only on the days of the activity.' }
+  if (member.role !== 'kabataan') return { status: 400, message: 'Only KK Members check in to program activities.' }
+  const program = await Program.findById(activity.program).select('sitios openToSex').lean()
+  if (program) { const fit = fitsAudience(program, member); if (!fit.ok) return { status: 403, message: fit.reason } }
+  const elig = pointsEligibility(member, { earning: true })
+  const unverified = member.isActive !== false && !member.idVerified && !isFormerKK(member)
+  if (!elig.eligible && !unverified) return { status: 403, message: elig.reason }
+  const held = !elig.eligible
+  const today = phDay(Date.now())
+  const criterion = eventCriterion(activity.criterion)
+  const points = activity.totalPoints || 0
+  // first time: claim the row atomically, so a double scan can never give points twice
+  const first = await Activity.findOneAndUpdate(
+    { _id: activity._id, 'attendance.user': { $ne: member._id } },
+    { $push: { attendance: { user: member._id, daysAttended: 1, pointsEarned: points, recordedBy: member._id, method: 'qr', scanDays: [today] } } },
+    { new: true },
+  )
+  if (first) {
+    if (points > 0) {
+      await Points.create({ user: member._id, activity: activity._id, pointsEarned: points, criterion, type: held ? 'held' : 'earned',
+        reason: `${criterionOf(criterion).label}: ${activity.title} (QR check-in)` })
+      if (!held) await User.findByIdAndUpdate(member._id, { $inc: { points } })
+    }
+    await AuditLog.create({ user: member._id, action: 'QR_CHECKIN', details: `${member.firstName} ${member.lastName} checked in to activity: ${activity.title} (+${points} pts${held ? ', held until residency is verified' : ''})` })
+    return { status: 200, message: held ? `Checked in! Your ${points} points are saved and will be added once the SK Chairperson verifies your residency.` : `Checked in! +${points} points.`, points, held }
+  }
+  // already on the list: count today once, up to the activity's number of days
+  const again = await Activity.findOneAndUpdate(
+    { _id: activity._id, attendance: { $elemMatch: { user: member._id, scanDays: { $ne: today }, daysAttended: { $lt: activity.totalDays || 1 } } } },
+    { $inc: { 'attendance.$.daysAttended': 1 }, $push: { 'attendance.$.scanDays': today } },
+    { new: true },
+  )
+  if (again) return { status: 200, message: 'Checked in for today. Your attendance for this day is recorded.', points: 0 }
+  return { status: 400, message: 'You already checked in to this activity today.', already: true }
+}
+
 // POST /api/activities/:id/attendance
 // Record attendance for a kabataan — points are prorated AND priority-adjusted
 const recordAttendance = async (req, res) => {
@@ -928,6 +1049,7 @@ const recordAttendance = async (req, res) => {
 
     const activity = await Activity.findById(req.params.id)
     if (!activity) return res.status(404).json({ message: 'Activity not found' })
+    if (!keepsActivity(req.user, activity)) return res.status(403).json({ message: NOT_KEEPER })
     const uErr = unapprovedError(activity)
     if (uErr) return res.status(400).json({ message: uErr })
     if (daysAttended > activity.totalDays) return res.status(400).json({ message: `Cannot exceed total days (${activity.totalDays}).` })
@@ -1012,11 +1134,13 @@ const recordAttendance = async (req, res) => {
 // GET /api/activities/:id/attendance
 const getAttendance = async (req, res) => {
   try {
-    const activity = await Activity.findById(req.params.id)
+    const activity = await Activity.findById(req.params.id).select('+qrToken')
       .populate('attendance.user', 'firstName lastName barangay purok sex birthDate idVerified')
+      .populate('attendanceTakers', 'firstName lastName role')
       .populate('project', 'title')
       .populate('program', 'title')
     if (!activity) return res.status(404).json({ message: 'Activity not found' })
+    const canRecord = keepsActivity(req.user, activity)
     // ?export=1 — the officer is downloading/printing the sheet (personal data → audit trail)
     if (req.query.export) {
       await AuditLog.create({
@@ -1024,9 +1148,14 @@ const getAttendance = async (req, res) => {
         details: `${req.user.firstName} ${req.user.lastName} downloaded the attendance of activity: ${activity.title}`,
       }).catch(() => {})
     }
+    const qrLive = !!activity.qrActive && (!activity.qrExpiry || new Date() <= activity.qrExpiry)
     res.json({
       attendance: activity.attendance, totalDays: activity.totalDays, totalPoints: activity.totalPoints,
       activity: { _id: activity._id, title: activity.title, type: activity.type, startDate: activity.startDate, endDate: activity.endDate, venue: activity.venue || '', project: activity.project?.title || '', program: activity.program?.title || '' },
+      // what this official may do here (SRS M6 a): keep it, or only view it
+      canRecord, canAssign: isChair(req.user) || isSecretary(req.user),
+      attendanceTakers: (activity.attendanceTakers || []).map((u) => ({ _id: u._id, firstName: u.firstName, lastName: u.lastName })),
+      qr: { active: qrLive, expiry: qrLive ? activity.qrExpiry : null, token: canRecord && qrLive ? activity.qrToken : undefined, dayError: activityDayError(activity) },
     })
   } catch (error) {
     serverError(res, error)
@@ -1520,7 +1649,7 @@ module.exports = {
   // Activities
   getActivities, createActivity, reviewActivity, updateActivity, deleteActivity,
   // Attendance
-  recordAttendance, getAttendance,
+  recordAttendance, getAttendance, setActivityTakers, generateActivityQR, deactivateActivityQR, activityCheckIn,
   addPhoto, deletePhoto,
   addProgressUpdate, deleteProgressUpdate, addDocument, deleteDocument,
   getPublicPrograms,

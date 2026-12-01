@@ -7,7 +7,7 @@ const {
   getPrograms, getProgram, createProgram, updateProgram, deleteProgram,
   getProjects, createProject, reviewProject, updateProject, deleteProject,
   getActivities, createActivity, reviewActivity, updateActivity, deleteActivity,
-  recordAttendance, getAttendance,
+  recordAttendance, getAttendance, setActivityTakers, generateActivityQR, deactivateActivityQR,
   addPhoto, deletePhoto, getPublicPrograms,
   addProgressUpdate, reviewStageRequest, getStageSuggestions, getProjectCounts, deleteProgressUpdate, addDocument, deleteDocument,
   saveMilestones, reportMilestone, verifyMilestone,
@@ -64,9 +64,13 @@ router.put('/activities/:id/review',           protect, can('ppa.manage'), revie
 router.put('/activities/:id',                  protect, can('ppa.contribute'), updateActivity)
 router.delete('/activities/:id',               protect, can('ppa.contribute'), deleteActivity)
 
-// ── Attendance (SK officials record attendance, not kabataan)
+// ── Attendance (SRS M6 a): every official views it; the SK Chairperson and SK Secretary keep it, or an
+// SK Member they assign (checked in the controller). Kabataan check in with the QR (/api/meetings/checkin).
 router.get('/activities/:id/attendance',  protect, can('ppa.attendance'), getAttendance)
 router.post('/activities/:id/attendance', protect, can('ppa.attendance'), recordAttendance)
+router.put('/activities/:id/attendance-takers', protect, can('attendance.manage'), setActivityTakers)
+router.post('/activities/:id/generate-qr', protect, can('ppa.attendance'), generateActivityQR)
+router.put('/activities/:id/deactivate-qr', protect, can('ppa.attendance'), deactivateActivityQR)
 
 router.post('/:type/:id/photos',            protect, can('ppa.photos'), addPhoto)
 router.delete('/:type/:id/photos/:photoId', protect, can('ppa.photos'), deletePhoto)
